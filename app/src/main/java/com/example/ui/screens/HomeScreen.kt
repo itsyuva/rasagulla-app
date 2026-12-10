@@ -567,37 +567,42 @@ private fun StaggeredTwoRowEnsembleStage(
     }
 
     val heroHeight: Dp = if (isLandscapeOrTv) {
-        (viewportHeight * 0.78f).coerceIn(310.dp, 490.dp)
+        (viewportHeight * 0.76f).coerceIn(320.dp, 480.dp)
     } else {
-        (viewportHeight * 0.62f).coerceIn(370.dp, 470.dp)
+        (viewportHeight * 0.58f).coerceIn(360.dp, 455.dp)
     }
 
-    // Character sizing: large full-bleed group photo filling 85%-95% of stage width/height
+    // Tightly bounded stage container: max 1000dp on landscape/TV, 850dp pannable inner track on portrait
     val stageTrackWidth: Dp = if (isLandscapeOrTv) {
-        (viewportWidth - 16.dp).coerceAtLeast(620.dp)
+        (viewportWidth - 16.dp).coerceIn(640.dp, 1000.dp)
     } else {
-        // Keep characters equally large on portrait; pan smoothly across 2-row stage
-        (viewportWidth * 1.92f).coerceIn(660.dp, 820.dp)
+        850.dp
     }
 
+    // Taller characters filling vertical stage cleanly with zero wasted top black space
+    val frontRowBottomPad: Dp = if (isLandscapeOrTv) 72.dp else 94.dp
+    val availableCharHeight: Dp = (heroHeight - frontRowBottomPad + 24.dp).coerceAtLeast(250.dp)
     val charHeight: Dp = if (isLandscapeOrTv) {
-        (heroHeight * 0.76f).coerceIn(220.dp, 360.dp)
+        (availableCharHeight * 0.96f).coerceIn(250.dp, 390.dp)
     } else {
-        (heroHeight * 0.70f).coerceIn(246.dp, 320.dp)
+        (availableCharHeight * 0.98f).coerceIn(286.dp, 365.dp)
     }
-    val charWidth: Dp = (stageTrackWidth / 4.45f).coerceIn(134.dp, 224.dp)
-    val backRowElevation: Dp = (charHeight * 0.16f).coerceIn(28.dp, 54.dp)
-    val frontRowBottomPad: Dp = if (isLandscapeOrTv) 78.dp else 112.dp
+    val charWidth: Dp = (charHeight * (256f / 329f)).coerceIn(195.dp, 300.dp)
+    val backRowElevation: Dp = (heroHeight * 0.05f).coerceIn(18.dp, 26.dp)
 
-    // Compute normalized X center (0f..1f) for every character in the 2-row staggered formation
-    fun slotFractionX(node: ClusterNode): Float {
-        // Front row: 5 columns spaced 0.12 .. 0.88
-        // Back row: 5 columns slightly tucked into shoulder gaps (0.16 .. 0.84)
-        return if (node.stageRow == 1) {
-            0.12f + node.stageCol * 0.19f
-        } else {
-            0.16f + node.stageCol * 0.17f
-        }
+    // Natural interleaved percentage-based X coordinates so back-row characters stand in front-row shoulder gaps
+    fun slotFractionX(node: ClusterNode): Float = when (node.id) {
+        "node_cwc" -> 0.09f          // 1. Vadivelu (Front)
+        "node_saregama" -> 0.18f     // 2. Ilaiyaraaja (Back)
+        "node_secondlove" -> 0.27f   // 3. Samantha (Front)
+        "node_tamilidol" -> 0.36f    // 4. A.R. Rahman (Back)
+        "node_movies" -> 0.46f       // 5. Thalapathy Vijay (Front)
+        "node_tamizha" -> 0.55f      // 6. Suriya (Back)
+        "node_biggboss" -> 0.64f     // 7. Vijay Sethupathi (Front)
+        "node_supersinger" -> 0.73f  // 8. Anirudh (Back)
+        "node_rasagulla" -> 0.82f    // 9. Rasagulla (Front)
+        "node_neeyanaana" -> 0.91f   // 10. Kamal Haasan (Back)
+        else -> 0.50f
     }
 
     val activeFractionX = slotFractionX(activeNode)
@@ -608,8 +613,8 @@ private fun StaggeredTwoRowEnsembleStage(
     } else {
         val desiredCenter = stageTrackWidth * activeFractionX
         val rawShift = (viewportWidth * 0.5f) - desiredCenter
-        val minShift = viewportWidth - stageTrackWidth - 12.dp
-        val maxShift = 12.dp
+        val minShift = viewportWidth - stageTrackWidth - 8.dp
+        val maxShift = 8.dp
         rawShift.coerceIn(minShift, maxShift)
     }
     val animatedPanX by animateDpAsState(
@@ -664,7 +669,7 @@ private fun StaggeredTwoRowEnsembleStage(
             }
             .testTag("anime_cluster_row")
     ) {
-        // Dynamic Ambient OLED Stage Wash (14% max intensity behind ensemble)
+        // Subtle Ambient OLED Stage Wash (Max 9% opacity so it never bleeds over neighboring characters)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -672,14 +677,20 @@ private fun StaggeredTwoRowEnsembleStage(
         ) {
             val w = size.width
             val h = size.height
-            val spotX = if (isLandscapeOrTv) w * activeFractionX else w * 0.5f
-            val spotlightCenter = Offset(spotX, h * 0.46f)
-            val spotlightRadius = maxOf(w * 0.50f, h * 0.88f)
+            val spotX = if (isLandscapeOrTv) {
+                val trackPx = stageTrackWidth.toPx()
+                val trackLeft = ((w - trackPx) * 0.5f).coerceAtLeast(0f)
+                trackLeft + trackPx * activeFractionX
+            } else {
+                w * 0.5f
+            }
+            val spotlightCenter = Offset(spotX, h * 0.56f)
+            val spotlightRadius = maxOf(w * 0.34f, h * 0.58f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = 0.14f),
-                        secondaryGlow.copy(alpha = 0.06f),
+                        primaryGlow.copy(alpha = 0.09f),
+                        secondaryGlow.copy(alpha = 0.03f),
                         Color.Transparent
                     ),
                     center = spotlightCenter,
@@ -689,24 +700,24 @@ private fun StaggeredTwoRowEnsembleStage(
                 center = spotlightCenter
             )
 
-            // Subtle floor rim highlight under active character
+            // Restrained floor rim highlight directly under active character
             val floorY = h - frontRowBottomPad.toPx()
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryGlow.copy(alpha = 0.24f),
-                        secondaryGlow.copy(alpha = 0.07f),
+                        primaryGlow.copy(alpha = 0.14f),
+                        secondaryGlow.copy(alpha = 0.04f),
                         Color.Transparent
                     ),
                     center = Offset(spotX, floorY),
-                    radius = w * 0.34f
+                    radius = w * 0.22f
                 ),
-                topLeft = Offset(spotX - w * 0.34f, floorY - 12.dp.toPx()),
-                size = Size(w * 0.68f, 22.dp.toPx())
+                topLeft = Offset(spotX - w * 0.22f, floorY - 10.dp.toPx()),
+                size = Size(w * 0.44f, 18.dp.toPx())
             )
         }
 
-        // Staggered 2-Row Group Photo Track (centered on Landscape/TV, smoothly panned on Portrait)
+        // Single Tightly Bounded Interleaved 10-Character Track
         Box(
             modifier = Modifier
                 .width(stageTrackWidth)
@@ -721,35 +732,33 @@ private fun StaggeredTwoRowEnsembleStage(
                 val centerX = stageTrackWidth * nodeXFrac
                 val leftOffset = centerX - (charWidth / 2f)
 
-                // Crowd-parting direction relative to active character's horizontal coordinate
+                // Gentle crowd-parting (+/-16dp) so the group shifts naturally without breaking formation
                 val partOffsetX: Dp = when {
                     isSelected -> 0.dp
-                    nodeXFrac < activeFractionX - 0.01f -> (-28).dp
-                    nodeXFrac > activeFractionX + 0.01f -> 28.dp
-                    node.stageCol < activeNode.stageCol -> (-28).dp
-                    else -> 28.dp
+                    nodeXFrac < activeFractionX -> (-16).dp
+                    nodeXFrac > activeFractionX -> 16.dp
+                    else -> 0.dp
                 }
-                // Back-Row Step-Forward Motion when selected (+14dp downward toward foreground)
-                val stepOffsetY: Dp = if (isSelected && isBackRow) 14.dp else 0.dp
+                // Gentle back-row step-forward motion when selected (+10dp toward foreground)
+                val stepOffsetY: Dp = if (isSelected && isBackRow) 10.dp else 0.dp
 
-                val baseScale = if (isBackRow) 0.88f else 1.0f
                 val targetScale = when {
-                    isSelected -> if (isBackRow) 1.06f else 1.10f
-                    isBackRow -> baseScale * 0.95f
-                    else -> 0.96f
+                    isSelected -> 1.05f
+                    isBackRow -> 0.90f
+                    else -> 1.0f
                 }
 
                 val playbackMode = when {
                     isSelected -> SpritePlaybackMode.FOCUSED_9FPS
-                    node.stageRow == activeNode.stageRow && kotlin.math.abs(node.stageCol - activeNode.stageCol) == 1 ->
+                    kotlin.math.abs(nodeXFrac - activeFractionX) <= 0.19f ->
                         SpritePlaybackMode.ADJACENT_IDLE_4FPS
                     else -> SpritePlaybackMode.DISTANT_PAUSED_FRAME0
                 }
 
                 val zLayer = when {
-                    isSelected -> 40f
-                    !isBackRow -> 20f + (2 - kotlin.math.abs(node.stageCol - 2)) * 0.4f
-                    else -> 10f + (2 - kotlin.math.abs(node.stageCol - 2)) * 0.4f
+                    isSelected -> 30f
+                    !isBackRow -> 20f
+                    else -> 10f
                 }
 
                 val bottomMargin = if (isBackRow) frontRowBottomPad + backRowElevation else frontRowBottomPad
@@ -783,8 +792,8 @@ private fun StaggeredTwoRowEnsembleStage(
                         pulseTrigger = pulsingIndex == node.index,
                         showFloorRimGlow = true,
                         scaleOverride = targetScale,
-                        brightnessOverride = if (isSelected) 1.10f else 0.55f,
-                        alphaOverride = if (isSelected) 1.0f else 0.80f,
+                        brightnessOverride = if (isSelected) 1.0f else 0.83f,
+                        alphaOverride = if (isSelected) 1.0f else 0.90f,
                         offsetXdp = partOffsetX,
                         offsetYdp = stepOffsetY,
                         modifier = Modifier.fillMaxSize()

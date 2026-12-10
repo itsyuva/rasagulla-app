@@ -263,6 +263,12 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     private val _settingsToast = MutableStateFlow<String?>(null)
     val settingsToast: StateFlow<String?> = _settingsToast.asStateFlow()
 
+    private val _isTestingTmdb = MutableStateFlow(false)
+    val isTestingTmdb: StateFlow<Boolean> = _isTestingTmdb.asStateFlow()
+
+    private val _tmdbTestResult = MutableStateFlow<Pair<Boolean, String>?>(null)
+    val tmdbTestResult: StateFlow<Pair<Boolean, String>?> = _tmdbTestResult.asStateFlow()
+
     // Add Show Links Modal State
     private val _showAddLinksDialog = MutableStateFlow(false)
     val showAddLinksDialog: StateFlow<Boolean> = _showAddLinksDialog.asStateFlow()
@@ -428,6 +434,30 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateTmdbCredential(value: String) {
         libraryStore.setTmdbCredential(value)
         libraryStore.clearNegativeTmdbCache()
+        _tmdbTestResult.value = null
+    }
+
+    fun testTmdbConnection(overrideInput: String) {
+        if (_isTestingTmdb.value) return
+        val clean = overrideInput.trim()
+        if (clean != libraryStore.tmdbCredential.value) {
+            libraryStore.setTmdbCredential(clean)
+            libraryStore.clearNegativeTmdbCache()
+        }
+        viewModelScope.launch {
+            _isTestingTmdb.value = true
+            _tmdbTestResult.value = null
+            try {
+                val result = repository.testTmdbConnection(libraryStore.tmdbCredential.value)
+                _tmdbTestResult.value = result
+                if (result.first) {
+                    // Warm Bigg Boss Tamil immediately on success
+                    requestTmdbArtworkForShow("Bigg Boss Tamil")
+                }
+            } finally {
+                _isTestingTmdb.value = false
+            }
+        }
     }
 
     fun tmdbCacheKey(showTitle: String): String = repository.tmdbCacheKey(showTitle)

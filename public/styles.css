@@ -1333,13 +1333,15 @@ html, body {
   background: #000000 !important;
 }
 
-/* GPU-Composited 2x6 SpriteLoop — zero card, zero background, 60 FPS */
+/* GPU-Composited 2x6 SpriteLoop — zero card, zero background, zero frame bleed, 60 FPS */
 .sprite-loop-viewport {
   position: relative;
   width: 100%;
   aspect-ratio: 256 / 329;
   height: 100%;
   overflow: hidden;
+  clip-path: inset(3% 1% 1% 1%);
+  will-change: transform;
   background: transparent !important;
   border: none !important;
   pointer-events: none;
@@ -1355,7 +1357,7 @@ html, body {
 }
 
 .sprite-row-layer.row-focused {
-  transform: translate3d(0, -50%, 0);
+  transform: translate3d(0, -50.2%, 0);
 }
 
 .sprite-col-layer {
@@ -1717,47 +1719,23 @@ html, body {
   z-index: 2;
 }
 
-/* Panning 2-Row Group Photo Canvas (Full-bleed on TV/Landscape, pans smoothly on Portrait) */
+/* Tightly Bounded Interleaved 10-Character Track (max 1000px on TV/Landscape, 850px pannable on Portrait) */
 .ensemble-2row-track {
   position: relative;
   width: 100%;
+  max-width: 1000px;
   height: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
   will-change: transform;
-  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.ensemble-row-layer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  flex-direction: row;
-  align-items: flex-end;
-  justify-content: center;
-  pointer-events: none;
-}
-
-/* Back Row: 5 characters standing slightly higher at ~88% scale tucked into front-row shoulder gaps */
-.ensemble-row-back {
-  bottom: 84px;
-  z-index: 10;
-}
-
-/* Front Row: 5 characters standing lower on floor baseline at 100% scale */
-.ensemble-row-front {
-  bottom: 42px;
-  z-index: 20;
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ensemble-char-slot {
-  position: relative;
-  width: 186px;
-  height: 244px;
-  flex-shrink: 0;
-  margin-left: -46px;
+  position: absolute;
+  bottom: var(--row-bottom, 0%);
+  left: var(--slot-left, 50%);
+  height: 86%;
+  aspect-ratio: 256 / 329;
+  width: auto;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1765,7 +1743,7 @@ html, body {
   pointer-events: auto;
   transform-origin: bottom center;
   will-change: transform, opacity, filter;
-  transform: translate3d(var(--part-x, 0px), var(--step-y, 0px), 0) scale(var(--char-scale, 1));
+  transform: translateX(-50%) translate3d(var(--part-x, 0px), var(--step-y, 0px), 0) scale(var(--char-scale, 1));
   transition:
     transform 500ms ease-out,
     opacity 500ms ease-out,
@@ -1775,49 +1753,37 @@ html, body {
   outline: none;
 }
 
-.ensemble-char-slot:first-child {
-  margin-left: 0;
-}
-
-.ensemble-row-back .ensemble-char-slot {
-  margin-left: -34px;
-}
-
-.ensemble-row-back .ensemble-char-slot:first-child {
-  margin-left: 0;
-}
-
 .ensemble-char-slot.dimmed {
-  opacity: 0.80;
-  filter: brightness(0.55);
+  opacity: 0.90;
+  filter: brightness(0.83);
 }
 
 .ensemble-char-slot.focused {
-  z-index: 40 !important;
+  z-index: 30 !important;
   opacity: 1;
-  filter: brightness(1.10);
+  filter: brightness(1);
 }
 
 .ensemble-char-slot.quickplay-pulse {
-  transform: translate3d(0px, var(--step-y, 0px), 0) scale(1.19) !important;
+  transform: translateX(-50%) translate3d(0px, var(--step-y, 0px), 0) scale(1.11) !important;
 }
 
 .ensemble-floor-rim-glow {
   position: absolute;
   left: 50%;
-  bottom: -6px;
-  width: 164px;
-  height: 28px;
+  bottom: -4px;
+  width: 112px;
+  height: 20px;
   transform: translateX(-50%);
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.35s ease;
-  filter: blur(12px);
+  transition: opacity 0.32s ease;
+  filter: blur(10px);
 }
 
 .ensemble-char-slot.focused .ensemble-floor-rim-glow {
-  opacity: 0.94;
+  opacity: 0.52;
 }
 
 /* Bottom OLED Vignette so floating title & Juicy Glass pills float cleanly over lower edge of stage */
@@ -2016,29 +1982,23 @@ html, body {
   border-color: #ffffff;
 }
 
-/* Landscape & Android TV Viewport Lock (<= 88vh, Full-bleed large 2-row cast filling 85%-95%) */
+/* Landscape & Android TV Viewport Lock (<= 88vh, Tightly Bounded 1000px Interleaved Group) */
 @media (min-width: 900px), (orientation: landscape) and (min-width: 700px) {
   .ensemble-stage-section {
-    height: clamp(410px, 78dvh, 88dvh);
-    max-height: 88dvh;
+    height: clamp(410px, 76dvh, 86dvh);
+    max-height: 86dvh;
     padding: 0;
   }
   .ensemble-stage-viewport {
-    height: 100%;
+    height: calc(100% - 62px);
+    margin-bottom: 62px;
   }
-  .ensemble-row-back {
-    bottom: clamp(92px, 16dvh, 142px);
-  }
-  .ensemble-row-front {
-    bottom: clamp(46px, 8dvh, 74px);
+  .ensemble-2row-track {
+    max-width: 1000px;
+    width: 100%;
   }
   .ensemble-char-slot {
-    width: clamp(188px, 21vw, 290px);
-    height: clamp(250px, 52dvh, 396px);
-    margin-left: clamp(-74px, -4.6vw, -36px);
-  }
-  .ensemble-row-back .ensemble-char-slot {
-    margin-left: clamp(-58px, -3.2vw, -22px);
+    height: 92%;
   }
   .ensemble-hero-overlay {
     padding: 0 34px 12px;
@@ -2065,31 +2025,23 @@ html, body {
   }
 }
 
-/* Mobile Portrait: Keep characters equally LARGE (no shrinking!) inside horizontally panning 2-row stage */
+/* Mobile Portrait: Tall Characters Filling Vertical Stage Inside 850px Pannable Track (Zero Wasted Top Void) */
 @media (max-width: 820px) and (orientation: portrait) {
   .ensemble-stage-section {
-    height: clamp(420px, 60dvh, 520px);
+    height: clamp(410px, 58dvh, 490px);
   }
   .ensemble-stage-viewport {
-    height: 100%;
+    height: calc(100% - 88px);
+    margin-bottom: 88px;
+    justify-content: flex-start;
   }
   .ensemble-2row-track {
-    width: 760px;
-    min-width: 760px;
-  }
-  .ensemble-row-back {
-    bottom: 132px;
-  }
-  .ensemble-row-front {
-    bottom: 84px;
+    width: 850px;
+    min-width: 850px;
+    max-width: 850px;
   }
   .ensemble-char-slot {
-    width: 192px;
-    height: 256px;
-    margin-left: -44px;
-  }
-  .ensemble-row-back .ensemble-char-slot {
-    margin-left: -34px;
+    height: 94%;
   }
   .resume-pill-time {
     display: none;

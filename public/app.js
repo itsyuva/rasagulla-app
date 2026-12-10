@@ -5,7 +5,7 @@
    ============================================================================ */
 
 const APP_VERSION = "2.0.0";
-const DEFAULT_OTA_REPO = "YOUR_GITHUB_USERNAME/rasagulla-app";
+const DEFAULT_OTA_REPO = "itsyuva/rasagulla-app";
 
 const ICONS = {
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1V9.5z"/></svg>`,
@@ -90,10 +90,11 @@ function buildSvgPosterDataUri(title = "Rasagulla HD", subtitle = "1080P STREAM"
 // 3-TIER THUMBNAIL WATERFALL (TMDB v3 + 7-DAY CACHE + APPLE TV EDITORIAL FALLBACK)
 // Zero standing character sprites on show cards or episode thumbnails!
 // ============================================================================
-const TMDB_CACHE_KEY = "rasagulla_tmdb_cache_v1";
+const TMDB_CACHE_KEY = "rasagulla_tmdb_cache_v2";
 const TMDB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TMDB_INFLIGHT = new Map();
 let tmdbLocalCache = loadJsonStorageSafe(TMDB_CACHE_KEY, {});
+let tmdbTestState = { testing: false, ok: null, message: "" };
 
 function loadJsonStorageSafe(key, fallback) {
   try {
@@ -146,6 +147,80 @@ function persistTmdbCacheEntry(showTitle, entry) {
   } catch (_) {}
 }
 
+function pickBestTmdbTvMatch(results, cleanName) {
+  if (!Array.isArray(results) || !results.length) return null;
+  const queryLower = cleanName.toLowerCase();
+  let best = null;
+  let bestScore = -1e9;
+  for (const item of results) {
+    const bp = typeof item?.backdrop_path === "string" && item.backdrop_path.startsWith("/") ? item.backdrop_path : null;
+    const pp = typeof item?.poster_path === "string" && item.poster_path.startsWith("/") ? item.poster_path : null;
+    if (!bp && !pp) continue;
+    let score = 0;
+    if (String(item.original_language || "").toLowerCase() === "ta") score += 100;
+    if (Array.isArray(item.origin_country) && item.origin_country.includes("IN")) score += 60;
+    const name = String(item.name || "").toLowerCase();
+    const orig = String(item.original_name || "").toLowerCase();
+    if (name === queryLower || orig === queryLower) score += 40;
+    else if (name.includes(queryLower) || queryLower.includes(name)) score += 20;
+    if (bp) score += 15;
+    if (pp) score += 10;
+    if (score > bestScore) {
+      bestScore = score;
+      best = {
+        found: true,
+        backdropUrl: bp ? `https://image.tmdb.org/t/p/w780${bp}` : null,
+        posterUrl: pp ? `https://image.tmdb.org/t/p/w780${pp}` : null,
+        matchedName: item.name || cleanName,
+      };
+    }
+  }
+  return best;
+}
+
+async function fetchTmdbArtworkDirectOrProxy(cleanName) {
+  const userCred = String(state.tmdbCredential || "").trim();
+  const isBearer = userCred.includes(".") || userCred.length > 48;
+
+  // Prefer direct HTTPS TMDB v3 query-param call (zero CORS preflight & works offline of /api/ proxy)
+  if (userCred && !isBearer) {
+    const directUrl = `https://api.themoviedb.org/3/search/tv?api_key=${encodeURIComponent(
+      userCred
+    )}&query=${encodeURIComponent(cleanName)}&include_adult=false&page=1`;
+    const resp = await fetch(directUrl, { referrerPolicy: "no-referrer" });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data?.status_message || `TMDB HTTP ${resp.status}`);
+    }
+    const match = pickBestTmdbTvMatch(data?.results, cleanName);
+    return {
+      configured: true,
+      found: Boolean(match?.found),
+      backdropUrl: match?.backdropUrl || null,
+      posterUrl: match?.posterUrl || null,
+      count: Array.isArray(data?.results) ? data.results.length : 0,
+      matchedName: match?.matchedName || data?.results?.[0]?.name || cleanName,
+    };
+  }
+
+  // Fallback for server-hosted Web deployments using server-side env vars (or Bearer token)
+  const headers = {};
+  if (userCred) headers["X-TMDB-Token"] = userCred;
+  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(cleanName)}`, { headers });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data?.error || `TMDB proxy HTTP ${resp.status}`);
+  }
+  return {
+    configured: data?.configured !== false,
+    found: Boolean(data?.found && (data?.backdropUrl || data?.posterUrl)),
+    backdropUrl: data?.backdropUrl || null,
+    posterUrl: data?.posterUrl || null,
+    count: data?.found ? 1 : 0,
+    matchedName: cleanName,
+  };
+}
+
 function requestTmdbArtworkForShow(showTitle, onResolved) {
   const clean = normalizeTmdbShowName(showTitle);
   const key = getTmdbCacheKey(clean);
@@ -159,13 +234,7 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
     if (onResolved) TMDB_INFLIGHT.get(key).then((res) => res?.found && onResolved(res));
     return;
   }
-  const headers = {};
-  const userCred = String(state.tmdbCredential || "").trim();
-  if (userCred) {
-    headers["X-TMDB-Token"] = userCred;
-  }
-  const p = fetch(`/api/tmdb?title=${encodeURIComponent(clean)}`, { headers })
-    .then((r) => r.json())
+  const p = fetchTmdbArtworkDirectOrProxy(clean)
     .then((data) => {
       const entry = {
         found: Boolean(data?.found && (data?.backdropUrl || data?.posterUrl)),
@@ -176,7 +245,6 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
         persistTmdbCacheEntry(clean, entry);
       }
       if (entry.found) {
-        // Live-upgrade any mounted Tier 3 editorial placeholders matching this show key
         document.querySelectorAll(`[data-tmdb-key="${CSS.escape(key)}"]`).forEach((host) => {
           const preferPortrait = host.getAttribute("data-tmdb-shape") === "poster";
           const url = preferPortrait
@@ -188,6 +256,7 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
           img.alt = "";
           img.loading = "lazy";
           img.decoding = "async";
+          img.referrerPolicy = "no-referrer";
           img.dataset.fallbackStage = "2";
           img.onerror = () => {
             img.remove();
@@ -520,16 +589,17 @@ const SHOW_METADATA = {
  * Front Row (stageRow 1, cols 0..4): Vadivelu, Samantha, Thalapathy Vijay (center), Vijay Sethupathi, Rasagulla
  */
 const HERO_CHARACTERS = [
-  // BACK ROW (row 0)
+  // BACK ROW (row 0, bottom: 5%, scale: 0.90) — interleaved cleanly into front-row shoulder gaps
   {
     id: "char_saregama",
     title: "SaReGaMaPa Seniors",
     subtitle: "Ilaiyaraaja • Zee Tamil Classic Voices",
     spriteUrl: "/sprites/saregama.webp",
     accentHex: "#FFB300",
-    rimGlow: "drop-shadow(0 0 18px rgba(255,179,0,0.9)) drop-shadow(0 0 36px rgba(255,111,0,0.55))",
+    rimGlow: "drop-shadow(0 0 10px rgba(255,179,0,0.42))",
     stageRow: 0,
     stageCol: 0,
+    leftPct: 18,
     targetShow: "SaReGaMaPa Seniors",
     targetTab: "shows",
   },
@@ -539,9 +609,10 @@ const HERO_CHARACTERS = [
     subtitle: "A.R. Rahman • Sony Vizha Premier Music",
     spriteUrl: "/sprites/tamilidol.webp",
     accentHex: "#A855F7",
-    rimGlow: "drop-shadow(0 0 18px rgba(168,85,247,0.9)) drop-shadow(0 0 34px rgba(34,211,238,0.6))",
+    rimGlow: "drop-shadow(0 0 10px rgba(168,85,247,0.42))",
     stageRow: 0,
     stageCol: 1,
+    leftPct: 36,
     targetShow: "Tamil Idol",
     targetTab: "shows",
   },
@@ -551,9 +622,10 @@ const HERO_CHARACTERS = [
     subtitle: "Suriya • Zee Tamil High-Voltage Debates",
     spriteUrl: "/sprites/tamizha.webp",
     accentHex: "#38BDF8",
-    rimGlow: "drop-shadow(0 0 18px rgba(56,189,248,0.9)) drop-shadow(0 0 34px rgba(224,242,254,0.65))",
+    rimGlow: "drop-shadow(0 0 10px rgba(56,189,248,0.42))",
     stageRow: 0,
     stageCol: 2,
+    leftPct: 55,
     targetShow: "Tamizha Tamizha S3",
     targetTab: "shows",
   },
@@ -563,9 +635,10 @@ const HERO_CHARACTERS = [
     subtitle: "Anirudh Ravichander • Vijay TV Musical Battle",
     spriteUrl: "/sprites/supersinger.webp",
     accentHex: "#00E5FF",
-    rimGlow: "drop-shadow(0 0 18px rgba(0,229,255,0.88)) drop-shadow(0 0 34px rgba(255,46,147,0.62))",
+    rimGlow: "drop-shadow(0 0 10px rgba(0,229,255,0.42))",
     stageRow: 0,
     stageCol: 3,
+    leftPct: 73,
     targetShow: "Super Singer Season 12",
     targetTab: "shows",
   },
@@ -575,22 +648,24 @@ const HERO_CHARACTERS = [
     subtitle: "Kamal Haasan • Iconic Sunday Debates",
     spriteUrl: "/sprites/neeyanaana.webp",
     accentHex: "#60A5FA",
-    rimGlow: "drop-shadow(0 0 18px rgba(96,165,250,0.9)) drop-shadow(0 0 34px rgba(239,246,255,0.68))",
+    rimGlow: "drop-shadow(0 0 10px rgba(96,165,250,0.42))",
     stageRow: 0,
     stageCol: 4,
+    leftPct: 91,
     targetShow: "Neeya Naana",
     targetTab: "shows",
   },
-  // FRONT ROW (row 1)
+  // FRONT ROW (row 1, bottom: 0%, scale: 1.0)
   {
     id: "char_cwc",
     title: "Cooku with Comali",
     subtitle: "Vadivelu • Fiery Kitchen Comedy S7",
     spriteUrl: "/sprites/cwc.webp",
     accentHex: "#FF7A00",
-    rimGlow: "drop-shadow(0 0 18px rgba(255,122,0,0.9)) drop-shadow(0 0 34px rgba(255,214,0,0.6))",
+    rimGlow: "drop-shadow(0 0 10px rgba(255,122,0,0.42))",
     stageRow: 1,
     stageCol: 0,
+    leftPct: 9,
     targetShow: "Cooku with Comali",
     targetTab: "shows",
   },
@@ -600,9 +675,10 @@ const HERO_CHARACTERS = [
     subtitle: "Samantha • Vijay TV Original Reality",
     spriteUrl: "/sprites/secondlove.webp",
     accentHex: "#FF4D94",
-    rimGlow: "drop-shadow(0 0 18px rgba(255,77,148,0.88)) drop-shadow(0 0 34px rgba(245,183,177,0.6))",
+    rimGlow: "drop-shadow(0 0 10px rgba(255,77,148,0.42))",
     stageRow: 1,
     stageCol: 1,
+    leftPct: 27,
     targetShow: "Second Love",
     targetTab: "shows",
   },
@@ -612,9 +688,10 @@ const HERO_CHARACTERS = [
     subtitle: "Thalapathy Vijay • 1080p Tamil Blockbusters",
     spriteUrl: "/sprites/movies.webp",
     accentHex: "#FFD54F",
-    rimGlow: "drop-shadow(0 0 18px rgba(255,213,79,0.9)) drop-shadow(0 0 36px rgba(0,229,255,0.55))",
+    rimGlow: "drop-shadow(0 0 10px rgba(255,213,79,0.42))",
     stageRow: 1,
     stageCol: 2,
+    leftPct: 46,
     targetShow: "Movie Catalog",
     targetTab: "movies",
   },
@@ -624,9 +701,10 @@ const HERO_CHARACTERS = [
     subtitle: "Vijay Sethupathi • 24/7 Live & Daily Episodes",
     spriteUrl: "/sprites/biggboss.webp",
     accentHex: "#FF3B30",
-    rimGlow: "drop-shadow(0 0 18px rgba(255,59,48,0.88)) drop-shadow(0 0 36px rgba(255,149,0,0.58))",
+    rimGlow: "drop-shadow(0 0 10px rgba(255,59,48,0.42))",
     stageRow: 1,
     stageCol: 3,
+    leftPct: 64,
     targetShow: "Bigg Boss Tamil",
     targetTab: "shows",
   },
@@ -636,9 +714,10 @@ const HERO_CHARACTERS = [
     subtitle: "Custom Library & Extracted Shows",
     spriteUrl: "/sprites/rasagulla.webp",
     accentHex: "#10B981",
-    rimGlow: "drop-shadow(0 0 18px rgba(16,185,129,0.9)) drop-shadow(0 0 36px rgba(56,189,248,0.58))",
+    rimGlow: "drop-shadow(0 0 10px rgba(16,185,129,0.42))",
     stageRow: 1,
     stageCol: 4,
+    leftPct: 82,
     targetShow: "Rasagulla",
     targetTab: "mylist",
     isCustomLibraryNode: true,
@@ -1517,33 +1596,29 @@ function renderSleekTopBar() {
 function computeCrowdSlotStyle(char, idx, activeChar) {
   const isFocused = idx === state.heroIndex;
   const isBackRow = char.stageRow === 0;
-  const baseScale = isBackRow ? 0.88 : 1.0;
+  const activeLeft = activeChar ? activeChar.leftPct : 46;
+  const charLeft = char.leftPct ?? 50;
 
   if (isFocused) {
-    const stepY = isBackRow ? 14 : 0;
+    const stepY = isBackRow ? 10 : 0;
     return {
-      zIdx: 40,
+      zIdx: 30,
       partX: 0,
       stepY,
-      scale: 1.1,
+      scale: 1.05,
       mode: "focused",
       cls: "focused",
     };
   }
 
-  // Crowd-Parting: glide characters left/right away from the active spotlight
-  const activeCol = activeChar ? activeChar.stageCol : 2;
+  // Gentle crowd-parting (+/-16px) so the group shifts naturally without breaking formation
   let partX = 0;
-  if (char.stageCol < activeCol) partX = -28;
-  else if (char.stageCol > activeCol) partX = 28;
-  else if (char.stageRow !== activeChar.stageRow) {
-    // Directly behind/in-front of active char: nudge subtly sideways so spotlight stays unobstructed
-    partX = char.stageCol <= 2 ? -20 : 20;
-  }
+  if (charLeft < activeLeft) partX = -16;
+  else if (charLeft > activeLeft) partX = 16;
 
-  const neighborDist = Math.abs(char.stageCol - activeCol);
-  const scale = isBackRow ? +(baseScale * 0.95).toFixed(3) : 1.0;
-  const mode = neighborDist <= 1 ? "idle" : "paused";
+  const dist = Math.abs(charLeft - activeLeft);
+  const scale = isBackRow ? 0.9 : 1.0;
+  const mode = dist <= 19 ? "idle" : "paused";
 
   return {
     zIdx: isBackRow ? 10 : 20,
@@ -1560,18 +1635,17 @@ function centerEnsembleCastTrack() {
   const track = document.getElementById("ensemble-cast-track");
   if (!viewport || !track) return;
   const vpWidth = viewport.clientWidth || window.innerWidth;
-  const trackWidth = track.scrollWidth;
+  const trackWidth = track.offsetWidth || track.scrollWidth;
   if (trackWidth <= vpWidth + 4) {
     track.style.transform = "translate3d(0px, 0, 0)";
     return;
   }
   const activeChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
-  // Smoothly pan the 2-row group photo on mobile portrait so the active column stays dead-center
-  const colFraction = (activeChar.stageCol + 0.5) / 5;
-  const targetX = trackWidth * colFraction;
+  const targetX = (trackWidth * (activeChar.leftPct ?? 50)) / 100;
   const desiredShift = vpWidth / 2 - targetX;
-  const maxShift = (trackWidth - vpWidth) / 2 + 24;
-  const clamped = Math.max(-maxShift, Math.min(maxShift, desiredShift));
+  const minShift = vpWidth - trackWidth - 8;
+  const maxShift = 8;
+  const clamped = Math.max(minShift, Math.min(maxShift, desiredShift));
   track.style.transform = `translate3d(${Math.round(clamped)}px, 0, 0)`;
 }
 
@@ -1591,43 +1665,40 @@ function getHeroEyebrow(char) {
   return (char.subtitle || "TAMIL TV").replace(/\s*[•|]\s*/g, " · ").toUpperCase();
 }
 
-function renderEnsembleRowMarkup(rowIndex, activeChar) {
-  const rowChars = HERO_CHARACTERS.map((char, idx) => ({ char, idx })).filter(
-    (entry) => entry.char.stageRow === rowIndex
-  );
-  return rowChars
-    .map(({ char, idx }) => {
-      const st = computeCrowdSlotStyle(char, idx, activeChar);
-      return `
-        <div
-          id="hero-cutout-${idx}"
-          class="ensemble-char-slot ${st.cls}"
-          style="z-index:${st.zIdx}; --part-x:${st.partX}px; --step-y:${st.stepY}px; --char-scale:${st.scale};"
-          data-hold-quickplay="cluster"
-          data-hold-index="${idx}"
-          onpointerdown="window.__beginHoldPointer(event, 'cluster', ${idx})"
-          onpointerup="window.__endHoldPointer(event, 'cluster', ${idx})"
-          onpointerleave="window.__cancelHoldQuickPlay()"
-          onpointercancel="window.__cancelHoldQuickPlay()"
-          title="${escapeAttr(char.title)}"
-        >
-          <div class="ensemble-floor-rim-glow" style="background: radial-gradient(ellipse at center, ${char.accentHex}dd 0%, ${char.accentHex}44 48%, transparent 78%);"></div>
-          ${renderSpriteLoop(char.spriteUrl, st.mode, char.rimGlow)}
-        </div>
-      `;
-    })
-    .join("");
+function renderEnsembleInterleavedMarkup(activeChar) {
+  return HERO_CHARACTERS.map((char, idx) => {
+    const st = computeCrowdSlotStyle(char, idx, activeChar);
+    const rowBottom = char.stageRow === 0 ? "5%" : "0%";
+    return `
+      <div
+        id="hero-cutout-${idx}"
+        class="ensemble-char-slot ${st.cls}"
+        style="z-index:${st.zIdx}; --slot-left:${char.leftPct}%; --row-bottom:${rowBottom}; --part-x:${st.partX}px; --step-y:${st.stepY}px; --char-scale:${st.scale};"
+        data-hold-quickplay="cluster"
+        data-hold-index="${idx}"
+        onpointerdown="window.__beginHoldPointer(event, 'cluster', ${idx})"
+        onpointerup="window.__endHoldPointer(event, 'cluster', ${idx})"
+        onpointerleave="window.__cancelHoldQuickPlay()"
+        onpointercancel="window.__cancelHoldQuickPlay()"
+        title="${escapeAttr(char.title)}"
+      >
+        <div class="ensemble-floor-rim-glow" style="background: radial-gradient(ellipse at center, ${char.accentHex}88 0%, ${char.accentHex}28 52%, transparent 78%);"></div>
+        ${renderSpriteLoop(char.spriteUrl, st.mode, char.rimGlow)}
+      </div>
+    `;
+  }).join("");
 }
 
 function renderClusterPortalHero() {
   const focusedChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
   const primaryLabel = getHeroPrimaryActionLabel(focusedChar);
   const eyebrow = getHeroEyebrow(focusedChar);
-  const washGrad = `radial-gradient(ellipse 68% 58% at 50% 58%, ${focusedChar.accentHex}24 0%, ${focusedChar.accentHex}0a 48%, transparent 78%)`;
+  // Subtle ambient wash capped at ~9% opacity so it never washes out neighboring characters
+  const washGrad = `radial-gradient(ellipse 52% 48% at 50% 60%, ${focusedChar.accentHex}17 0%, ${focusedChar.accentHex}06 46%, transparent 74%)`;
   const hasNewEp = hasNewEpisodeForShow(focusedChar.targetShow);
 
   return `
-    <section class="ensemble-stage-section" aria-label="Staggered 2-Row 10-Character Tamil Ensemble Stage">
+    <section class="ensemble-stage-section" aria-label="Interleaved 2-Row 10-Character Tamil Ensemble Stage">
       <div id="hero-wash-a" class="ensemble-ambient-wash-layer active" style="background: ${washGrad};"></div>
       <div id="hero-wash-b" class="ensemble-ambient-wash-layer" style="background: ${washGrad};"></div>
 
@@ -1647,14 +1718,7 @@ function renderClusterPortalHero() {
       <div class="ensemble-stage-viewport" id="ensemble-stage-viewport">
         <div class="ensemble-floor-shadow"></div>
         <div class="ensemble-2row-track" id="ensemble-cast-track">
-          <!-- Back Row: Ilaiyaraaja, A.R. Rahman, Suriya, Anirudh Ravichander, Kamal Haasan -->
-          <div class="ensemble-row-layer ensemble-row-back">
-            ${renderEnsembleRowMarkup(0, focusedChar)}
-          </div>
-          <!-- Front Row: Vadivelu, Samantha, Thalapathy Vijay (center), Vijay Sethupathi, Rasagulla -->
-          <div class="ensemble-row-layer ensemble-row-front">
-            ${renderEnsembleRowMarkup(1, focusedChar)}
-          </div>
+          ${renderEnsembleInterleavedMarkup(focusedChar)}
         </div>
         <div class="ensemble-bottom-vignette"></div>
       </div>
@@ -1795,11 +1859,11 @@ function updateHeroStageInPlace() {
   const eyebrow = getHeroEyebrow(focusedChar);
   const hasNewEp = hasNewEpisodeForShow(focusedChar.targetShow);
 
-  // Smooth GPU-composited opacity crossfade between wash-a and wash-b (max 14% intensity)
+  // Smooth GPU-composited opacity crossfade between wash-a and wash-b (subtle <= 9% intensity)
   const washA = document.getElementById("hero-wash-a");
   const washB = document.getElementById("hero-wash-b");
   if (washA && washB) {
-    const nextGrad = `radial-gradient(ellipse 68% 58% at 50% 58%, ${focusedChar.accentHex}24 0%, ${focusedChar.accentHex}0a 48%, transparent 78%)`;
+    const nextGrad = `radial-gradient(ellipse 52% 48% at 50% 60%, ${focusedChar.accentHex}17 0%, ${focusedChar.accentHex}06 46%, transparent 74%)`;
     const nextLayer = state.ambientWashLayer === 0 ? washB : washA;
     const prevLayer = state.ambientWashLayer === 0 ? washA : washB;
     nextLayer.style.background = nextGrad;
@@ -5995,6 +6059,27 @@ function renderSettingsDrawer() {
                   onchange="window.__updateTmdbCredential(this.value)"
                 />
               </label>
+
+              <div style="display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap;">
+                <button
+                  type="button"
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="settings-row-6"
+                  data-focus-id="settings-test-tmdb-btn"
+                  onclick="window.__testTmdbConnection()"
+                  ${tmdbTestState.testing ? "disabled" : ""}
+                >
+                  <span>${tmdbTestState.testing ? "Testing…" : "Test TMDB Connection"}</span>
+                </button>
+                ${
+                  tmdbTestState.message
+                    ? `<span style="font-size:11.5px; font-weight:600; color:${
+                        tmdbTestState.ok ? "#34d399" : "#f87171"
+                      };">${escapeHtml(tmdbTestState.message)}</span>`
+                    : ""
+                }
+              </div>
             </div>
           </div>
         </div>
@@ -6177,11 +6262,57 @@ window.__downloadFromManualUrl = function () {
 window.__updateTmdbCredential = function (val) {
   state.tmdbCredential = String(val || "").trim();
   saveJsonStorage("rasagulla_tmdb_cred_v1", state.tmdbCredential);
+  tmdbTestState = { testing: false, ok: null, message: "" };
   tmdbLocalCache = {};
   try {
     localStorage.removeItem(TMDB_CACHE_KEY);
   } catch (_) {}
   showToast(state.tmdbCredential ? "TMDB key saved — refreshing artwork" : "TMDB override cleared");
+  renderApp();
+};
+
+window.__testTmdbConnection = async function () {
+  if (tmdbTestState.testing) return;
+  const inputEl = document.getElementById("settings-tmdb-cred-input");
+  if (inputEl && String(inputEl.value || "").trim() !== String(state.tmdbCredential || "").trim()) {
+    state.tmdbCredential = String(inputEl.value || "").trim();
+    saveJsonStorage("rasagulla_tmdb_cred_v1", state.tmdbCredential);
+  }
+  tmdbTestState = { testing: true, ok: null, message: "Testing Bigg Boss Tamil lookup…" };
+  renderApp();
+  try {
+    const res = await fetchTmdbArtworkDirectOrProxy("Bigg Boss Tamil");
+    if (res.configured === false) {
+      tmdbTestState = {
+        testing: false,
+        ok: false,
+        message: "No TMDB key configured. Enter your key above or in AI Studio Secrets.",
+      };
+    } else if (res.found) {
+      persistTmdbCacheEntry("Bigg Boss Tamil", {
+        found: true,
+        backdropUrl: res.backdropUrl,
+        posterUrl: res.posterUrl,
+      });
+      tmdbTestState = {
+        testing: false,
+        ok: true,
+        message: `Connected (${res.count || 1} matches, e.g. ${res.matchedName || "Bigg Boss Tamil"})`,
+      };
+    } else {
+      tmdbTestState = {
+        testing: false,
+        ok: false,
+        message: "Connected, but 0 matches returned for Bigg Boss Tamil.",
+      };
+    }
+  } catch (err) {
+    tmdbTestState = {
+      testing: false,
+      ok: false,
+      message: String(err?.message || "TMDB request failed"),
+    };
+  }
   renderApp();
 };
 

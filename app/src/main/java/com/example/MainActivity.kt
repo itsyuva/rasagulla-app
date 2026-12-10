@@ -96,20 +96,22 @@ class MainActivity : ComponentActivity() {
             .addInterceptor { chain ->
                 val original = chain.request()
                 val host = original.url.host.lowercase()
-                val referer = when {
-                    host.contains("tamildhool") -> "https://www.tamildhool.tech/"
-                    host.contains("1tamilcrow") || host.contains("tamilcrow") -> "https://www.1tamilcrow.net/"
-                    host.contains("movierulz") -> "https://www.5movierulz.green/"
-                    host.contains("arivumani") -> "https://www.arivumani.net/"
-                    host.contains("tamilgun") -> "https://tamilgun.now/"
-                    else -> "${original.url.scheme}://${original.url.host}/"
-                }
-                val req = original.newBuilder()
+                val isTmdbHost = host.contains("tmdb.org") || host.contains("themoviedb.org")
+                val builder = original.newBuilder()
                     .header("User-Agent", RasagullaRepository.USER_AGENT)
-                    .header("Referer", referer)
                     .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-                    .build()
-                chain.proceed(req)
+                if (!isTmdbHost) {
+                    val referer = when {
+                        host.contains("tamildhool") -> "https://www.tamildhool.tech/"
+                        host.contains("1tamilcrow") || host.contains("tamilcrow") -> "https://www.1tamilcrow.net/"
+                        host.contains("movierulz") -> "https://www.5movierulz.green/"
+                        host.contains("arivumani") -> "https://www.arivumani.net/"
+                        host.contains("tamilgun") -> "https://tamilgun.now/"
+                        else -> "${original.url.scheme}://${original.url.host}/"
+                    }
+                    builder.header("Referer", referer)
+                }
+                chain.proceed(builder.build())
             }
             .build()
 
@@ -161,6 +163,8 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
     val defaultAspectMode by viewModel.defaultAspectMode.collectAsStateWithLifecycle()
     val autoNextEnabled by viewModel.autoNextEnabled.collectAsStateWithLifecycle()
     val tmdbCredential by viewModel.tmdbCredential.collectAsStateWithLifecycle()
+    val isTestingTmdb by viewModel.isTestingTmdb.collectAsStateWithLifecycle()
+    val tmdbTestResult by viewModel.tmdbTestResult.collectAsStateWithLifecycle()
 
     // Preload all 10 transparent 2x6 anime sprite sheets at app boot so TV focus never flickers
     LaunchedEffect(Unit) {
@@ -482,6 +486,8 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 defaultAspectMode = defaultAspectMode,
                 autoNextEnabled = autoNextEnabled,
                 tmdbCredential = tmdbCredential,
+                isTestingTmdb = isTestingTmdb,
+                tmdbTestResult = tmdbTestResult,
                 onDismiss = { viewModel.closeSettingsDialog() },
                 onRepoChange = { viewModel.updateOtaRepo(it) },
                 onManualUrlChange = { viewModel.updateOtaManualUrl(it) },
@@ -492,7 +498,8 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 onClearCache = { viewModel.clearThumbnailAndScraperCache(context) },
                 onCycleDefaultAspect = { viewModel.cycleDefaultAspectMode() },
                 onToggleAutoNext = { viewModel.toggleAutoNext() },
-                onTmdbCredentialChange = { viewModel.updateTmdbCredential(it) }
+                onTmdbCredentialChange = { viewModel.updateTmdbCredential(it) },
+                onTestTmdbConnection = { viewModel.testTmdbConnection(it) }
             )
         }
     }

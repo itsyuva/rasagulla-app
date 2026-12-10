@@ -267,7 +267,7 @@ class LocalLibraryStore(context: Context) {
         private const val KEY_AUTO_NEXT = "playback_auto_next_v1"
         private const val KEY_DEFAULT_ASPECT = "playback_default_aspect_v1"
         private const val KEY_TMDB_CRED = "tmdb_credential_v1"
-        private const val KEY_TMDB_CACHE = "tmdb_artwork_cache_v1"
+        private const val KEY_TMDB_CACHE = "tmdb_artwork_cache_v2"
         private const val TMDB_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
         private const val MAX_HISTORY = 40
         private const val MAX_CUSTOM_SHOWS = 60

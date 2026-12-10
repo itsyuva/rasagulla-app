@@ -139,10 +139,10 @@ fun SpriteLoop(
 
     val targetScale = when {
         compactCameo -> 1.0f
-        pulseTrigger -> (scaleOverride ?: 1.10f) * 1.08f
+        pulseTrigger -> (scaleOverride ?: 1.05f) * 1.06f
         scaleOverride != null -> scaleOverride
-        isFocused -> 1.10f
-        else -> 0.96f
+        isFocused -> 1.05f
+        else -> 1.0f
     }
     val animatedScale by animateFloatAsState(
         targetValue = targetScale,
@@ -151,10 +151,10 @@ fun SpriteLoop(
     )
 
     val targetBrightness = when {
-        compactCameo -> 1.05f
+        compactCameo -> 1.0f
         brightnessOverride != null -> brightnessOverride
-        isFocused -> 1.10f
-        else -> 0.55f
+        isFocused -> 1.0f
+        else -> 0.83f
     }
     val animatedBrightness by animateFloatAsState(
         targetValue = targetBrightness,
@@ -204,31 +204,15 @@ fun SpriteLoop(
             val w = size.width
             val h = size.height
 
-            // Color-matched borderless rim-light aura & floor rim glow behind focused character
+            // Restrained, tight floor rim glow under focused character (never bleeds onto neighbors)
             if (isFocused && showFloorRimGlow) {
-                val center = Offset(w * 0.5f, h * 0.56f)
-                val radius = maxOf(w, h) * 0.52f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            primaryGlowColor.copy(alpha = 0.36f),
-                            secondaryGlowColor.copy(alpha = 0.14f),
-                            Color.Transparent
-                        ),
-                        center = center,
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = center
-                )
-
                 val floorCenter = Offset(w * 0.5f, h * 0.96f)
-                val floorRadius = w * 0.64f
+                val floorRadius = w * 0.42f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            primaryGlowColor.copy(alpha = 0.54f),
-                            secondaryGlowColor.copy(alpha = 0.18f),
+                            primaryGlowColor.copy(alpha = 0.26f),
+                            secondaryGlowColor.copy(alpha = 0.08f),
                             Color.Transparent
                         ),
                         center = floorCenter,
@@ -249,8 +233,15 @@ fun SpriteLoop(
             val rowIdx = if (isFocused) 1 else 0
             val colIdx = frameIndex.coerceIn(0, cols - 1)
 
+            // Inset source crop (3.2% top on Row 1, 1% sides/bottom) to eliminate subpixel Row 0 -> Row 1 bleed
+            val insetX = (frameW * 0.01f).roundToInt().coerceAtLeast(1)
+            val insetTop = (frameH * if (rowIdx == 1) 0.032f else 0.012f).roundToInt().coerceAtLeast(1)
+            val insetBottom = (frameH * 0.01f).roundToInt().coerceAtLeast(1)
+            val croppedW = (frameW - insetX * 2).coerceAtLeast(1)
+            val croppedH = (frameH - insetTop - insetBottom).coerceAtLeast(1)
+
             // Fit single frame preserving aspect ratio, anchored strictly to bottom baseline
-            val frameAspect = frameW.toFloat() / frameH.toFloat()
+            val frameAspect = croppedW.toFloat() / croppedH.toFloat()
             val canvasAspect = if (h > 0f) w / h else frameAspect
             val dstW: Int
             val dstH: Int
@@ -266,8 +257,8 @@ fun SpriteLoop(
 
             drawImage(
                 image = bmp,
-                srcOffset = IntOffset(colIdx * frameW, rowIdx * frameH),
-                srcSize = IntSize(frameW, frameH),
+                srcOffset = IntOffset(colIdx * frameW + insetX, rowIdx * frameH + insetTop),
+                srcSize = IntSize(croppedW, croppedH),
                 dstOffset = IntOffset(dstLeft, dstTop),
                 dstSize = IntSize(dstW.coerceAtLeast(1), dstH.coerceAtLeast(1)),
                 colorFilter = brightnessFilter,

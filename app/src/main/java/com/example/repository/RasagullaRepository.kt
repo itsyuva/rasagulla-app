@@ -1455,20 +1455,22 @@ class RasagullaRepository {
 
         val cred = listOf(
             userTokenOrKey,
-            BuildConfig.TMDB_READ_ACCESS_TOKEN,
-            BuildConfig.TMDB_API_KEY
+            BuildConfig.TMDB_API_KEY,
+            BuildConfig.TMDB_READ_ACCESS_TOKEN
         ).firstOrNull { isValidTmdbCredential(it) }?.trim() ?: return@withContext null
 
         val isBearer = cred.contains('.') || cred.length > 48
         val encoded = URLEncoder.encode(cleanName, "UTF-8")
         val url = buildString {
-            append("https://api.themoviedb.org/3/search/tv?query=")
+            append("https://api.themoviedb.org/3/search/tv?")
+            if (!isBearer) {
+                append("api_key=")
+                append(URLEncoder.encode(cred, "UTF-8"))
+                append("&")
+            }
+            append("query=")
             append(encoded)
             append("&include_adult=false&page=1")
-            if (!isBearer) {
-                append("&api_key=")
-                append(URLEncoder.encode(cred, "UTF-8"))
-            }
         }
 
         val reqBuilder = Request.Builder()
@@ -1482,7 +1484,7 @@ class RasagullaRepository {
         runCatching {
             httpClient.newCall(reqBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@use if (response.code == 401 || response.code == 403) null else TmdbArtwork(found = false)
+                    return@use null
                 }
                 val body = response.body?.string().orEmpty()
                 val root = JSONObject(body)
@@ -1536,6 +1538,59 @@ class RasagullaRepository {
                 )
             }
         }.getOrNull()
+    }
+
+    suspend fun testTmdbConnection(userTokenOrKey: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val cred = listOf(
+            userTokenOrKey,
+            BuildConfig.TMDB_API_KEY,
+            BuildConfig.TMDB_READ_ACCESS_TOKEN
+        ).firstOrNull { isValidTmdbCredential(it) }?.trim()
+            ?: return@withContext (false to "No TMDB key configured. Paste your TMDB API key above or set TMDB_API_KEY in AI Studio Secrets.")
+
+        val isBearer = cred.contains('.') || cred.length > 48
+        val encoded = URLEncoder.encode("Bigg Boss Tamil", "UTF-8")
+        val url = buildString {
+            append("https://api.themoviedb.org/3/search/tv?")
+            if (!isBearer) {
+                append("api_key=")
+                append(URLEncoder.encode(cred, "UTF-8"))
+                append("&")
+            }
+            append("query=")
+            append(encoded)
+            append("&include_adult=false&page=1")
+        }
+
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "Rasagulla-Android/${AppMeta.APP_VERSION}")
+        if (isBearer) {
+            reqBuilder.header("Authorization", "Bearer $cred")
+        }
+
+        try {
+            httpClient.newCall(reqBuilder.build()).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val statusMsg = runCatching { JSONObject(body).optString("status_message", "") }.getOrDefault("")
+                    val detail = statusMsg.ifBlank { "HTTP ${response.code}" }
+                    return@withContext (false to "TMDB error (${response.code}): $detail")
+                }
+                val results = JSONObject(body).optJSONArray("results")
+                val count = results?.length() ?: 0
+                if (count > 0) {
+                    val topName = results?.optJSONObject(0)?.optString("name", "Bigg Boss Tamil").orEmpty()
+                        .ifBlank { "Bigg Boss Tamil" }
+                    true to "Connected ($count matches, e.g. $topName)"
+                } else {
+                    false to "TMDB returned 0 results for Bigg Boss Tamil"
+                }
+            }
+        } catch (e: Exception) {
+            false to "Network error: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     fun isEpisodeFromToday(dateLabel: String): Boolean {

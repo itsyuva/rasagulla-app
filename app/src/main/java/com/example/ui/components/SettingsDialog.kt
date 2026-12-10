@@ -77,6 +77,8 @@ fun SettingsDialog(
     defaultAspectMode: VideoAspectMode,
     autoNextEnabled: Boolean,
     tmdbCredential: String,
+    isTestingTmdb: Boolean,
+    tmdbTestResult: Pair<Boolean, String>?,
     onDismiss: () -> Unit,
     onRepoChange: (String) -> Unit,
     onManualUrlChange: (String) -> Unit,
@@ -87,7 +89,8 @@ fun SettingsDialog(
     onClearCache: () -> Unit,
     onCycleDefaultAspect: () -> Unit,
     onToggleAutoNext: () -> Unit,
-    onTmdbCredentialChange: (String) -> Unit
+    onTmdbCredentialChange: (String) -> Unit,
+    onTestTmdbConnection: (String) -> Unit
 ) {
     var showManualInput by remember { mutableStateOf(otaState.manualUrl.isNotBlank()) }
     var repoText by remember(otaState.repo) { mutableStateOf(otaState.repo) }
@@ -224,10 +227,13 @@ fun SettingsDialog(
                                     defaultAspectMode = defaultAspectMode,
                                     autoNextEnabled = autoNextEnabled,
                                     tmdbText = tmdbText,
+                                    isTestingTmdb = isTestingTmdb,
+                                    tmdbTestResult = tmdbTestResult,
                                     onTmdbTextChange = {
                                         tmdbText = it
                                         onTmdbCredentialChange(it)
                                     },
+                                    onTestTmdb = { onTestTmdbConnection(tmdbText) },
                                     onCycleDefaultAspect = onCycleDefaultAspect,
                                     onToggleAutoNext = onToggleAutoNext
                                 )
@@ -269,10 +275,13 @@ fun SettingsDialog(
                             defaultAspectMode = defaultAspectMode,
                             autoNextEnabled = autoNextEnabled,
                             tmdbText = tmdbText,
+                            isTestingTmdb = isTestingTmdb,
+                            tmdbTestResult = tmdbTestResult,
                             onTmdbTextChange = {
                                 tmdbText = it
                                 onTmdbCredentialChange(it)
                             },
+                            onTestTmdb = { onTestTmdbConnection(tmdbText) },
                             onCycleDefaultAspect = onCycleDefaultAspect,
                             onToggleAutoNext = onToggleAutoNext
                         )
@@ -526,7 +535,10 @@ private fun PlaybackPreferencesSection(
     defaultAspectMode: VideoAspectMode,
     autoNextEnabled: Boolean,
     tmdbText: String,
+    isTestingTmdb: Boolean,
+    tmdbTestResult: Pair<Boolean, String>?,
     onTmdbTextChange: (String) -> Unit,
+    onTestTmdb: () -> Unit,
     onCycleDefaultAspect: () -> Unit,
     onToggleAutoNext: () -> Unit
 ) {
@@ -680,8 +692,49 @@ private fun PlaybackPreferencesSection(
                         .fillMaxWidth()
                         .testTag("settings_tmdb_key_input")
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onTestTmdb,
+                        enabled = !isTestingTmdb,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .height(42.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                            .testTag("settings_test_tmdb_button")
+                    ) {
+                        if (isTestingTmdb) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF38BDF8),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Testing…", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Text("Test TMDB Connection", color = Color(0xFF38BDF8), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                if (tmdbTestResult != null) {
+                    val (ok, msg) = tmdbTestResult
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (ok) LiveEmerald else Color(0xFFF87171),
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .testTag("settings_tmdb_test_status")
+                    )
+                }
                 Text(
-                    text = "Fetches high-res Tamil TV backdrops when show art is missing (cached 7 days).",
+                    text = "Fetches high-res Tamil TV backdrops directly via HTTPS (cached 7 days).",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.54f)
                 )
