@@ -430,13 +430,18 @@ private fun OtaUpdatesSection(
                         color = Color.White.copy(alpha = 0.74f)
                     )
                 }
-                if (rel.apkDownloadUrl != null && rel.hasUpdate) {
+                if (rel.apkDownloadUrl != null) {
+                    val versionLabel = if (rel.version.firstOrNull()?.isDigit() == true) {
+                        "v${rel.version}"
+                    } else {
+                        rel.apkFileName ?: rel.version
+                    }
                     Button(
                         onClick = { onDownloadAndInstall(rel.apkDownloadUrl) },
                         enabled = !otaState.downloading,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LiveEmerald,
+                            containerColor = if (rel.hasUpdate) LiveEmerald else MaterialTheme.colorScheme.secondary,
                             contentColor = Color(0xFF001F12)
                         ),
                         modifier = Modifier
@@ -447,7 +452,10 @@ private fun OtaUpdatesSection(
                     ) {
                         Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Download & Install v${rel.version}")
+                        Text(
+                            if (rel.hasUpdate) "Download & Install $versionLabel" else "Reinstall $versionLabel",
+                            maxLines = 1
+                        )
                     }
                 }
             }

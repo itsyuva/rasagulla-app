@@ -131,10 +131,14 @@ class LocalLibraryStore(context: Context) {
     }
 
     fun getOtaGithubRepo(): String {
-        return prefs.getString(KEY_OTA_REPO, AppMeta.DEFAULT_OTA_REPO)
+        val saved = prefs.getString(KEY_OTA_REPO, AppMeta.DEFAULT_OTA_REPO)
             ?.trim()
-            ?.ifBlank { AppMeta.DEFAULT_OTA_REPO }
-            ?: AppMeta.DEFAULT_OTA_REPO
+            .orEmpty()
+        return if (saved.isBlank() || saved == "YOUR_GITHUB_USERNAME/rasagulla-app") {
+            AppMeta.DEFAULT_OTA_REPO
+        } else {
+            saved
+        }
     }
 
     fun setOtaGithubRepo(repo: String) {

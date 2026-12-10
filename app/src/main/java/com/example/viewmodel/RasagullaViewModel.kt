@@ -566,8 +566,13 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
             )
             try {
                 val release = repository.checkGithubLatestRelease(repo)
+                val versionLabel = if (release.version.firstOrNull()?.isDigit() == true) {
+                    "v${release.version}"
+                } else {
+                    release.apkFileName ?: release.version
+                }
                 val msg = if (release.hasUpdate) {
-                    "Update v${release.version} available!"
+                    "Update $versionLabel available!"
                 } else {
                     "You are up to date (v${AppMeta.APP_VERSION})"
                 }

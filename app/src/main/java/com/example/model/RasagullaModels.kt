@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 
 object AppMeta {
     const val APP_VERSION = "2.0.0"
-    const val DEFAULT_OTA_REPO = "YOUR_GITHUB_USERNAME/rasagulla-app"
+    const val DEFAULT_OTA_REPO = "itsyuva/rasagulla-app"
 }
 
 @Serializable
