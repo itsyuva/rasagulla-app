@@ -1,0 +1,1232 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import coil.Coil
+import coil.annotation.ExperimentalCoilApi
+import com.example.R
+import com.example.model.AppMeta
+import com.example.model.ClusterNode
+import com.example.model.CustomLibraryShow
+import com.example.model.Episode
+import com.example.model.ExtractionPhase
+import com.example.model.ExtractionStatusItem
+import com.example.model.MovieCategory
+import com.example.model.OtaUiState
+import com.example.model.PlayerEngineRole
+import com.example.model.Show
+import com.example.model.ShowSeason
+import com.example.model.StreamExtractionStage
+import com.example.model.StreamResolveState
+import com.example.model.StreamSource
+import com.example.model.TmdbArtwork
+import com.example.model.VideoAspectMode
+import com.example.model.WatchHistoryItem
+import com.example.model.WatchlistItem
+import com.example.repository.LocalLibraryStore
+import com.example.repository.RasagullaRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+class RasagullaViewModel(application: Application) : AndroidViewModel(application) {
+
+    val repository = RasagullaRepository()
+    private val libraryStore = LocalLibraryStore(application)
+
+    // Staggered 2-Row Group Photo Formation:
+    // Back Row (stageRow = 0, cols 0..4): Ilaiyaraaja, A.R. Rahman, Suriya, Anirudh, Kamal Haasan
+    // Front Row (stageRow = 1, cols 0..4): Vadivelu, Samantha, Thalapathy Vijay (center), Vijay Sethupathi, Rasagulla
+    val clusterNodes: List<ClusterNode> = listOf(
+        ClusterNode(
+            index = 0,
+            id = "node_saregama",
+            title = "SaReGaMaPa Seniors",
+            characterName = "Ilaiyaraaja",
+            subtitle = "Soulful live Tamil musical battles",
+            badge = "ZEE TAMIL",
+            channel = "Zee Tamil",
+            spriteResId = R.drawable.sprite_saregama,
+            primaryGlowHex = 0xFFFFB300,
+            secondaryGlowHex = 0xFFFF6F00,
+            targetShowId = "saregamapa_seniors",
+            stageRow = 0,
+            stageCol = 0
+        ),
+        ClusterNode(
+            index = 1,
+            id = "node_tamilidol",
+            title = "Tamil Idol",
+            characterName = "A.R. Rahman",
+            subtitle = "Sony Vizha next-gen music stage",
+            badge = "SONY VIZHA",
+            channel = "Sony Vizha",
+            spriteResId = R.drawable.sprite_tamilidol,
+            primaryGlowHex = 0xFFA855F7,
+            secondaryGlowHex = 0xFF22D3EE,
+            targetShowId = "tamil_idol",
+            stageRow = 0,
+            stageCol = 1
+        ),
+        ClusterNode(
+            index = 2,
+            id = "node_tamizha",
+            title = "Tamizha Tamizha S3",
+            characterName = "Suriya",
+            subtitle = "Fearless debates & social voices",
+            badge = "SEASON 3",
+            channel = "Zee Tamil",
+            spriteResId = R.drawable.sprite_tamizha,
+            primaryGlowHex = 0xFF2979FF,
+            secondaryGlowHex = 0xFFE3F2FD,
+            targetShowId = "tamizha_tamizha_s3",
+            stageRow = 0,
+            stageCol = 2
+        ),
+        ClusterNode(
+            index = 3,
+            id = "node_supersinger",
+            title = "Super Singer Season 12",
+            characterName = "Anirudh Ravichander",
+            subtitle = "Electric Tamil singing showdowns",
+            badge = "SEASON 12",
+            channel = "Vijay TV",
+            spriteResId = R.drawable.sprite_supersinger,
+            primaryGlowHex = 0xFF00E5FF,
+            secondaryGlowHex = 0xFFFF2E93,
+            targetShowId = "super_singer_s12",
+            stageRow = 0,
+            stageCol = 3
+        ),
+        ClusterNode(
+            index = 4,
+            id = "node_neeyanaana",
+            title = "Neeya Naana",
+            characterName = "Kamal Haasan",
+            subtitle = "Iconic weekly Tamil discourse",
+            badge = "TALK SHOW",
+            channel = "Vijay TV",
+            spriteResId = R.drawable.sprite_neeyanaana,
+            primaryGlowHex = 0xFF448AFF,
+            secondaryGlowHex = 0xFFE8F5FE,
+            targetShowId = "neeya_naana",
+            stageRow = 0,
+            stageCol = 4
+        ),
+        ClusterNode(
+            index = 5,
+            id = "node_cwc",
+            title = "Cooku with Comali",
+            characterName = "Vadivelu",
+            subtitle = "Non-stop comedy cooking chaos",
+            badge = "SEASON 7",
+            channel = "Vijay TV",
+            spriteResId = R.drawable.sprite_cwc,
+            primaryGlowHex = 0xFFFF6D00,
+            secondaryGlowHex = 0xFFFFEA00,
+            targetShowId = "cooku_with_comali",
+            stageRow = 1,
+            stageCol = 0
+        ),
+        ClusterNode(
+            index = 6,
+            id = "node_secondlove",
+            title = "Second Love",
+            characterName = "Samantha",
+            subtitle = "Vijay TV romance & heartfelt stories",
+            badge = "VIJAY TV",
+            channel = "Vijay TV",
+            spriteResId = R.drawable.sprite_secondlove,
+            primaryGlowHex = 0xFFFF4D9E,
+            secondaryGlowHex = 0xFFF5B7B1,
+            targetShowId = "second_love",
+            stageRow = 1,
+            stageCol = 1
+        ),
+        ClusterNode(
+            index = 7,
+            id = "node_movies",
+            title = "Movie Catalog",
+            characterName = "Thalapathy Vijay",
+            subtitle = "Latest Tamil blockbusters in 1080p HD",
+            badge = "CINEMA HD",
+            channel = "Tamil Cinema",
+            spriteResId = R.drawable.sprite_movies,
+            primaryGlowHex = 0xFFFFC107,
+            secondaryGlowHex = 0xFF00E5FF,
+            targetShowId = null,
+            isMovieCatalog = true,
+            stageRow = 1,
+            stageCol = 2
+        ),
+        ClusterNode(
+            index = 8,
+            id = "node_biggboss",
+            title = "Bigg Boss Tamil",
+            characterName = "Vijay Sethupathi",
+            subtitle = "Season 10 episodes & 24/7 live drama",
+            badge = "VIJAY TV",
+            channel = "Vijay TV",
+            spriteResId = R.drawable.sprite_biggboss,
+            primaryGlowHex = 0xFFFF4500,
+            secondaryGlowHex = 0xFFFFB020,
+            targetShowId = "bigg_boss_tamil",
+            stageRow = 1,
+            stageCol = 3
+        ),
+        ClusterNode(
+            index = 9,
+            id = "node_rasagulla",
+            title = "Rasagulla",
+            characterName = "Rasagulla",
+            subtitle = "Your Custom Library & extracted Tamil shows",
+            badge = "CUSTOM LIBRARY",
+            channel = "Custom Library",
+            spriteResId = R.drawable.sprite_rasagulla,
+            primaryGlowHex = 0xFF10B981,
+            secondaryGlowHex = 0xFF38BDF8,
+            targetShowId = null,
+            isCustomLibraryNode = true,
+            stageRow = 1,
+            stageCol = 4
+        )
+    )
+
+    // Default focus on Thalapathy Vijay (Front Row Center, index 7)
+    private val _focusedClusterIndex = MutableStateFlow(7)
+    val focusedClusterIndex: StateFlow<Int> = _focusedClusterIndex.asStateFlow()
+
+    val shows: StateFlow<List<Show>> = MutableStateFlow(repository.getCatalogShows()).asStateFlow()
+
+    val watchHistory: StateFlow<List<WatchHistoryItem>> = libraryStore.watchHistory
+    val watchlist: StateFlow<List<WatchlistItem>> = libraryStore.watchlist
+    val customLibrary: StateFlow<List<CustomLibraryShow>> = libraryStore.customLibrary
+    val hasCompletedHoldOk: StateFlow<Boolean> = libraryStore.hasCompletedHoldOk
+    val autoNextEnabled: StateFlow<Boolean> = libraryStore.autoNextEnabled
+    val defaultAspectMode: StateFlow<VideoAspectMode> = libraryStore.defaultAspectMode
+    val tmdbCredential: StateFlow<String> = libraryStore.tmdbCredential
+    val tmdbArtworkByShow: StateFlow<Map<String, TmdbArtwork>> = libraryStore.tmdbCache
+
+    private val inFlightTmdbKeys = ConcurrentHashMap.newKeySet<String>()
+    private val prefetchedStreams = ConcurrentHashMap<String, List<StreamSource>>()
+    private val inFlightPrefetchUrls = ConcurrentHashMap.newKeySet<String>()
+
+    private val _freshEpisodeShowIds = MutableStateFlow<Set<String>>(emptySet())
+    val freshEpisodeShowIds: StateFlow<Set<String>> = _freshEpisodeShowIds.asStateFlow()
+
+    val latestUnfinishedHistory: StateFlow<WatchHistoryItem?> = watchHistory
+        .map { list ->
+            list.firstOrNull { !it.isCompleted && it.positionMs >= 5_000L }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val watchedEpisodeUrls: StateFlow<Set<String>> = watchHistory
+        .map { list ->
+            list.filter { it.isCompleted }.map { it.episodeUrl }.toSet()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    // 5-Tap Logo "Created by Yuva" Easter Egg
+    private var logoTapCount = 0
+    private var lastLogoTapMs = 0L
+    private val _showYuvaEasterEgg = MutableStateFlow(false)
+    val showYuvaEasterEgg: StateFlow<Boolean> = _showYuvaEasterEgg.asStateFlow()
+
+    // Settings & Native Android OTA Update Drawer State
+    private val _showSettingsDialog = MutableStateFlow(false)
+    val showSettingsDialog: StateFlow<Boolean> = _showSettingsDialog.asStateFlow()
+
+    private val _otaState = MutableStateFlow(
+        OtaUiState(
+            repo = libraryStore.getOtaGithubRepo(),
+            manualUrl = libraryStore.getOtaManualUrl()
+        )
+    )
+    val otaState: StateFlow<OtaUiState> = _otaState.asStateFlow()
+
+    private val _settingsToast = MutableStateFlow<String?>(null)
+    val settingsToast: StateFlow<String?> = _settingsToast.asStateFlow()
+
+    // Add Show Links Modal State
+    private val _showAddLinksDialog = MutableStateFlow(false)
+    val showAddLinksDialog: StateFlow<Boolean> = _showAddLinksDialog.asStateFlow()
+
+    private val _extractionStatuses = MutableStateFlow<List<ExtractionStatusItem>>(emptyList())
+    val extractionStatuses: StateFlow<List<ExtractionStatusItem>> = _extractionStatuses.asStateFlow()
+
+    private val _isExtractingLinks = MutableStateFlow(false)
+    val isExtractingLinks: StateFlow<Boolean> = _isExtractingLinks.asStateFlow()
+
+    private val _isSyncingAllCustom = MutableStateFlow(false)
+    val isSyncingAllCustom: StateFlow<Boolean> = _isSyncingAllCustom.asStateFlow()
+
+    private val _syncingCustomIds = MutableStateFlow<Set<String>>(emptySet())
+    val syncingCustomIds: StateFlow<Set<String>> = _syncingCustomIds.asStateFlow()
+
+    private val _selectedMovieCategory = MutableStateFlow(MovieCategory.FEATURED)
+    val selectedMovieCategory: StateFlow<MovieCategory> = _selectedMovieCategory.asStateFlow()
+
+    private val _moviesByCategory = MutableStateFlow<Map<MovieCategory, List<Show>>>(emptyMap())
+    val movies: StateFlow<List<Show>> = combine(_moviesByCategory, _selectedMovieCategory) { map, cat ->
+        map[cat].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val featuredMovies: StateFlow<List<Show>> = _moviesByCategory.combine(_selectedMovieCategory) { map, _ ->
+        map[MovieCategory.FEATURED].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _isLoadingMovies = MutableStateFlow(false)
+    val isLoadingMovies: StateFlow<Boolean> = _isLoadingMovies.asStateFlow()
+
+    private val _selectedShow = MutableStateFlow<Show?>(null)
+    val selectedShow: StateFlow<Show?> = _selectedShow.asStateFlow()
+
+    private val _selectedSeason = MutableStateFlow<ShowSeason?>(null)
+    val selectedSeason: StateFlow<ShowSeason?> = _selectedSeason.asStateFlow()
+
+    private val _episodes = MutableStateFlow<List<Episode>>(emptyList())
+    val episodes: StateFlow<List<Episode>> = _episodes.asStateFlow()
+
+    private val _nextPageUrl = MutableStateFlow<String?>(null)
+    val nextPageUrl: StateFlow<String?> = _nextPageUrl.asStateFlow()
+
+    private val _isLoadingEpisodes = MutableStateFlow(false)
+    val isLoadingEpisodes: StateFlow<Boolean> = _isLoadingEpisodes.asStateFlow()
+
+    private val _isLoadingOlderEpisodes = MutableStateFlow(false)
+    val isLoadingOlderEpisodes: StateFlow<Boolean> = _isLoadingOlderEpisodes.asStateFlow()
+
+    private val _episodesError = MutableStateFlow<String?>(null)
+    val episodesError: StateFlow<String?> = _episodesError.asStateFlow()
+
+    private val _emptySeasonIds = MutableStateFlow<Set<String>>(emptySet())
+    val emptySeasonIds: StateFlow<Set<String>> = _emptySeasonIds.asStateFlow()
+
+    private var episodesLoadJob: Job? = null
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    val searchResults: StateFlow<List<Show>> = combine(
+        shows,
+        customLibrary,
+        _moviesByCategory,
+        _searchQuery
+    ) { allShows, customShows, movieMap, query ->
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            emptyList()
+        } else {
+            val allMovies = movieMap.values.flatten().distinctBy { it.id }
+            val customAsShows = customShows.map { it.toShow() }
+            (allShows + customAsShows + allMovies).filter { item ->
+                item.title.contains(trimmed, ignoreCase = true) ||
+                    item.subtitle.contains(trimmed, ignoreCase = true) ||
+                    item.channel.contains(trimmed, ignoreCase = true)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val searchEpisodeResults: StateFlow<List<Episode>> = combine(
+        _episodes,
+        customLibrary,
+        _searchQuery
+    ) { loadedEps, customShows, query ->
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            emptyList()
+        } else {
+            val allEps = (customShows.flatMap { it.episodes } + loadedEps).distinctBy { it.url }
+            allEps.filter { ep ->
+                ep.title.contains(trimmed, ignoreCase = true) ||
+                    ep.showTitle.contains(trimmed, ignoreCase = true) ||
+                    ep.dateLabel.contains(trimmed, ignoreCase = true)
+            }.take(24)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _streamResolveState = MutableStateFlow<StreamResolveState>(StreamResolveState.Idle)
+    val streamResolveState: StateFlow<StreamResolveState> = _streamResolveState.asStateFlow()
+
+    private val _extractionStage = MutableStateFlow(StreamExtractionStage.FETCHING_PAGE)
+    val extractionStage: StateFlow<StreamExtractionStage> = _extractionStage.asStateFlow()
+
+    private val _extractionStalled = MutableStateFlow(false)
+    val extractionStalled: StateFlow<Boolean> = _extractionStalled.asStateFlow()
+
+    private var streamResolveJob: Job? = null
+    private var extractionWatchdogJob: Job? = null
+
+    init {
+        loadMovies(MovieCategory.FEATURED)
+        refreshTodayFreshnessIndicators()
+    }
+
+    fun selectClusterNode(index: Int) {
+        val clamped = ((index % clusterNodes.size) + clusterNodes.size) % clusterNodes.size
+        _focusedClusterIndex.value = clamped
+    }
+
+    /**
+     * True 2D D-pad mapping for the staggered 2-row ensemble stage:
+     * - Left/Right moves within the current row (wrapping 0..4).
+     * - Up/Down jumps cleanly between Back Row (0) and Front Row (1) at the same column.
+     * - Returns false when pressing Down on Front Row (so focus drops to Open Show -> Continue Watching)
+     *   or Up on Back Row (so focus returns to header).
+     */
+    fun moveClusterFocus2D(dx: Int, dy: Int): Boolean {
+        val current = clusterNodes[_focusedClusterIndex.value]
+        val row = current.stageRow
+        val col = current.stageCol
+        if (dx != 0) {
+            val nextCol = ((col + dx) % 5 + 5) % 5
+            val target = clusterNodes.firstOrNull { it.stageRow == row && it.stageCol == nextCol }
+            if (target != null) {
+                _focusedClusterIndex.value = target.index
+                return true
+            }
+        }
+        if (dy < 0) {
+            if (row == 1) {
+                val target = clusterNodes.firstOrNull { it.stageRow == 0 && it.stageCol == col }
+                if (target != null) {
+                    _focusedClusterIndex.value = target.index
+                    return true
+                }
+            }
+            return false
+        }
+        if (dy > 0) {
+            if (row == 0) {
+                val target = clusterNodes.firstOrNull { it.stageRow == 1 && it.stageCol == col }
+                if (target != null) {
+                    _focusedClusterIndex.value = target.index
+                    return true
+                }
+            }
+            return false
+        }
+        return false
+    }
+
+    fun updateTmdbCredential(value: String) {
+        libraryStore.setTmdbCredential(value)
+        libraryStore.clearNegativeTmdbCache()
+    }
+
+    fun tmdbCacheKey(showTitle: String): String = repository.tmdbCacheKey(showTitle)
+
+    fun requestTmdbArtworkForShow(showTitle: String) {
+        val key = repository.tmdbCacheKey(showTitle)
+        if (key.length < 2) return
+        if (libraryStore.getCachedTmdb(key) != null) return
+        if (!inFlightTmdbKeys.add(key)) return
+
+        viewModelScope.launch {
+            try {
+                val artwork = repository.lookupTmdbArtwork(showTitle, libraryStore.tmdbCredential.value)
+                if (artwork != null) {
+                    libraryStore.putCachedTmdb(key, artwork)
+                }
+            } finally {
+                inFlightTmdbKeys.remove(key)
+            }
+        }
+    }
+
+    private fun refreshTodayFreshnessIndicators() {
+        viewModelScope.launch {
+            val fresh = mutableSetOf<String>()
+            val watched = watchedEpisodeUrls.value
+            // Check Custom Library immediately (zero network cost)
+            val customHasFresh = customLibrary.value.any { show ->
+                val newest = show.episodes.firstOrNull()
+                newest != null && repository.isEpisodeFromToday(newest.dateLabel) && newest.url !in watched
+            }
+            if (customHasFresh) fresh.add("node_rasagulla")
+
+            // Lightweight background probe of flagship shows for today's unwatched episodes
+            val probeShowIds = listOf("bigg_boss_tamil", "super_singer_s12", "cooku_with_comali", "saregamapa_seniors", "neeya_naana")
+            for (showId in probeShowIds) {
+                val show = repository.getShowById(showId) ?: continue
+                runCatching {
+                    val page = repository.fetchEpisodesPage(show, show.seasons.firstOrNull())
+                    val newest = page.episodes.firstOrNull()
+                    if (newest != null && repository.isEpisodeFromToday(newest.dateLabel) && newest.url !in watched) {
+                        fresh.add(showId)
+                    }
+                }
+            }
+            _freshEpisodeShowIds.value = fresh.toSet()
+        }
+    }
+
+    fun markEpisodeFreshnessFromList(showId: String, episodes: List<Episode>) {
+        val newest = episodes.firstOrNull()
+        val isFresh = newest != null &&
+            repository.isEpisodeFromToday(newest.dateLabel) &&
+            newest.url !in watchedEpisodeUrls.value
+        _freshEpisodeShowIds.value = if (isFresh) {
+            _freshEpisodeShowIds.value + showId
+        } else {
+            _freshEpisodeShowIds.value - showId
+        }
+    }
+
+    fun markHoldOkCompleted() {
+        libraryStore.markHoldOkCompleted()
+    }
+
+    fun setAutoNextEnabled(enabled: Boolean) {
+        libraryStore.setAutoNextEnabled(enabled)
+    }
+
+    fun toggleAutoNext() {
+        libraryStore.setAutoNextEnabled(!autoNextEnabled.value)
+    }
+
+    fun setDefaultAspectMode(mode: VideoAspectMode) {
+        libraryStore.setDefaultAspectMode(mode)
+    }
+
+    fun cycleDefaultAspectMode(): VideoAspectMode {
+        val next = defaultAspectMode.value.next()
+        libraryStore.setDefaultAspectMode(next)
+        return next
+    }
+
+    fun onBrandLogoTap() {
+        val now = System.currentTimeMillis()
+        if (now - lastLogoTapMs > 2400L) {
+            logoTapCount = 0
+        }
+        lastLogoTapMs = now
+        logoTapCount += 1
+        if (logoTapCount >= 5) {
+            logoTapCount = 0
+            viewModelScope.launch {
+                _showYuvaEasterEgg.value = true
+                delay(3200L)
+                _showYuvaEasterEgg.value = false
+            }
+        }
+    }
+
+    fun openSettingsDialog() {
+        _showSettingsDialog.value = true
+    }
+
+    fun closeSettingsDialog() {
+        _showSettingsDialog.value = false
+    }
+
+    fun updateOtaRepo(repo: String) {
+        libraryStore.setOtaGithubRepo(repo)
+        _otaState.value = _otaState.value.copy(repo = repo)
+    }
+
+    fun updateOtaManualUrl(url: String) {
+        libraryStore.setOtaManualUrl(url)
+        _otaState.value = _otaState.value.copy(manualUrl = url)
+    }
+
+    fun resetOtaSource() {
+        libraryStore.resetOtaSettings()
+        _otaState.value = OtaUiState(
+            repo = AppMeta.DEFAULT_OTA_REPO,
+            manualUrl = "",
+            statusMessage = "Reset to default update source"
+        )
+    }
+
+    fun checkForOtaUpdates() {
+        val repo = _otaState.value.repo.trim()
+        if (repo.isBlank() || _otaState.value.checking) return
+        libraryStore.setOtaGithubRepo(repo)
+        viewModelScope.launch {
+            _otaState.value = _otaState.value.copy(
+                checking = true,
+                statusMessage = "Checking GitHub Releases…"
+            )
+            try {
+                val release = repository.checkGithubLatestRelease(repo)
+                val msg = if (release.hasUpdate) {
+                    "Update v${release.version} available!"
+                } else {
+                    "You are up to date (v${AppMeta.APP_VERSION})"
+                }
+                _otaState.value = _otaState.value.copy(
+                    checking = false,
+                    latestRelease = release,
+                    statusMessage = msg
+                )
+            } catch (e: Exception) {
+                _otaState.value = _otaState.value.copy(
+                    checking = false,
+                    statusMessage = e.message ?: "Unable to check updates"
+                )
+            }
+        }
+    }
+
+    fun downloadAndInstallApk(context: Context, apkUrl: String) {
+        val cleanUrl = apkUrl.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            _otaState.value = _otaState.value.copy(statusMessage = "Enter a valid direct .apk URL")
+            return
+        }
+        if (_otaState.value.downloading) return
+
+        viewModelScope.launch {
+            _otaState.value = _otaState.value.copy(
+                downloading = true,
+                downloadProgress = 0,
+                statusMessage = "Downloading APK update…"
+            )
+            try {
+                val destFile = File(File(context.cacheDir, "updates"), "rasagulla-update.apk")
+                repository.downloadApkWithProgress(cleanUrl, destFile) { pct ->
+                    _otaState.value = _otaState.value.copy(
+                        downloadProgress = pct,
+                        statusMessage = "Downloading update… $pct%"
+                    )
+                }
+                _otaState.value = _otaState.value.copy(
+                    downloading = false,
+                    downloadProgress = 100,
+                    statusMessage = "Launching Android installer…"
+                )
+                installApkFile(context, destFile)
+            } catch (e: Exception) {
+                _otaState.value = _otaState.value.copy(
+                    downloading = false,
+                    statusMessage = e.message ?: "APK download failed"
+                )
+            }
+        }
+    }
+
+    private fun installApkFile(context: Context, apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            _otaState.value = _otaState.value.copy(
+                statusMessage = "Enable 'Install unknown apps' for Rasagulla, then tap Install again."
+            )
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(permIntent) }
+            return
+        }
+
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(installIntent)
+        }.onFailure { err ->
+            _otaState.value = _otaState.value.copy(
+                statusMessage = err.message ?: "Unable to launch package installer"
+            )
+        }
+    }
+
+    @OptIn(ExperimentalCoilApi::class)
+    fun clearThumbnailAndScraperCache(context: Context) {
+        viewModelScope.launch {
+            repository.clearHtmlCache()
+            libraryStore.clearTmdbCache()
+            prefetchedStreams.clear()
+            runCatching {
+                val loader = Coil.imageLoader(context)
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
+            loadMovies(_selectedMovieCategory.value, forceRefresh = true)
+            _settingsToast.value = "Cleared TMDB, thumbnail & scraper caches"
+            delay(2500L)
+            _settingsToast.value = null
+        }
+    }
+
+    fun openAddLinksDialog() {
+        _extractionStatuses.value = emptyList()
+        _showAddLinksDialog.value = true
+    }
+
+    fun closeAddLinksDialog() {
+        _showAddLinksDialog.value = false
+    }
+
+    fun extractCustomShowUrls(rawInput: String) {
+        val urls = rawInput.lines()
+            .map { it.trim() }
+            .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+            .distinct()
+        if (urls.isEmpty() || _isExtractingLinks.value) return
+
+        viewModelScope.launch {
+            _isExtractingLinks.value = true
+            val statuses = urls.map { url ->
+                ExtractionStatusItem(url = url, title = url, phase = ExtractionPhase.FETCHING)
+            }.toMutableList()
+            _extractionStatuses.value = statuses.toList()
+
+            for (i in urls.indices) {
+                val url = urls[i]
+                try {
+                    val extracted = repository.extractCustomShow(url) { phaseName ->
+                        val phase = if (phaseName == "parsing") ExtractionPhase.PARSING else ExtractionPhase.FETCHING
+                        statuses[i] = statuses[i].copy(phase = phase)
+                        _extractionStatuses.value = statuses.toList()
+                    }
+                    libraryStore.upsertCustomShow(extracted)
+                    statuses[i] = ExtractionStatusItem(
+                        url = url,
+                        title = extracted.title,
+                        phase = ExtractionPhase.ADDED,
+                        episodeCount = extracted.episodes.size
+                    )
+                } catch (e: Exception) {
+                    statuses[i] = ExtractionStatusItem(
+                        url = url,
+                        title = url,
+                        phase = ExtractionPhase.ERROR,
+                        errorMessage = e.message ?: "Extraction failed"
+                    )
+                }
+                _extractionStatuses.value = statuses.toList()
+            }
+            _isExtractingLinks.value = false
+        }
+    }
+
+    fun refreshCustomShow(showId: String) {
+        val target = libraryStore.getCustomShow(showId) ?: return
+        viewModelScope.launch {
+            _syncingCustomIds.value = _syncingCustomIds.value + showId
+            try {
+                val updated = repository.extractCustomShow(target.sourceUrl)
+                libraryStore.upsertCustomShow(updated.copy(id = target.id))
+                if (_selectedShow.value?.id == target.id) {
+                    _selectedShow.value = updated.copy(id = target.id).toShow()
+                    _episodes.value = updated.episodes
+                    _nextPageUrl.value = updated.nextPageUrl
+                }
+            } catch (_: Exception) {
+            } finally {
+                _syncingCustomIds.value = _syncingCustomIds.value - showId
+            }
+        }
+    }
+
+    fun syncAllCustomShows() {
+        val list = customLibrary.value
+        if (list.isEmpty() || _isSyncingAllCustom.value) return
+        viewModelScope.launch {
+            _isSyncingAllCustom.value = true
+            for (cShow in list) {
+                _syncingCustomIds.value = _syncingCustomIds.value + cShow.id
+                try {
+                    val updated = repository.extractCustomShow(cShow.sourceUrl)
+                    libraryStore.upsertCustomShow(updated.copy(id = cShow.id))
+                } catch (_: Exception) {
+                } finally {
+                    _syncingCustomIds.value = _syncingCustomIds.value - cShow.id
+                }
+            }
+            _isSyncingAllCustom.value = false
+            _settingsToast.value = "Synced ${list.size} Custom Library show(s)"
+            delay(2500L)
+            _settingsToast.value = null
+        }
+    }
+
+    fun deleteCustomShow(showId: String) {
+        libraryStore.deleteCustomShow(showId)
+    }
+
+    fun renameCustomShow(showId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isBlank()) return
+        libraryStore.renameCustomShow(showId, clean)
+        if (_selectedShow.value?.id == showId) {
+            _selectedShow.value = _selectedShow.value?.copy(title = clean)
+        }
+    }
+
+    fun selectMovieCategory(category: MovieCategory) {
+        _selectedMovieCategory.value = category
+        if (_moviesByCategory.value[category].isNullOrEmpty()) {
+            loadMovies(category)
+        }
+    }
+
+    fun loadMovies(category: MovieCategory = _selectedMovieCategory.value, forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            _isLoadingMovies.value = true
+            try {
+                val fetched = repository.fetchMovies(category, forceRefresh = forceRefresh)
+                _moviesByCategory.value = _moviesByCategory.value + (category to fetched)
+            } finally {
+                _isLoadingMovies.value = false
+            }
+        }
+    }
+
+    fun openShow(showId: String) {
+        episodesLoadJob?.cancel()
+        val customShow = libraryStore.getCustomShow(showId)
+        if (customShow != null) {
+            _selectedShow.value = customShow.toShow()
+            _selectedSeason.value = null
+            _emptySeasonIds.value = emptySet()
+            _episodes.value = customShow.episodes
+            _nextPageUrl.value = customShow.nextPageUrl
+            _episodesError.value = null
+            _isLoadingEpisodes.value = false
+            return
+        }
+
+        val show = repository.getShowById(showId) ?: return
+        val isSameShow = _selectedShow.value?.id == show.id
+        _selectedShow.value = show
+        if (!isSameShow) {
+            _emptySeasonIds.value = emptySet()
+        }
+
+        if (show.isLive || show.seasons.size <= 1) {
+            val defaultSeason = show.seasons.firstOrNull()
+            _selectedSeason.value = defaultSeason
+            loadEpisodes(show, defaultSeason, forceRefresh = false)
+            return
+        }
+
+        if (isSameShow && _selectedSeason.value != null && _episodes.value.isNotEmpty()) {
+            return
+        }
+
+        // Smart Auto-Season Selection: probe unified seasons and default-select first populated season
+        episodesLoadJob = viewModelScope.launch {
+            _isLoadingEpisodes.value = true
+            _episodesError.value = null
+            _nextPageUrl.value = null
+            val emptySet = _emptySeasonIds.value.toMutableSet()
+            var landed = false
+            try {
+                for (season in show.seasons) {
+                    _selectedSeason.value = season
+                    val page = repository.fetchEpisodesPage(show, season, forceRefresh = false)
+                    if (page.episodes.isNotEmpty()) {
+                        emptySet.remove(season.id)
+                        _emptySeasonIds.value = emptySet.toSet()
+                        _episodes.value = page.episodes
+                        _nextPageUrl.value = page.nextPageUrl
+                        markEpisodeFreshnessFromList(show.id, page.episodes)
+                        landed = true
+                        break
+                    } else {
+                        emptySet.add(season.id)
+                        _emptySeasonIds.value = emptySet.toSet()
+                    }
+                }
+                if (!landed) {
+                    _selectedSeason.value = show.seasons.firstOrNull()
+                    _episodes.value = emptyList()
+                    _nextPageUrl.value = null
+                }
+            } catch (e: Exception) {
+                _episodesError.value = e.message ?: "Unable to fetch episodes"
+            } finally {
+                _isLoadingEpisodes.value = false
+            }
+        }
+    }
+
+    fun selectSeason(season: ShowSeason) {
+        val show = _selectedShow.value ?: return
+        if (_emptySeasonIds.value.contains(season.id)) return
+        _selectedSeason.value = season
+        loadEpisodes(show, season, forceRefresh = false)
+    }
+
+    fun refreshCurrentShow() {
+        val show = _selectedShow.value ?: return
+        if (show.isCustom) {
+            refreshCustomShow(show.id)
+        } else {
+            _emptySeasonIds.value = emptySet()
+            loadEpisodes(show, _selectedSeason.value, forceRefresh = true)
+        }
+    }
+
+    fun loadOlderEpisodes() {
+        val show = _selectedShow.value ?: return
+        val pageUrl = _nextPageUrl.value ?: return
+        if (_isLoadingOlderEpisodes.value) return
+
+        viewModelScope.launch {
+            _isLoadingOlderEpisodes.value = true
+            try {
+                val page = repository.fetchEpisodesPage(show, _selectedSeason.value, explicitPageUrl = pageUrl)
+                val existingUrls = _episodes.value.map { it.url }.toSet()
+                val merged = _episodes.value + page.episodes.filterNot { existingUrls.contains(it.url) }
+                _episodes.value = merged
+                _nextPageUrl.value = page.nextPageUrl
+
+                if (show.isCustom) {
+                    libraryStore.getCustomShow(show.id)?.let { cShow ->
+                        libraryStore.upsertCustomShow(
+                            cShow.copy(episodes = merged, nextPageUrl = page.nextPageUrl)
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                _isLoadingOlderEpisodes.value = false
+            }
+        }
+    }
+
+    private fun loadEpisodes(show: Show, season: ShowSeason?, forceRefresh: Boolean) {
+        episodesLoadJob?.cancel()
+        episodesLoadJob = viewModelScope.launch {
+            _isLoadingEpisodes.value = true
+            _episodesError.value = null
+            _nextPageUrl.value = null
+            try {
+                val page = repository.fetchEpisodesPage(show, season, forceRefresh = forceRefresh)
+                _episodes.value = page.episodes
+                _nextPageUrl.value = page.nextPageUrl
+                markEpisodeFreshnessFromList(show.id, page.episodes)
+                if (season != null) {
+                    _emptySeasonIds.value = if (page.episodes.isEmpty()) {
+                        _emptySeasonIds.value + season.id
+                    } else {
+                        _emptySeasonIds.value - season.id
+                    }
+                }
+            } catch (e: Exception) {
+                _episodesError.value = e.message ?: "Unable to fetch episodes"
+            } finally {
+                _isLoadingEpisodes.value = false
+            }
+        }
+    }
+
+    /**
+     * Resolves the newest scraped episode (or top featured movie for Movie Catalog,
+     * or newest Custom Library episode / Add Links modal for Rasagulla node)
+     * when the user completes the 1200ms Hold-OK Quick-Play gesture.
+     */
+    fun quickPlayClusterNode(
+        node: ClusterNode,
+        onPlayEpisode: (Episode) -> Unit,
+        onPlayMovie: (Show) -> Unit,
+        onFallbackOpen: () -> Unit
+    ) {
+        viewModelScope.launch {
+            if (node.isCustomLibraryNode) {
+                val newestCustomEp = customLibrary.value
+                    .sortedByDescending { it.updatedAt }
+                    .flatMap { it.episodes }
+                    .firstOrNull()
+                if (newestCustomEp != null) {
+                    onPlayEpisode(newestCustomEp)
+                } else {
+                    openAddLinksDialog()
+                }
+                return@launch
+            }
+
+            if (node.isMovieCatalog) {
+                val topMovie = featuredMovies.value.firstOrNull()
+                    ?: repository.fetchMovies(MovieCategory.FEATURED).firstOrNull()
+                if (topMovie != null) {
+                    onPlayMovie(topMovie)
+                } else {
+                    onFallbackOpen()
+                }
+                return@launch
+            }
+
+            val targetShow = node.targetShowId?.let { repository.getShowById(it) }
+            if (targetShow == null) {
+                onFallbackOpen()
+                return@launch
+            }
+            val page = repository.fetchEpisodesPage(targetShow, targetShow.seasons.firstOrNull())
+            val newest = page.episodes.firstOrNull()
+            if (newest != null) {
+                onPlayEpisode(newest)
+            } else {
+                onFallbackOpen()
+            }
+        }
+    }
+
+    fun quickPlayBuiltInShow(
+        show: Show,
+        onPlayEpisode: (Episode) -> Unit,
+        onFallbackOpen: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val page = repository.fetchEpisodesPage(show, show.seasons.firstOrNull())
+            val newest = page.episodes.firstOrNull()
+            if (newest != null) onPlayEpisode(newest) else onFallbackOpen()
+        }
+    }
+
+    fun quickPlayCustomShow(
+        customShow: CustomLibraryShow,
+        onPlayEpisode: (Episode) -> Unit,
+        onFallbackOpen: () -> Unit
+    ) {
+        val newest = customShow.episodes.firstOrNull()
+        if (newest != null) {
+            onPlayEpisode(newest)
+        } else {
+            onFallbackOpen()
+        }
+    }
+
+    /**
+     * Finds the next sequential episode for the Auto-Next Binge Engine.
+     * Scraped episode feeds are newest-first, so index - 1 is chronologically the next episode;
+     * if already at index 0, falls back to index + 1 so binge playback continues seamlessly.
+     */
+    fun findNextSequentialEpisode(currentUrl: String, showTitle: String): Episode? {
+        val candidateLists = buildList {
+            if (_episodes.value.isNotEmpty()) add(_episodes.value)
+            customLibrary.value.forEach { if (it.episodes.isNotEmpty()) add(it.episodes) }
+        }
+        for (list in candidateLists) {
+            val idx = list.indexOfFirst { it.url == currentUrl }
+            if (idx >= 0) {
+                val next = when {
+                    idx > 0 -> list[idx - 1]
+                    idx + 1 < list.size -> list[idx + 1]
+                    else -> null
+                }
+                if (next != null && !next.isLive) return next
+            }
+        }
+        // Fallback match by showTitle if opened directly from Resume pill
+        val matchedCustom = customLibrary.value.firstOrNull {
+            it.title.equals(showTitle, ignoreCase = true)
+        }?.episodes.orEmpty()
+        if (matchedCustom.size >= 2) {
+            return matchedCustom.firstOrNull { it.url != currentUrl && !it.isLive }
+        }
+        return null
+    }
+
+    fun findClusterNodeForShow(showTitle: String): ClusterNode {
+        val lower = showTitle.lowercase()
+        return clusterNodes.firstOrNull { node ->
+            lower.contains(node.title.lowercase()) ||
+                node.title.lowercase().contains(lower) ||
+                (node.id == "node_biggboss" && lower.contains("bigg boss")) ||
+                (node.id == "node_supersinger" && lower.contains("super singer")) ||
+                (node.id == "node_saregama" && lower.contains("saregamapa")) ||
+                (node.id == "node_cwc" && lower.contains("cooku")) ||
+                (node.id == "node_tamizha" && lower.contains("tamizha")) ||
+                (node.id == "node_neeyanaana" && lower.contains("neeya")) ||
+                (node.id == "node_tamilidol" && lower.contains("idol")) ||
+                (node.id == "node_secondlove" && lower.contains("second love"))
+        } ?: clusterNodes.last() // Default to Rasagulla node for Custom Library shows
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+        if (query.isNotBlank() && _moviesByCategory.value.size < 2) {
+            loadMovies(MovieCategory.YEAR_2026)
+        }
+    }
+
+    fun prefetchNextEpisodeStreams(episode: Episode) {
+        val url = episode.url.trim()
+        if (url.isBlank() || prefetchedStreams.containsKey(url)) return
+        if (!inFlightPrefetchUrls.add(url)) return
+        viewModelScope.launch {
+            try {
+                val streams = repository.resolveStreams(
+                    pageUrl = url,
+                    episodeTitle = episode.title,
+                    presetStreams = episode.directStreams
+                )
+                if (streams.isNotEmpty()) {
+                    prefetchedStreams[url] = streams
+                }
+            } catch (_: Exception) {
+            } finally {
+                inFlightPrefetchUrls.remove(url)
+            }
+        }
+    }
+
+    fun resolveStreamsFor(
+        pageUrl: String,
+        episodeTitle: String = "",
+        presetStreams: List<StreamSource> = emptyList()
+    ) {
+        streamResolveJob?.cancel()
+        extractionWatchdogJob?.cancel()
+        _extractionStalled.value = false
+
+        // Zero-wait Up Next launch if silently pre-fetched during final 2 minutes
+        val cached = prefetchedStreams.remove(pageUrl.trim())
+        if (!cached.isNullOrEmpty()) {
+            _extractionStage.value = StreamExtractionStage.RESOLVING_PRIMARY
+            _streamResolveState.value = StreamResolveState.Ready(cached)
+            return
+        }
+
+        _extractionStage.value = StreamExtractionStage.FETCHING_PAGE
+        _streamResolveState.value = StreamResolveState.Loading
+
+        extractionWatchdogJob = viewModelScope.launch {
+            delay(8_000L)
+            if (_streamResolveState.value is StreamResolveState.Loading) {
+                _extractionStage.value = StreamExtractionStage.SWITCHING_BACKUP
+                _extractionStalled.value = true
+            }
+        }
+
+        streamResolveJob = viewModelScope.launch {
+            try {
+                val streams = repository.resolveStreams(
+                    pageUrl = pageUrl,
+                    episodeTitle = episodeTitle,
+                    presetStreams = presetStreams,
+                    onStage = { stage ->
+                        _extractionStage.value = stage
+                    }
+                )
+                extractionWatchdogJob?.cancel()
+                _extractionStalled.value = false
+                if (streams.isEmpty()) {
+                    _streamResolveState.value = StreamResolveState.Error("No playable streams found for this title.")
+                } else {
+                    _streamResolveState.value = StreamResolveState.Ready(streams)
+                }
+            } catch (e: Exception) {
+                extractionWatchdogJob?.cancel()
+                _extractionStalled.value = false
+                _streamResolveState.value = StreamResolveState.Error(e.message ?: "Stream extraction failed.")
+            }
+        }
+    }
+
+    fun tryBackupStreamSource(pageUrl: String, isLive: Boolean) {
+        streamResolveJob?.cancel()
+        extractionWatchdogJob?.cancel()
+        _extractionStage.value = StreamExtractionStage.SWITCHING_BACKUP
+        _extractionStalled.value = false
+
+        val preset = if (isLive) getPresetStreamsForUrl(pageUrl) else emptyList()
+        val backupList = buildList {
+            // Put backup/mirror streams first
+            addAll(preset.filter { it.role != PlayerEngineRole.PRIMARY_JW })
+            addAll(preset.filter { it.role == PlayerEngineRole.PRIMARY_JW })
+            if (pageUrl.startsWith("http") && none { it.url == pageUrl }) {
+                add(
+                    StreamSource(
+                        label = "Backup Web Player",
+                        url = pageUrl,
+                        quality = "WEB",
+                        isDirectVideo = false,
+                        role = PlayerEngineRole.BACKUP_PLYR,
+                        engineLabel = "Backup Player"
+                    )
+                )
+            }
+        }
+
+        if (backupList.isNotEmpty()) {
+            _streamResolveState.value = StreamResolveState.Ready(backupList)
+        } else {
+            _streamResolveState.value = StreamResolveState.Error("No backup stream available.")
+        }
+    }
+
+    fun clearStreamState() {
+        streamResolveJob?.cancel()
+        extractionWatchdogJob?.cancel()
+        _extractionStalled.value = false
+        _extractionStage.value = StreamExtractionStage.FETCHING_PAGE
+        _streamResolveState.value = StreamResolveState.Idle
+    }
+
+    fun toggleWatchlist(show: Show) {
+        libraryStore.toggleWatchlist(
+            WatchlistItem(
+                id = show.id,
+                title = show.title,
+                subtitle = show.subtitle,
+                thumbnailUrl = show.posterUrl,
+                showId = if (show.isMovie) null else show.id,
+                episodeUrl = if (show.isMovie) show.categoryUrl else null,
+                isMovie = show.isMovie
+            )
+        )
+    }
+
+    fun removeFromWatchlist(id: String) {
+        val existing = watchlist.value.firstOrNull { it.id == id } ?: return
+        libraryStore.toggleWatchlist(existing)
+    }
+
+    fun saveWatchProgress(
+        title: String,
+        episodeUrl: String,
+        showTitle: String,
+        thumbnailUrl: String,
+        positionMs: Long,
+        durationMs: Long
+    ) {
+        libraryStore.saveWatchProgress(
+            title = title,
+            episodeUrl = episodeUrl,
+            showTitle = showTitle,
+            thumbnailUrl = thumbnailUrl,
+            positionMs = positionMs,
+            durationMs = durationMs
+        )
+    }
+
+    fun removeHistoryItem(episodeUrl: String) {
+        libraryStore.removeHistoryItem(episodeUrl)
+    }
+
+    fun getSavedPosition(episodeUrl: String): Long = libraryStore.getSavedPosition(episodeUrl)
+
+    fun getPresetStreamsForUrl(url: String): List<StreamSource> {
+        return shows.value.firstOrNull { it.categoryUrl == url }?.directStreams.orEmpty()
+    }
+}

@@ -4,6 +4,9 @@
    Engine, TV Remote KeyCodes, Virtual Cursor Scroll Paddles & HLS Player
    ============================================================================ */
 
+const APP_VERSION = "2.0.0";
+const DEFAULT_OTA_REPO = "YOUR_GITHUB_USERNAME/rasagulla-app";
+
 const ICONS = {
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1V9.5z"/></svg>`,
   tv: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>`,
@@ -13,6 +16,8 @@ const ICONS = {
   bookmarkFilled: `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`,
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>`,
+  settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   play: `<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
   pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>`,
   back: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
@@ -26,6 +31,9 @@ const ICONS = {
   close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   sparkle: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg>`,
   server: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  speed: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`,
 };
 
 /**
@@ -78,173 +86,596 @@ function buildSvgPosterDataUri(title = "Rasagulla HD", subtitle = "1080P STREAM"
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-window.__onImgErr = function (imgEl, title, badge) {
-  if (!imgEl || imgEl.dataset.fallbackApplied === "1") return;
-  imgEl.dataset.fallbackApplied = "1";
-  imgEl.src = buildSvgPosterDataUri(title, badge);
+// ============================================================================
+// 3-TIER THUMBNAIL WATERFALL (TMDB v3 + 7-DAY CACHE + APPLE TV EDITORIAL FALLBACK)
+// Zero standing character sprites on show cards or episode thumbnails!
+// ============================================================================
+const TMDB_CACHE_KEY = "rasagulla_tmdb_cache_v1";
+const TMDB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const TMDB_INFLIGHT = new Map();
+let tmdbLocalCache = loadJsonStorageSafe(TMDB_CACHE_KEY, {});
+
+function loadJsonStorageSafe(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function normalizeTmdbShowName(raw) {
+  return String(raw || "")
+    .replace(/\b\d{1,4}[-/]\d{1,2}[-/]\d{2,4}\b/g, " ")
+    .replace(/\b(?:season|series|s)\s*\d+\b/gi, " ")
+    .replace(/\b(?:ep|episode)\s*\d+\b/gi, " ")
+    .replace(
+      /\b(?:vijay\s*tv|star\s*vijay|zee\s*tamil|sun\s*tv|sony\s*vizha|colors\s*tamil|tamil\s*dhool|tamildhool|live\s*24\/?7|watch\s*online|full\s*episode|show|promo)\b/gi,
+      " "
+    )
+    .replace(/[|•–—:()[\]]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getTmdbCacheKey(showTitle) {
+  return normalizeTmdbShowName(showTitle)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function getCachedTmdbArtwork(showTitle) {
+  const key = getTmdbCacheKey(showTitle);
+  if (!key) return null;
+  const entry = tmdbLocalCache[key];
+  if (!entry) return null;
+  if (Date.now() - (entry.cachedAt || 0) > TMDB_CACHE_TTL_MS) {
+    delete tmdbLocalCache[key];
+    return null;
+  }
+  return entry;
+}
+
+function persistTmdbCacheEntry(showTitle, entry) {
+  const key = getTmdbCacheKey(showTitle);
+  if (!key) return;
+  tmdbLocalCache[key] = { ...entry, cachedAt: Date.now() };
+  try {
+    localStorage.setItem(TMDB_CACHE_KEY, JSON.stringify(tmdbLocalCache));
+  } catch (_) {}
+}
+
+function requestTmdbArtworkForShow(showTitle, onResolved) {
+  const clean = normalizeTmdbShowName(showTitle);
+  const key = getTmdbCacheKey(clean);
+  if (!clean || !key) return;
+  const cached = getCachedTmdbArtwork(clean);
+  if (cached) {
+    if (cached.found && onResolved) onResolved(cached);
+    return;
+  }
+  if (TMDB_INFLIGHT.has(key)) {
+    if (onResolved) TMDB_INFLIGHT.get(key).then((res) => res?.found && onResolved(res));
+    return;
+  }
+  const headers = {};
+  const userCred = String(state.tmdbCredential || "").trim();
+  if (userCred) {
+    headers["X-TMDB-Token"] = userCred;
+  }
+  const p = fetch(`/api/tmdb?title=${encodeURIComponent(clean)}`, { headers })
+    .then((r) => r.json())
+    .then((data) => {
+      const entry = {
+        found: Boolean(data?.found && (data?.backdropUrl || data?.posterUrl)),
+        backdropUrl: data?.backdropUrl || null,
+        posterUrl: data?.posterUrl || null,
+      };
+      if (data?.configured !== false) {
+        persistTmdbCacheEntry(clean, entry);
+      }
+      if (entry.found) {
+        // Live-upgrade any mounted Tier 3 editorial placeholders matching this show key
+        document.querySelectorAll(`[data-tmdb-key="${CSS.escape(key)}"]`).forEach((host) => {
+          const preferPortrait = host.getAttribute("data-tmdb-shape") === "poster";
+          const url = preferPortrait
+            ? entry.posterUrl || entry.backdropUrl
+            : entry.backdropUrl || entry.posterUrl;
+          if (!url) return;
+          const img = document.createElement("img");
+          img.src = url;
+          img.alt = "";
+          img.loading = "lazy";
+          img.decoding = "async";
+          img.dataset.fallbackStage = "2";
+          img.onerror = () => {
+            img.remove();
+          };
+          const ed = host.querySelector(".editorial-fallback-card");
+          if (ed) ed.remove();
+          host.insertBefore(img, host.firstChild);
+        });
+        if (onResolved) onResolved(entry);
+      }
+      return entry;
+    })
+    .catch(() => null)
+    .finally(() => {
+      TMDB_INFLIGHT.delete(key);
+    });
+  TMDB_INFLIGHT.set(key, p);
+}
+
+function getChannelEditorialClass(channelOrShow) {
+  const meta = SHOW_METADATA[channelOrShow];
+  const ch = String(meta?.channel || channelOrShow || "").toLowerCase();
+  if (/vijay|bigg\s*boss|super\s*singer|cooku|neeya|second\s*love/.test(ch)) return "editorial-ch-vijay";
+  if (/zee|saregama|tamizha|dance\s*jodi/.test(ch)) return "editorial-ch-zee";
+  if (/sony|master\s*chef|tamil\s*idol/.test(ch)) return "editorial-ch-sony";
+  return "";
+}
+
+function buildEditorialFallbackMarkup(showTitle = "Rasagulla", channelName = "", episodeBadge = "") {
+  const safeTitle = escapeHtml(showTitle || "Rasagulla");
+  const chClass = getChannelEditorialClass(channelName || showTitle);
+  return `
+    <div class="editorial-fallback-card ${chClass}">
+      <div class="editorial-fallback-title">${safeTitle}</div>
+    </div>
+    ${episodeBadge ? `<div class="media-thumb-vignette"></div><span class="episode-date-glass-badge">${escapeHtml(episodeBadge)}</span>` : ""}
+  `;
+}
+
+function renderTieredThumbnailMarkup({
+  rawUrl,
+  showTitle,
+  channelName = "",
+  episodeBadge = "",
+  preferPortrait = false,
+}) {
+  const tmdbKey = getTmdbCacheKey(showTitle);
+  const meta = SHOW_METADATA[showTitle];
+  const primary = resolveDirectScrapedImageUrl(rawUrl);
+  const cachedTmdb = getCachedTmdbArtwork(showTitle);
+  const tmdbUrl = cachedTmdb?.found
+    ? preferPortrait
+      ? cachedTmdb.posterUrl || cachedTmdb.backdropUrl
+      : cachedTmdb.backdropUrl || cachedTmdb.posterUrl
+    : null;
+  const metaPoster =
+    meta?.poster && !meta.poster.startsWith("/sprites/") ? resolveDirectScrapedImageUrl(meta.poster) : null;
+
+  const chosenUrl = primary || tmdbUrl || metaPoster;
+  if (!primary && !cachedTmdb && tmdbKey) {
+    // Trigger background TMDB lookup (updates DOM smoothly when resolved)
+    setTimeout(() => requestTmdbArtworkForShow(showTitle), 10);
+  }
+
+  if (chosenUrl) {
+    const isParentBackdropFallback = !primary && Boolean(tmdbUrl || metaPoster);
+    return `
+      <img
+        src="${escapeAttr(chosenUrl)}"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerpolicy="no-referrer"
+        data-tmdb-key="${escapeAttr(tmdbKey)}"
+        data-tmdb-shape="${preferPortrait ? "poster" : "backdrop"}"
+        data-ep-badge="${escapeAttr(episodeBadge)}"
+        onerror="window.__onImgErr(this, '${escapeAttr(showTitle)}', '${escapeAttr(channelName)}')"
+      />
+      ${
+        isParentBackdropFallback && episodeBadge
+          ? `<div class="media-thumb-vignette"></div><span class="episode-date-glass-badge">${escapeHtml(episodeBadge)}</span>`
+          : ""
+      }
+    `;
+  }
+
+  return buildEditorialFallbackMarkup(showTitle, channelName, episodeBadge);
+}
+
+// 3-Tier Thumbnail Error Handler: Tier 1 Scraped -> Tier 2 TMDB Backdrop/Poster -> Tier 3 Apple TV Editorial Fallback
+window.__onImgErr = function (imgEl, showTitle, channelName) {
+  if (!imgEl) return;
+  const stage = Number(imgEl.dataset.fallbackStage || "0");
+  const preferPortrait = imgEl.dataset.tmdbShape === "poster";
+  const epBadge = imgEl.dataset.epBadge || "";
+  if (stage === 0) {
+    imgEl.dataset.fallbackStage = "1";
+    const cached = getCachedTmdbArtwork(showTitle);
+    const tmdbUrl = cached?.found
+      ? preferPortrait
+        ? cached.posterUrl || cached.backdropUrl
+        : cached.backdropUrl || cached.posterUrl
+      : null;
+    if (tmdbUrl && imgEl.src !== tmdbUrl) {
+      imgEl.src = tmdbUrl;
+      return;
+    }
+    const meta = SHOW_METADATA[showTitle];
+    if (meta?.poster && !meta.poster.startsWith("/sprites/")) {
+      const safeMeta = resolveDirectScrapedImageUrl(meta.poster);
+      if (safeMeta && imgEl.src !== safeMeta) {
+        imgEl.src = safeMeta;
+        return;
+      }
+    }
+    requestTmdbArtworkForShow(showTitle);
+  }
+  if (stage >= 2) return;
+  imgEl.dataset.fallbackStage = "2";
+  const wrap = imgEl.parentElement;
+  if (wrap && !wrap.querySelector(".editorial-fallback-card")) {
+    imgEl.style.display = "none";
+    wrap.insertAdjacentHTML("afterbegin", buildEditorialFallbackMarkup(showTitle, channelName, epBadge));
+  }
 };
 
-// 100% Verified HTTP-200 Official Posters & Multi-Season Catalog (Mirrors VijayTvRepository.kt)
+function isEpisodeFromToday(dateStr) {
+  if (!dateStr) return false;
+  const s = String(dateStr).trim();
+  if (/\btoday\b/i.test(s)) return true;
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = String(now.getFullYear());
+  const variants = [
+    `${dd}-${mm}-${yyyy}`,
+    `${yyyy}-${mm}-${dd}`,
+    `${dd}/${mm}/${yyyy}`,
+    `${now.getDate()}-${now.getMonth() + 1}-${yyyy}`,
+  ];
+  return variants.some((v) => s.includes(v));
+}
+
+function hasNewEpisodeForShow(showName) {
+  if (!showName) return false;
+  if (showName === "Rasagulla") {
+    return (state.customLibrary || []).some((c) =>
+      (c.episodes || []).some((ep) => !ep.isLiveStream && !isEpisodeWatched(ep.id) && isEpisodeFromToday(ep.date || ep.title))
+    );
+  }
+  if (showName === "Movie Catalog") return false;
+  return (state.episodes || []).some(
+    (ep) =>
+      ep.showName === showName &&
+      !ep.isLiveStream &&
+      !isEpisodeWatched(ep.id) &&
+      isEpisodeFromToday(ep.date || ep.title)
+  );
+}
+
+// 100% Verified HTTP-200 Official Posters & Unified Multi-Season Catalog (Silent Mirror Failover)
 const SHOW_METADATA = {
   "Bigg Boss Tamil": {
     id: "Bigg Boss Tamil",
-    shortTitle: "Bigg Boss 10",
+    shortTitle: "Bigg Boss Tamil",
+    channel: "Vijay TV",
     tagline: "Vijay Sethupathi • 24/7 Live & Daily Episodes",
+    eyebrow: "SEASON 10 · VIJAY SETHUPATHI",
     badge: "Vijay TV • 24/7 Live & S10",
     poster: "https://www.1tamilcrow.net/wp-content/uploads/2026/09/biggboss10-768x432.jpg",
-    accent: "#ff2a54",
+    accent: "#FF3B30",
     seasons: [
-      { id: "s10", label: "Season 10 (Live & Latest)", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/", year: "2026" },
-      { id: "s10_td", label: "Season 10 (TamilDhool HD)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/", year: "2026" },
-      { id: "s9", label: "Season 9 (Vijay Sethupathi)", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-season-9/", year: "2025" },
-      { id: "s8", label: "Season 8 (Complete)", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-season-8/", year: "2024" },
-      { id: "s7", label: "Season 7 (Kamal Haasan)", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-7-live/", year: "2023" },
-      { id: "common_man", label: "BB Common Man Specials", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-the-common-man/", year: "2026" },
+      {
+        id: "s10",
+        label: "Season 10",
+        categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/",
+        mirrorUrls: ["https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/"],
+        year: "2026",
+      },
+      { id: "s9", label: "Season 9", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-season-9/", mirrorUrls: [], year: "2025" },
+      { id: "s8", label: "Season 8", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-season-8/", mirrorUrls: [], year: "2024" },
+      { id: "s7", label: "Season 7", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-7-live/", mirrorUrls: [], year: "2023" },
     ],
   },
-  "Celebrity MasterChef Tamil": {
-    id: "Celebrity MasterChef Tamil",
-    shortTitle: "MasterChef Tamil",
-    tagline: "Culinary Battles • High-Heat Kitchen Drama",
-    badge: "Sony Vizha • 2026 HD",
-    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F10%2Fchef.jpg&w=540&q=82",
-    accent: "#ff8a00",
+  "Super Singer Season 12": {
+    id: "Super Singer Season 12",
+    shortTitle: "Super Singer S12",
+    channel: "Vijay TV",
+    tagline: "Anirudh Ravichander • Musical Battle Season 12",
+    eyebrow: "SEASON 12 · ANIRUDH RAVICHANDER",
+    badge: "Vijay TV • Season 12",
+    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F05%2Fssj11.jpg&w=540&q=82",
+    accent: "#00E5FF",
     seasons: [
-      { id: "cmc_s1", label: "Season 1 (2026 Latest)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/", year: "2026" },
-      { id: "cmc_s1_p2", label: "Season 1 (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/page/2/", year: "2026" },
+      { id: "ss12_p1", label: "Season 12", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/", mirrorUrls: [], year: "2026" },
+      { id: "ss12_p2", label: "Season 12 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/page/2/", mirrorUrls: [], year: "2026" },
+      { id: "ssj_11", label: "Super Singer Jr 11", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/", mirrorUrls: [], year: "2026" },
+      { id: "ss_10", label: "Super Singer 10", categoryUrl: "https://www.1tamilcrow.net/category/super-singer-10/", mirrorUrls: [], year: "2025" },
+    ],
+  },
+  "Second Love": {
+    id: "Second Love",
+    shortTitle: "Second Love",
+    channel: "Vijay TV",
+    tagline: "Samantha • Vijay TV Romantic Reality Show",
+    eyebrow: "VIJAY TV · SAMANTHA",
+    badge: "Vijay TV • Show",
+    poster: "",
+    accent: "#FF4D94",
+    seasons: [
+      { id: "sl_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/", mirrorUrls: [], year: "2026" },
+      { id: "sl_p2", label: "Older Episodes", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/", mirrorUrls: [], year: "2026" },
+    ],
+  },
+  "SaReGaMaPa Seniors": {
+    id: "SaReGaMaPa Seniors",
+    shortTitle: "SaReGaMaPa Seniors",
+    channel: "Zee Tamil",
+    tagline: "Ilaiyaraaja • Zee Tamil Classic Vocal Showdown",
+    eyebrow: "ZEE TAMIL · ILAIYARAAJA",
+    badge: "Zee Tamil • Seniors",
+    poster: "",
+    accent: "#FFB300",
+    seasons: [
+      { id: "srgmp_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/", mirrorUrls: [], year: "2026" },
+      { id: "srgmp_p2", label: "Older Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/page/2/", mirrorUrls: [], year: "2026" },
+    ],
+  },
+  "Tamizha Tamizha S3": {
+    id: "Tamizha Tamizha S3",
+    shortTitle: "Tamizha Tamizha S3",
+    channel: "Zee Tamil",
+    tagline: "Suriya • Zee Tamil High-Impact Social Debates",
+    eyebrow: "SEASON 3 · SURIYA",
+    badge: "Zee Tamil • Season 3",
+    poster: "",
+    accent: "#38BDF8",
+    seasons: [
+      { id: "tt3_p1", label: "Season 3", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/", mirrorUrls: [], year: "2026" },
+      { id: "tt3_p2", label: "Season 3 (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/", mirrorUrls: [], year: "2026" },
+    ],
+  },
+  "Tamil Idol": {
+    id: "Tamil Idol",
+    shortTitle: "Tamil Idol",
+    channel: "Sony Vizha",
+    tagline: "A.R. Rahman • Sony Vizha Premier Singing Arena",
+    eyebrow: "SONY VIZHA · A.R. RAHMAN",
+    badge: "Sony Vizha • Music",
+    poster: "",
+    accent: "#A855F7",
+    seasons: [
+      { id: "ti_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/", mirrorUrls: [], year: "2026" },
+      { id: "ti_p2", label: "Older Episodes", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/page/2/", mirrorUrls: [], year: "2026" },
     ],
   },
   "Cooku with Comali": {
     id: "Cooku with Comali",
     shortTitle: "Cooku with Comali",
-    tagline: "Pugazh & Comalis • Non-Stop Kitchen Comedy",
-    badge: "Vijay TV • Season 7 (2026)",
+    channel: "Vijay TV",
+    tagline: "Vadivelu • Non-Stop Kitchen Comedy Madness",
+    eyebrow: "SEASON 7 · VADIVELU",
+    badge: "Vijay TV • Season 7",
     poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F04%2Fcwc7.jpg&w=540&q=82",
-    accent: "#ffc857",
+    accent: "#FF7A00",
     seasons: [
-      { id: "cwc_s7", label: "Season 7 (2026 Latest)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/", year: "2026" },
-      { id: "cwc_s7_alt", label: "Season 7 (Mirror 2)", categoryUrl: "https://www.1tamilcrow.net/category/cooku-with-comali-season-7/", year: "2026" },
-      { id: "cwc_s6", label: "Season 6 (Complete)", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/cooku-with-comali/", year: "2025" },
-      { id: "cwc_s5", label: "Season 5 (Complete)", categoryUrl: "https://www.1tamilcrow.net/category/season-5-cooku-with-comali/", year: "2024" },
-      { id: "cwc_s4", label: "Season 4 (Complete)", categoryUrl: "https://www.1tamilcrow.net/category/cooku-with-comali-season-4/", year: "2023" },
-      { id: "cwc_s3", label: "Season 3 (Complete)", categoryUrl: "https://www.1tamilcrow.net/category/cooku-with-comali-2/", year: "2022" },
-    ],
-  },
-  "Super Singer": {
-    id: "Super Singer",
-    shortTitle: "Super Singer",
-    tagline: "Anirudh & Legends • Musical Showdown",
-    badge: "Vijay TV • Jr 11 (2026)",
-    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F05%2Fssj11.jpg&w=540&q=82",
-    accent: "#00e5ff",
-    seasons: [
-      { id: "ssj_11", label: "Super Singer Jr 11 (2026 Latest)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/", year: "2026" },
-      { id: "ssj_11_p2", label: "Super Singer Jr 11 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/page/2/", year: "2026" },
-      { id: "ssj_10", label: "Super Singer Jr 10", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/page/3/", year: "2025" },
-      { id: "ss_10", label: "Super Singer 10 (Main)", categoryUrl: "https://www.1tamilcrow.net/category/super-singer-10/", year: "2025" },
-      { id: "ss_8", label: "Super Singer 8", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/super-singer-8/", year: "2023" },
-      { id: "ss_7", label: "Super Singer 7", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/super-singer-7/", year: "2022" },
+      {
+        id: "cwc_s7",
+        label: "Season 7",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+        mirrorUrls: ["https://www.1tamilcrow.net/category/cooku-with-comali-season-7/"],
+        year: "2026",
+      },
+      { id: "cwc_s6", label: "Season 6", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/cooku-with-comali/", mirrorUrls: [], year: "2025" },
+      { id: "cwc_s5", label: "Season 5", categoryUrl: "https://www.1tamilcrow.net/category/season-5-cooku-with-comali/", mirrorUrls: [], year: "2024" },
     ],
   },
   "Neeya Naana": {
     id: "Neeya Naana",
     shortTitle: "Neeya Naana",
-    tagline: "Gopinath • Unfiltered Social Debates",
-    badge: "Vijay TV • 2026 Debates",
+    channel: "Vijay TV",
+    tagline: "Kamal Haasan • Iconic Unfiltered Social Debates",
+    eyebrow: "VIJAY TV · KAMAL HAASAN",
+    badge: "Vijay TV • Debates",
     poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2025%2F07%2Fnn.jpg&w=540&q=82",
-    accent: "#b388ff",
+    accent: "#60A5FA",
     seasons: [
-      { id: "nn_2026", label: "2026 Latest Debates", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/", year: "2026" },
-      { id: "nn_2026_p2", label: "2026 Debates (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/", year: "2026" },
-      { id: "nn_2025", label: "2025 Top Debates", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/3/", year: "2025" },
-      { id: "nn_classic", label: "Classic Debates Archive", categoryUrl: "https://www.1tamilcrow.net/category/neeya-naana-2/", year: "2024" },
-      { id: "nn_vault", label: "Best of Gopinath Vault", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/neeya-naana/", year: "2023" },
+      {
+        id: "nn_2026",
+        label: "2026 Debates",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
+        mirrorUrls: ["https://www.1tamilcrow.net/category/neeya-naana-2/"],
+        year: "2026",
+      },
+      { id: "nn_2026_p2", label: "2026 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/", mirrorUrls: [], year: "2026" },
+      { id: "nn_classic", label: "Classic Archive", categoryUrl: "https://www.1tamilcrow.net/category/neeya-naana-2/", mirrorUrls: [], year: "2024" },
+    ],
+  },
+  "Dance Jodi Dance": {
+    id: "Dance Jodi Dance",
+    shortTitle: "Dance Jodi Dance",
+    channel: "Zee Tamil",
+    tagline: "Zee Tamil • High-Octane Dance Competition",
+    badge: "Zee Tamil • Dance",
+    poster: "",
+    accent: "#F43F5E",
+    seasons: [
+      { id: "djd_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/", year: "2026" },
+      { id: "djd_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/", year: "2026" },
+    ],
+  },
+  "Celebrity MasterChef Tamil": {
+    id: "Celebrity MasterChef Tamil",
+    shortTitle: "MasterChef Tamil",
+    channel: "Sony Vizha",
+    tagline: "Culinary Battles • High-Heat Kitchen Drama",
+    badge: "Sony Vizha • 2026 HD",
+    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F10%2Fchef.jpg&w=540&q=82",
+    accent: "#FF8A00",
+    seasons: [
+      { id: "cmc_s1", label: "Season 1 (Latest)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/", year: "2026" },
+      { id: "cmc_s1_p2", label: "Season 1 (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/page/2/", year: "2026" },
     ],
   },
 };
 
 /**
- * 7-Character Group Collage Portal (Matches Android TV ClusterPortalNav.kt)
+ * Staggered 2-Row 10-Character Ensemble Formation (Transparent 2x6 Sprites at 60 FPS)
+ * Back Row (stageRow 0, cols 0..4): Ilaiyaraaja, A.R. Rahman, Suriya, Anirudh, Kamal Haasan
+ * Front Row (stageRow 1, cols 0..4): Vadivelu, Samantha, Thalapathy Vijay (center), Vijay Sethupathi, Rasagulla
  */
 const HERO_CHARACTERS = [
+  // BACK ROW (row 0)
   {
-    id: "char_samantha",
-    title: "MasterChef Tamil",
-    subtitle: "Samantha • Sony Vizha Culinary Finale",
-    cutoutUrl: "/assets/cutouts/img_cutout_samantha.png",
-    accentHex: "#FF8A00",
-    targetFractionX: 0.14,
-    depthScale: 0.94,
-    targetShow: "Celebrity MasterChef Tamil",
-    targetTab: "home",
+    id: "char_saregama",
+    title: "SaReGaMaPa Seniors",
+    subtitle: "Ilaiyaraaja • Zee Tamil Classic Voices",
+    spriteUrl: "/sprites/saregama.webp",
+    accentHex: "#FFB300",
+    rimGlow: "drop-shadow(0 0 18px rgba(255,179,0,0.9)) drop-shadow(0 0 36px rgba(255,111,0,0.55))",
+    stageRow: 0,
+    stageCol: 0,
+    targetShow: "SaReGaMaPa Seniors",
+    targetTab: "shows",
   },
   {
-    id: "char_gopinath",
+    id: "char_tamilidol",
+    title: "Tamil Idol",
+    subtitle: "A.R. Rahman • Sony Vizha Premier Music",
+    spriteUrl: "/sprites/tamilidol.webp",
+    accentHex: "#A855F7",
+    rimGlow: "drop-shadow(0 0 18px rgba(168,85,247,0.9)) drop-shadow(0 0 34px rgba(34,211,238,0.6))",
+    stageRow: 0,
+    stageCol: 1,
+    targetShow: "Tamil Idol",
+    targetTab: "shows",
+  },
+  {
+    id: "char_tamizha",
+    title: "Tamizha Tamizha S3",
+    subtitle: "Suriya • Zee Tamil High-Voltage Debates",
+    spriteUrl: "/sprites/tamizha.webp",
+    accentHex: "#38BDF8",
+    rimGlow: "drop-shadow(0 0 18px rgba(56,189,248,0.9)) drop-shadow(0 0 34px rgba(224,242,254,0.65))",
+    stageRow: 0,
+    stageCol: 2,
+    targetShow: "Tamizha Tamizha S3",
+    targetTab: "shows",
+  },
+  {
+    id: "char_supersinger",
+    title: "Super Singer Season 12",
+    subtitle: "Anirudh Ravichander • Vijay TV Musical Battle",
+    spriteUrl: "/sprites/supersinger.webp",
+    accentHex: "#00E5FF",
+    rimGlow: "drop-shadow(0 0 18px rgba(0,229,255,0.88)) drop-shadow(0 0 34px rgba(255,46,147,0.62))",
+    stageRow: 0,
+    stageCol: 3,
+    targetShow: "Super Singer Season 12",
+    targetTab: "shows",
+  },
+  {
+    id: "char_neeyanaana",
     title: "Neeya Naana",
-    subtitle: "Gopinath • Clash of Perspectives",
-    cutoutUrl: "/assets/cutouts/img_cutout_gopinath.png",
-    accentHex: "#B388FF",
-    targetFractionX: 0.26,
-    depthScale: 0.92,
+    subtitle: "Kamal Haasan • Iconic Sunday Debates",
+    spriteUrl: "/sprites/neeyanaana.webp",
+    accentHex: "#60A5FA",
+    rimGlow: "drop-shadow(0 0 18px rgba(96,165,250,0.9)) drop-shadow(0 0 34px rgba(239,246,255,0.68))",
+    stageRow: 0,
+    stageCol: 4,
     targetShow: "Neeya Naana",
-    targetTab: "home",
+    targetTab: "shows",
+  },
+  // FRONT ROW (row 1)
+  {
+    id: "char_cwc",
+    title: "Cooku with Comali",
+    subtitle: "Vadivelu • Fiery Kitchen Comedy S7",
+    spriteUrl: "/sprites/cwc.webp",
+    accentHex: "#FF7A00",
+    rimGlow: "drop-shadow(0 0 18px rgba(255,122,0,0.9)) drop-shadow(0 0 34px rgba(255,214,0,0.6))",
+    stageRow: 1,
+    stageCol: 0,
+    targetShow: "Cooku with Comali",
+    targetTab: "shows",
   },
   {
-    id: "char_vijay",
-    title: "Tamil Movies",
-    subtitle: "Thalapathy Vijay • 1080p Blockbusters",
-    cutoutUrl: "/assets/cutouts/img_cutout_vijay.png",
-    accentHex: "#00E676",
-    targetFractionX: 0.38,
-    depthScale: 1.02,
-    targetShow: "Bigg Boss Tamil",
+    id: "char_secondlove",
+    title: "Second Love",
+    subtitle: "Samantha • Vijay TV Original Reality",
+    spriteUrl: "/sprites/secondlove.webp",
+    accentHex: "#FF4D94",
+    rimGlow: "drop-shadow(0 0 18px rgba(255,77,148,0.88)) drop-shadow(0 0 34px rgba(245,183,177,0.6))",
+    stageRow: 1,
+    stageCol: 1,
+    targetShow: "Second Love",
+    targetTab: "shows",
+  },
+  {
+    id: "char_movies",
+    title: "Movie Catalog",
+    subtitle: "Thalapathy Vijay • 1080p Tamil Blockbusters",
+    spriteUrl: "/sprites/movies.webp",
+    accentHex: "#FFD54F",
+    rimGlow: "drop-shadow(0 0 18px rgba(255,213,79,0.9)) drop-shadow(0 0 36px rgba(0,229,255,0.55))",
+    stageRow: 1,
+    stageCol: 2,
+    targetShow: "Movie Catalog",
     targetTab: "movies",
   },
   {
-    id: "char_kamal",
-    title: "Bigg Boss 10",
-    subtitle: "Kamal Haasan • 24/7 Live & Daily Episodes",
-    cutoutUrl: "/assets/cutouts/img_cutout_kamal.png",
-    accentHex: "#FF2A54",
-    targetFractionX: 0.50,
-    depthScale: 1.05,
-    targetShow: "Bigg Boss Tamil",
-    targetTab: "home",
-  },
-  {
-    id: "char_vjs",
-    title: "Vijay TV Hits",
-    subtitle: "Vijay Sethupathi • All Star Shows Hub",
-    cutoutUrl: "/assets/cutouts/img_cutout_vijaysethupathi.png",
-    accentHex: "#FF4081",
-    targetFractionX: 0.62,
-    depthScale: 1.02,
+    id: "char_biggboss",
+    title: "Bigg Boss Tamil",
+    subtitle: "Vijay Sethupathi • 24/7 Live & Daily Episodes",
+    spriteUrl: "/sprites/biggboss.webp",
+    accentHex: "#FF3B30",
+    rimGlow: "drop-shadow(0 0 18px rgba(255,59,48,0.88)) drop-shadow(0 0 36px rgba(255,149,0,0.58))",
+    stageRow: 1,
+    stageCol: 3,
     targetShow: "Bigg Boss Tamil",
     targetTab: "shows",
   },
   {
-    id: "char_anirudh",
-    title: "Super Singer",
-    subtitle: "Anirudh • Musical Battle",
-    cutoutUrl: "/assets/cutouts/img_cutout_anirudh.png",
-    accentHex: "#00E5FF",
-    targetFractionX: 0.74,
-    depthScale: 0.92,
-    targetShow: "Super Singer",
-    targetTab: "home",
-  },
-  {
-    id: "char_chef",
-    title: "Cooku with Comali",
-    subtitle: "Pugazh & Chef Damu • Comedy Kitchen",
-    cutoutUrl: "/assets/cutouts/img_cutout_chef.png",
-    accentHex: "#FFC857",
-    targetFractionX: 0.86,
-    depthScale: 0.94,
-    targetShow: "Cooku with Comali",
-    targetTab: "home",
+    id: "char_rasagulla",
+    title: "Rasagulla",
+    subtitle: "Custom Library & Extracted Shows",
+    spriteUrl: "/sprites/rasagulla.webp",
+    accentHex: "#10B981",
+    rimGlow: "drop-shadow(0 0 18px rgba(16,185,129,0.9)) drop-shadow(0 0 36px rgba(56,189,248,0.58))",
+    stageRow: 1,
+    stageCol: 4,
+    targetShow: "Rasagulla",
+    targetTab: "mylist",
+    isCustomLibraryNode: true,
   },
 ];
+
+// Preload all 10 2x6 sprite sheets at app boot with img.decode() so TV focus switching never flickers
+const PRELOADED_SPRITES = new Map();
+function preloadAllSprites() {
+  HERO_CHARACTERS.forEach((char) => {
+    if (!char.spriteUrl || PRELOADED_SPRITES.has(char.spriteUrl)) return;
+    const img = new Image();
+    img.decoding = "async";
+    img.src = char.spriteUrl;
+    PRELOADED_SPRITES.set(char.spriteUrl, img);
+    if (typeof img.decode === "function") {
+      img.decode().catch(() => {});
+    }
+  });
+}
+
+function renderSpriteLoop(spriteUrl, mode = "paused", rimGlow = "") {
+  const isFocused = mode === "focused";
+  const rowClass = isFocused ? "row-focused" : "";
+  const colClass =
+    mode === "focused" ? "anim-focused" : mode === "idle" ? "anim-idle" : "anim-paused";
+  const filterStyle = isFocused && rimGlow ? `filter: ${rimGlow};` : "";
+  return `
+    <div class="sprite-loop-viewport" style="${filterStyle}">
+      <div class="sprite-row-layer ${rowClass}">
+        <div class="sprite-col-layer ${colClass}">
+          <img src="${escapeAttr(spriteUrl)}" alt="" draggable="false" decoding="async" />
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 // Exact 2026 Initial Episodes from VijayTvRepository.kt (lines 176-426)
 const INITIAL_EPISODES = [
@@ -340,22 +771,22 @@ const INITIAL_EPISODES = [
   },
   {
     id: "ss-ep-07-11-2026",
-    showName: "Super Singer",
+    showName: "Super Singer Season 12",
     title: "Super Singer Junior | 07-11-2026 | Vijay Tv Show",
     date: "07-11-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Super Singer"].poster,
+    thumbnailUrl: SHOW_METADATA["Super Singer Season 12"].poster,
     episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/super-singer-junior-07-11-2026-vijay-tv-show/",
-    seasonNumber: 11,
+    seasonNumber: 12,
     isLiveStream: false,
   },
   {
     id: "ss-ep-01-11-2026",
-    showName: "Super Singer",
+    showName: "Super Singer Season 12",
     title: "Super Singer Junior | 01-11-2026 | Vijay Tv Show",
     date: "01-11-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Super Singer"].poster,
+    thumbnailUrl: SHOW_METADATA["Super Singer Season 12"].poster,
     episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/super-singer-junior-01-11-2026-vijay-tv-show/",
-    seasonNumber: 11,
+    seasonNumber: 12,
     isLiveStream: false,
   },
   {
@@ -430,15 +861,44 @@ const state = {
   selectedSeason: null,
   seasonEpisodes: null,
   seasonEpisodesKey: null,
+  seasonPagination: null,
+  emptySeasonIds: {},
   loadingSeason: false,
-  heroIndex: 3,
+  heroIndex: 7, // Front Row Center: Thalapathy Vijay (Movie Catalog)
+  ambientWashLayer: 0,
+  tmdbCredential: loadJsonStorage("rasagulla_tmdb_cred_v1", ""),
+  hasCompletedHoldOk: loadJsonStorage("rasagulla_hold_ok_done_v1", false),
+  autoNextEnabled: loadJsonStorage("rasagulla_autonext_v1", true),
+  defaultAspectMode: loadJsonStorage("rasagulla_aspect_mode_v1", "fit"), // fit | fill | zoom
+  preferredQuality: loadJsonStorage("rasagulla_pref_quality_v1", "1080p"),
   shelfOpenForShow: null,
   episodes: [...INITIAL_EPISODES],
   movies: [...INITIAL_MOVIES],
   loadingCatalog: true,
   searchModalOpen: false,
   searchQuery: "",
+  addLinksModalOpen: false,
+  addLinksDraft: "",
+  extractionStatuses: [],
+  customLibrary: loadJsonStorage("rasagulla_custom_library_v1", []),
+  activeCustomShowId: null,
+  syncingCustomIds: {},
+  syncingAllCustom: false,
+  logoTapCount: 0,
+  logoLastTapTs: 0,
+  lastHomeBackTs: 0,
   toastMessage: null,
+  settingsDrawerOpen: false,
+  ota: {
+    repo: loadJsonStorage("rasagulla_ota_repo_v1", DEFAULT_OTA_REPO),
+    manualUrl: loadJsonStorage("rasagulla_ota_manual_url_v1", ""),
+    showManualInput: false,
+    checking: false,
+    downloading: false,
+    downloadProgress: 0,
+    statusText: "",
+    latestRelease: null, // { version, hasUpdate, notes, apkUrl, apkName, htmlUrl }
+  },
   myList: loadJsonStorage("rasagulla_mylist_v3", []),
   watchHistory: loadJsonStorage("rasagulla_history_v3", {}),
   rowFocusMemory: {},
@@ -452,6 +912,9 @@ const state = {
     sources: [],
     activeSourceIndex: 0,
     loadingStream: false,
+    extractionStage: 1, // 1: Fetching episode page, 2: Resolving primary HD stream, 3: Switching to backup player
+    extractionStalled: false,
+    extractionWatchdogTimer: null,
     error: null,
     isPlaying: true,
     isLive: false,
@@ -459,14 +922,31 @@ const state = {
     duration: 0,
     lastRenderedSec: -1,
     hlsRecoveryAttempts: 0,
-    selectedQuality: "1080p",
+    selectedQuality: loadJsonStorage("rasagulla_pref_quality_v1", "1080p"),
     useProxy: false,
-    fitCover: false,
+    aspectMode: loadJsonStorage("rasagulla_aspect_mode_v1", "fit"), // fit | fill | zoom
+    playbackRate: 1,
+    sleepTimerMode: "off", // off | 30m | 60m | end
+    sleepTimerEndsAt: null,
+    sleepTimerInterval: null,
+    upNextPrefetchedUrl: null,
+    brightness: 1.0,
+    gestureText: null,
+    gestureTimer: null,
     hudVisible: true,
     hlsInstance: null,
     hudTimer: null,
     progressInterval: null,
     unmuteAbort: null,
+    failoverState: "hidden", // hidden | switching | locked
+    failoverTimer: null,
+    upNext: {
+      visible: false,
+      dismissed: false,
+      episode: null,
+      countdown: 10,
+      timerId: null,
+    },
   },
 };
 
@@ -522,24 +1002,56 @@ function escapeAttr(str) {
   return escapeHtml(str).replace(/'/g, "&#39;");
 }
 
-function resolveSafeImageUrl(rawUrl, showOrMovieTitle = "Rasagulla HD") {
-  const meta = SHOW_METADATA[showOrMovieTitle];
-  const fallbackPoster = meta ? meta.poster : buildSvgPosterDataUri(showOrMovieTitle, "1080P HD");
-  if (!rawUrl || typeof rawUrl !== "string") return fallbackPoster;
+function isPlaceholderImg(url) {
+  const s = String(url || "").trim().toLowerCase();
+  return (
+    !s ||
+    s.startsWith("data:image/svg+xml") ||
+    s.startsWith("data:image/gif") ||
+    /blank\.gif|transparent\.png|1x1|spacer|placeholder|lazy-load/i.test(s)
+  );
+}
+
+function resolveDirectScrapedImageUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
   const cleaned = rawUrl.replace(/[\r\n]+/g, "").trim();
-  if (!cleaned) return fallbackPoster;
+  if (!cleaned || isPlaceholderImg(cleaned) || cleaned.startsWith("/sprites/")) return "";
   if (
-    cleaned.startsWith("data:") ||
     cleaned.startsWith("/api/image") ||
     cleaned.startsWith("/assets/") ||
-    cleaned.startsWith("https://wsrv.nl/")
+    cleaned.startsWith("https://wsrv.nl/") ||
+    cleaned.startsWith("https://image.tmdb.org/")
   ) {
     return cleaned;
   }
-  if (/tamildhool\./i.test(cleaned)) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(cleaned)}`;
+  const normalized = cleaned.startsWith("//")
+    ? `https:${cleaned}`
+    : cleaned.startsWith("/wp-content/")
+    ? `https://www.tamildhool.tech${cleaned}`
+    : cleaned;
+  if (/tamildhool\.|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\./i.test(normalized)) {
+    const refOrigin = /1tamilcrow/i.test(normalized)
+      ? "https://www.1tamilcrow.net/"
+      : /5movierulz/i.test(normalized)
+      ? "https://www.5movierulz.dentist/"
+      : "https://www.tamildhool.tech/";
+    return `/api/image?url=${encodeURIComponent(normalized)}&ref=${encodeURIComponent(refOrigin)}`;
   }
-  return cleaned;
+  return normalized;
+}
+
+function resolveSafeImageUrl(rawUrl, showOrMovieTitle = "Rasagulla HD") {
+  const direct = resolveDirectScrapedImageUrl(rawUrl);
+  if (direct) return direct;
+  const cached = getCachedTmdbArtwork(showOrMovieTitle);
+  if (cached?.found && (cached.backdropUrl || cached.posterUrl)) {
+    return cached.backdropUrl || cached.posterUrl;
+  }
+  const meta = SHOW_METADATA[showOrMovieTitle];
+  if (meta?.poster && !meta.poster.startsWith("/sprites/")) {
+    return resolveDirectScrapedImageUrl(meta.poster);
+  }
+  return "";
 }
 
 function isInMyList(id) {
@@ -567,10 +1079,64 @@ function toggleMyList(item) {
   renderApp();
 }
 
-function saveWatchProgress(episode, positionSec, durationSec) {
+function isEpisodeWatched(epId) {
+  const entry = state.watchHistory[epId];
+  return Boolean(entry && (entry.watched || (entry.progressRatio || 0) >= 0.9));
+}
+
+function getLatestUnfinishedItem() {
+  const items = Object.values(state.watchHistory || {})
+    .filter(
+      (item) =>
+        item &&
+        !item.isLiveStream &&
+        !item.watched &&
+        (item.progressRatio || 0) < 0.9 &&
+        (item.positionSec || 0) >= 5
+    )
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return items[0] || null;
+}
+
+function syncProgressItemToCloud(entry) {
+  if (!entry || !entry.id) return;
+  fetch("/api/progress", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item: entry }),
+  }).catch(() => {});
+}
+
+async function hydrateProgressFromCloud() {
+  try {
+    const res = await fetch("/api/progress");
+    const data = await res.json();
+    if (data?.ok && data.history && typeof data.history === "object") {
+      let changed = false;
+      Object.entries(data.history).forEach(([id, remote]) => {
+        if (!remote || !id) return;
+        const local = state.watchHistory[id];
+        if (!local || (remote.updatedAt || 0) > (local.updatedAt || 0)) {
+          state.watchHistory[id] = {
+            ...remote,
+            watched: Boolean(remote.watched || (remote.progressRatio || 0) >= 0.9),
+          };
+          changed = true;
+        }
+      });
+      if (changed) {
+        saveJsonStorage("rasagulla_history_v3", state.watchHistory);
+        renderApp();
+      }
+    }
+  } catch (_) {}
+}
+
+function saveWatchProgress(episode, positionSec, durationSec, syncCloud = true) {
   if (!episode || !episode.id || durationSec <= 0 || episode.isLiveStream) return;
   const ratio = Math.min(1, Math.max(0, positionSec / durationSec));
-  state.watchHistory[episode.id] = {
+  const watched = ratio >= 0.9;
+  const entry = {
     id: episode.id,
     title: episode.title,
     showName: episode.showName || "Tamil Cinema",
@@ -581,9 +1147,14 @@ function saveWatchProgress(episode, positionSec, durationSec) {
     positionSec: Math.floor(positionSec),
     durationSec: Math.floor(durationSec),
     progressRatio: ratio,
+    watched,
     updatedAt: Date.now(),
   };
+  state.watchHistory[episode.id] = entry;
   saveJsonStorage("rasagulla_history_v3", state.watchHistory);
+  if (syncCloud) {
+    syncProgressItemToCloud(entry);
+  }
 }
 
 function formatTime(sec) {
@@ -752,6 +1323,7 @@ function renderApp() {
       <div class="main-stage">
         ${renderSleekTopBar()}
         ${state.activeTab === "home" ? renderClusterPortalHero() : ""}
+        ${state.activeTab === "home" ? renderResumeFloatingPill() : ""}
         <div class="content-container">
           ${renderActiveTabView()}
         </div>
@@ -760,8 +1332,14 @@ function renderApp() {
     </div>
     ${state.shelfOpenForShow ? renderQuickShelfModal() : ""}
     ${state.searchModalOpen ? renderSearchModal() : ""}
+    ${state.addLinksModalOpen ? renderAddShowLinksModal() : ""}
+    ${state.settingsDrawerOpen ? renderSettingsDrawer() : ""}
     ${state.player.open ? renderPlayerModal() : ""}
   `;
+
+  if (state.activeTab === "home") {
+    requestAnimationFrame(() => centerEnsembleCastTrack());
+  }
 
   if (activeFocusId) {
     const target = document.querySelector(`[data-focus-id="${CSS.escape(activeFocusId)}"]`);
@@ -779,6 +1357,7 @@ function renderApp() {
 }
 
 function renderLeftRail() {
+  const customCount = state.customLibrary.length + state.myList.length;
   const navItems = [
     { id: "home", label: "Home", icon: ICONS.home },
     { id: "shows", label: "Shows", icon: ICONS.tv },
@@ -786,9 +1365,9 @@ function renderLeftRail() {
     { id: "live", label: "Live TV", icon: ICONS.live },
     {
       id: "mylist",
-      label: "My List",
+      label: "My Library",
       icon: ICONS.bookmark,
-      badge: state.myList.length > 0 ? state.myList.length : null,
+      badge: customCount > 0 ? customCount : null,
     },
   ];
 
@@ -800,7 +1379,7 @@ function renderLeftRail() {
         data-focusable
         data-focus-row="left-rail"
         data-focus-id="rail-brand"
-        onclick="window.__switchTab('home')"
+        onclick="window.__onBrandLogoTap()"
       >
         <div class="brand-emblem">
           <img
@@ -811,7 +1390,7 @@ function renderLeftRail() {
         </div>
         <div>
           <div class="brand-title">Rasagulla</div>
-          <div class="brand-subtitle">TV &amp; Web</div>
+          <div class="brand-subtitle">Tamil TV &amp; Film</div>
         </div>
       </div>
 
@@ -836,7 +1415,7 @@ function renderLeftRail() {
       </nav>
 
       <div class="rail-footer-hint">
-        D-Pad / OK<br/>&amp; Pointer
+        Hold OK 1.2s<br/>Quick-Play
       </div>
     </aside>
   `;
@@ -844,16 +1423,16 @@ function renderLeftRail() {
 
 function renderSleekTopBar() {
   const tabTitles = {
-    home: "Featured Hub • Bigg Boss 10, MasterChef & Movies",
-    shows: `Shows & Seasons • ${state.selectedShow}`,
-    movies: "Latest 2026 Tamil Blockbusters (1080p HD)",
+    home: "Pure Tamil TV, Serials & Cinema",
+    shows: `All Shows & Seasons • ${state.selectedShow}`,
+    movies: "Tamil Movie Catalog (1080p HD)",
     live: "24/7 Live Star Vijay Broadcast Feeds",
-    mylist: `My Saved List (${state.myList.length}) & History`,
+    mylist: `My Library (${state.customLibrary.length} Custom Shows • ${state.myList.length} Saved)`,
   };
 
   return `
     <header class="sleek-top-bar">
-      <div class="mobile-brand" onclick="window.__switchTab('home')">
+      <div class="mobile-brand" onclick="window.__onBrandLogoTap()">
         <div class="brand-emblem" style="width:36px; height:36px; border-radius:10px;">
           <img
             src="/assets/cutouts/img_rasagulla_icon.png"
@@ -864,16 +1443,26 @@ function renderSleekTopBar() {
         </div>
         <div>
           <div class="brand-title" style="font-size:17px;">Rasagulla</div>
-          <div class="brand-subtitle" style="font-size:8.5px;">1080P STREAM</div>
+          <div class="brand-subtitle" style="font-size:8.5px;">TAMIL TV &amp; FILM</div>
         </div>
       </div>
 
       <div class="tv-top-breadcrumb">
-        <span class="tv-top-kicker">4K STREAM</span>
+        <span class="tv-top-kicker">OLED 60FPS</span>
         <span class="tv-top-title">${escapeHtml(tabTitles[state.activeTab] || tabTitles.home)}</span>
       </div>
 
       <div class="top-bar-actions">
+        <button
+          class="pill-action-btn"
+          data-focusable
+          data-focus-row="row-top-bar"
+          data-focus-id="top-add-links-btn"
+          onclick="window.__openAddLinksModal()"
+        >
+          <span>+ Add Show Links</span>
+        </button>
+
         <button
           class="icon-glass-btn"
           title="Search Shows & Movies"
@@ -899,6 +1488,18 @@ function renderSleekTopBar() {
         </button>
 
         <button
+          class="icon-glass-btn"
+          title="Settings & App Updates"
+          aria-label="Settings & App Updates"
+          data-focusable
+          data-focus-row="row-top-bar"
+          data-focus-id="top-settings-btn"
+          onclick="window.__openSettingsDrawer()"
+        >
+          ${ICONS.settings}
+        </button>
+
+        <button
           class="pill-action-btn live-pill"
           data-focusable
           data-focus-row="row-top-bar"
@@ -913,159 +1514,320 @@ function renderSleekTopBar() {
   `;
 }
 
+function computeCrowdSlotStyle(char, idx, activeChar) {
+  const isFocused = idx === state.heroIndex;
+  const isBackRow = char.stageRow === 0;
+  const baseScale = isBackRow ? 0.88 : 1.0;
+
+  if (isFocused) {
+    const stepY = isBackRow ? 14 : 0;
+    return {
+      zIdx: 40,
+      partX: 0,
+      stepY,
+      scale: 1.1,
+      mode: "focused",
+      cls: "focused",
+    };
+  }
+
+  // Crowd-Parting: glide characters left/right away from the active spotlight
+  const activeCol = activeChar ? activeChar.stageCol : 2;
+  let partX = 0;
+  if (char.stageCol < activeCol) partX = -28;
+  else if (char.stageCol > activeCol) partX = 28;
+  else if (char.stageRow !== activeChar.stageRow) {
+    // Directly behind/in-front of active char: nudge subtly sideways so spotlight stays unobstructed
+    partX = char.stageCol <= 2 ? -20 : 20;
+  }
+
+  const neighborDist = Math.abs(char.stageCol - activeCol);
+  const scale = isBackRow ? +(baseScale * 0.95).toFixed(3) : 1.0;
+  const mode = neighborDist <= 1 ? "idle" : "paused";
+
+  return {
+    zIdx: isBackRow ? 10 : 20,
+    partX,
+    stepY: 0,
+    scale,
+    mode,
+    cls: "dimmed",
+  };
+}
+
+function centerEnsembleCastTrack() {
+  const viewport = document.getElementById("ensemble-stage-viewport");
+  const track = document.getElementById("ensemble-cast-track");
+  if (!viewport || !track) return;
+  const vpWidth = viewport.clientWidth || window.innerWidth;
+  const trackWidth = track.scrollWidth;
+  if (trackWidth <= vpWidth + 4) {
+    track.style.transform = "translate3d(0px, 0, 0)";
+    return;
+  }
+  const activeChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
+  // Smoothly pan the 2-row group photo on mobile portrait so the active column stays dead-center
+  const colFraction = (activeChar.stageCol + 0.5) / 5;
+  const targetX = trackWidth * colFraction;
+  const desiredShift = vpWidth / 2 - targetX;
+  const maxShift = (trackWidth - vpWidth) / 2 + 24;
+  const clamped = Math.max(-maxShift, Math.min(maxShift, desiredShift));
+  track.style.transform = `translate3d(${Math.round(clamped)}px, 0, 0)`;
+}
+
+function getHeroPrimaryActionLabel(char) {
+  if (!char) return "Open Show";
+  if (char.isCustomLibraryNode) return "Open Custom Library";
+  if (char.targetTab === "movies") return "Browse Movies";
+  return "Open Show";
+}
+
+function getHeroEyebrow(char) {
+  if (!char) return "RASAGULLA · TAMIL TV";
+  if (char.isCustomLibraryNode) return "CUSTOM LIBRARY · EXTRACTED SHOWS";
+  if (char.targetTab === "movies") return "1080P HD · THALAPATHY VIJAY";
+  const meta = SHOW_METADATA[char.targetShow];
+  if (meta?.eyebrow) return meta.eyebrow;
+  return (char.subtitle || "TAMIL TV").replace(/\s*[•|]\s*/g, " · ").toUpperCase();
+}
+
+function renderEnsembleRowMarkup(rowIndex, activeChar) {
+  const rowChars = HERO_CHARACTERS.map((char, idx) => ({ char, idx })).filter(
+    (entry) => entry.char.stageRow === rowIndex
+  );
+  return rowChars
+    .map(({ char, idx }) => {
+      const st = computeCrowdSlotStyle(char, idx, activeChar);
+      return `
+        <div
+          id="hero-cutout-${idx}"
+          class="ensemble-char-slot ${st.cls}"
+          style="z-index:${st.zIdx}; --part-x:${st.partX}px; --step-y:${st.stepY}px; --char-scale:${st.scale};"
+          data-hold-quickplay="cluster"
+          data-hold-index="${idx}"
+          onpointerdown="window.__beginHoldPointer(event, 'cluster', ${idx})"
+          onpointerup="window.__endHoldPointer(event, 'cluster', ${idx})"
+          onpointerleave="window.__cancelHoldQuickPlay()"
+          onpointercancel="window.__cancelHoldQuickPlay()"
+          title="${escapeAttr(char.title)}"
+        >
+          <div class="ensemble-floor-rim-glow" style="background: radial-gradient(ellipse at center, ${char.accentHex}dd 0%, ${char.accentHex}44 48%, transparent 78%);"></div>
+          ${renderSpriteLoop(char.spriteUrl, st.mode, char.rimGlow)}
+        </div>
+      `;
+    })
+    .join("");
+}
+
 function renderClusterPortalHero() {
-  const focusedChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[3];
-  const hudLeftPct = Math.min(60, Math.max(6, Math.round(focusedChar.targetFractionX * 100 - 12)));
-  const primaryLabel =
-    focusedChar.targetTab === "movies"
-      ? "Browse Tamil Movies"
-      : focusedChar.targetTab === "shows"
-      ? "Open All Shows Hub"
-      : `Watch ${focusedChar.title}`;
+  const focusedChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
+  const primaryLabel = getHeroPrimaryActionLabel(focusedChar);
+  const eyebrow = getHeroEyebrow(focusedChar);
+  const washGrad = `radial-gradient(ellipse 68% 58% at 50% 58%, ${focusedChar.accentHex}24 0%, ${focusedChar.accentHex}0a 48%, transparent 78%)`;
+  const hasNewEp = hasNewEpisodeForShow(focusedChar.targetShow);
 
   return `
-    <section class="cluster-portal-stage" aria-label="Featured Shows & Characters">
-      <div
-        id="hero-radial-glow"
-        class="cluster-radial-glow"
-        style="background: radial-gradient(circle at ${Math.round(
-          focusedChar.targetFractionX * 100
-        )}% 58%, ${focusedChar.accentHex}55 0%, ${focusedChar.accentHex}1c 38%, transparent 74%);"
-      ></div>
+    <section class="ensemble-stage-section" aria-label="Staggered 2-Row 10-Character Tamil Ensemble Stage">
+      <div id="hero-wash-a" class="ensemble-ambient-wash-layer active" style="background: ${washGrad};"></div>
+      <div id="hero-wash-b" class="ensemble-ambient-wash-layer" style="background: ${washGrad};"></div>
 
-      <div class="cluster-top-badge">
-        <span class="cluster-top-pill">
-          ${ICONS.sparkle}
-          <span>D-Pad Left / Right or Click Character to Switch Show</span>
-        </span>
-        <div class="cluster-dots" id="hero-dots">
-          ${HERO_CHARACTERS.map(
-            (_c, idx) =>
-              `<span class="cluster-dot ${idx === state.heroIndex ? "active" : ""}"></span>`
-          ).join("")}
+      ${
+        !state.hasCompletedHoldOk
+          ? `
+        <div class="ensemble-top-strip" id="hero-hold-hint-strip">
+          <span class="cluster-top-pill">
+            ${ICONS.sparkle}
+            <span>Hold OK 1.2s for Quick-Play</span>
+          </span>
         </div>
-      </div>
+      `
+          : ""
+      }
 
-      <div id="hero-hud-header" class="cluster-hud-header" style="left: ${hudLeftPct}%;">
-        <div>
-          <div id="hero-hud-title" class="cluster-hud-title">${escapeHtml(focusedChar.title)}</div>
-          <div id="hero-hud-sub" class="cluster-hud-sub" style="color: ${focusedChar.accentHex};">
-            ${escapeHtml(focusedChar.subtitle)}
+      <div class="ensemble-stage-viewport" id="ensemble-stage-viewport">
+        <div class="ensemble-floor-shadow"></div>
+        <div class="ensemble-2row-track" id="ensemble-cast-track">
+          <!-- Back Row: Ilaiyaraaja, A.R. Rahman, Suriya, Anirudh Ravichander, Kamal Haasan -->
+          <div class="ensemble-row-layer ensemble-row-back">
+            ${renderEnsembleRowMarkup(0, focusedChar)}
+          </div>
+          <!-- Front Row: Vadivelu, Samantha, Thalapathy Vijay (center), Vijay Sethupathi, Rasagulla -->
+          <div class="ensemble-row-layer ensemble-row-front">
+            ${renderEnsembleRowMarkup(1, focusedChar)}
           </div>
         </div>
+        <div class="ensemble-bottom-vignette"></div>
       </div>
 
-      <div class="cluster-cutouts-layer">
-        ${HERO_CHARACTERS.map((char, idx) => {
-          const isFocused = idx === state.heroIndex;
-          const dist = Math.abs(idx - state.heroIndex);
-          const zIdx = isFocused ? 16 : Math.max(1, 10 - dist);
-          const fileName = char.cutoutUrl.split("/").pop();
-          return `
-            <div
-              id="hero-cutout-${idx}"
-              class="cluster-cutout-node ${isFocused ? "focused" : "inactive"}"
-              style="left: ${(char.targetFractionX * 100).toFixed(1)}%; z-index: ${zIdx};"
+      <!-- Tight Floating Hero Overlay (Cast Dock + Merged Eyebrow + Title + Action Pills) -->
+      <div class="ensemble-hero-overlay">
+        <div class="ensemble-quickjump-dock" id="hero-dots" role="tablist" aria-label="Jump to Show">
+          ${HERO_CHARACTERS.map((c, idx) => {
+            const dotHasNew = hasNewEpisodeForShow(c.targetShow);
+            return `<button
+              type="button"
+              class="quickjump-dot ${idx === state.heroIndex ? "active" : ""} ${dotHasNew ? "has-new" : ""}"
+              style="--dot-accent:${c.accentHex};"
+              aria-label="${escapeAttr(c.title)}"
               onclick="window.__selectHeroChar(${idx}, false)"
-              ondblclick="window.__selectHeroChar(${idx}, true)"
-              title="${escapeAttr(char.title)}"
-            >
-              <img
-                src="${char.cutoutUrl}"
-                alt=""
-                decoding="async"
-                draggable="false"
-                onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/api/cutout?file=${fileName}';}"
-              />
-            </div>
-          `;
-        }).join("")}
-      </div>
-
-      <div class="cluster-bottom-vignette"></div>
-
-      <div class="cluster-controls-bar">
-        <button
-          class="cluster-arrow-btn"
-          aria-label="Previous Character"
-          data-focusable
-          data-focus-row="row-hero"
-          data-focus-id="hero-prev-btn"
-          data-hero-stage="true"
-          onclick="window.__cycleHero(-1)"
-        >
-          ${ICONS.chevronLeft}
-        </button>
-
-        <div class="cluster-center-controls">
-          <button
-            class="cluster-explore-btn"
-            data-focusable
-            data-focus-row="row-hero"
-            data-focus-id="hero-primary-btn"
-            data-hero-stage="true"
-            onclick="window.__playHeroFeatured()"
-          >
-            ${ICONS.play}
-            <span id="hero-primary-label">${escapeHtml(primaryLabel)}</span>
-          </button>
-
-          <button
-            class="cluster-secondary-btn"
-            data-focusable
-            data-focus-row="row-hero"
-            data-focus-id="hero-secondary-btn"
-            data-hero-stage="true"
-            onclick="window.__activateHeroChar()"
-          >
-            ${ICONS.tv}
-            <span>Episodes Shelf</span>
-          </button>
+            ></button>`;
+          }).join("")}
         </div>
 
-        <button
-          class="cluster-arrow-btn"
-          aria-label="Next Character"
-          data-focusable
-          data-focus-row="row-hero"
-          data-focus-id="hero-next-btn"
-          data-hero-stage="true"
-          onclick="window.__cycleHero(1)"
-        >
-          ${ICONS.chevronRight}
-        </button>
+        <div class="ensemble-hero-meta" id="hero-hud-header">
+          <div class="ensemble-hero-meta-left">
+            <div class="ensemble-eyebrow">
+              <span id="hero-title-dot" class="ensemble-eyebrow-dot" style="background:${focusedChar.accentHex}; box-shadow: 0 0 10px ${focusedChar.accentHex};"></span>
+              <span id="hero-hud-eyebrow">${escapeHtml(eyebrow)}</span>
+            </div>
+            <div class="ensemble-hero-title-row">
+              <h1 id="hero-hud-title" class="ensemble-hero-title">${escapeHtml(focusedChar.title)}</h1>
+              <span id="hero-new-ep-pill" class="new-ep-pulse-pill" style="${hasNewEp ? "" : "display:none;"}">
+                <span class="new-ep-pulse-dot"></span>
+                <span>New Episode</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="ensemble-hero-actions">
+            <button
+              class="cluster-arrow-btn"
+              aria-label="Previous Character"
+              data-focusable
+              data-focus-row="row-hero"
+              data-focus-id="hero-prev-btn"
+              data-hero-stage="true"
+              onclick="window.__cycleHero(-1)"
+            >
+              ${ICONS.chevronLeft}
+            </button>
+
+            <button
+              class="ensemble-primary-cta"
+              data-focusable
+              data-focus-row="row-hero"
+              data-focus-id="hero-primary-btn"
+              data-hero-stage="true"
+              data-hold-quickplay="cluster-primary"
+              onpointerdown="window.__beginHoldPointer(event, 'cluster-primary', state.heroIndex)"
+              onpointerup="window.__endHoldPointer(event, 'cluster-primary', state.heroIndex)"
+              onpointerleave="window.__cancelHoldQuickPlay()"
+              onpointercancel="window.__cancelHoldQuickPlay()"
+            >
+              ${ICONS.play}
+              <span id="hero-primary-label">${escapeHtml(primaryLabel)}</span>
+            </button>
+
+            <button
+              class="cluster-secondary-btn"
+              data-focusable
+              data-focus-row="row-hero"
+              data-focus-id="hero-secondary-btn"
+              data-hero-stage="true"
+              onclick="window.__quickPlayClusterIndex(state.heroIndex)"
+            >
+              ${focusedChar.targetShow === "Bigg Boss Tamil" ? `<span class="live-dot"></span><span>24/7 Live</span>` : `${ICONS.sparkle}<span>Quick-Play</span>`}
+            </button>
+
+            <button
+              class="cluster-arrow-btn"
+              aria-label="Next Character"
+              data-focusable
+              data-focus-row="row-hero"
+              data-focus-id="hero-next-btn"
+              data-hero-stage="true"
+              onclick="window.__cycleHero(1)"
+            >
+              ${ICONS.chevronRight}
+            </button>
+          </div>
+        </div>
       </div>
     </section>
   `;
 }
 
-function updateHeroStageInPlace() {
-  const focusedChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[3];
-  const hudLeftPct = Math.min(60, Math.max(6, Math.round(focusedChar.targetFractionX * 100 - 12)));
-  const primaryLabel =
-    focusedChar.targetTab === "movies"
-      ? "Browse Tamil Movies"
-      : focusedChar.targetTab === "shows"
-      ? "Open All Shows Hub"
-      : `Watch ${focusedChar.title}`;
+function renderResumeFloatingPill() {
+  // Never duplicate the red RESUME pill above a visible Continue Watching carousel on Home
+  const historyCount = Object.keys(state.watchHistory || {}).length;
+  if (state.activeTab === "home" && historyCount > 0) return "";
+  const item = getLatestUnfinishedItem();
+  if (!item) return "";
+  const pct = Math.min(99, Math.max(4, Math.round((item.progressRatio || 0) * 100)));
+  const remainingSec = Math.max(0, (item.durationSec || 0) - (item.positionSec || 0));
+  const timeHint =
+    remainingSec > 60
+      ? `${Math.ceil(remainingSec / 60)}m left • ${formatTime(item.positionSec)}`
+      : `At ${formatTime(item.positionSec)}`;
 
-  const glow = document.getElementById("hero-radial-glow");
-  if (glow) {
-    glow.style.background = `radial-gradient(circle at ${Math.round(
-      focusedChar.targetFractionX * 100
-    )}% 58%, ${focusedChar.accentHex}55 0%, ${focusedChar.accentHex}1c 38%, transparent 74%)`;
+  return `
+    <div class="resume-floating-wrap">
+      <button
+        class="resume-floating-pill"
+        data-focusable
+        data-focus-row="row-resume-pill"
+        data-focus-id="home-resume-pill"
+        onclick="window.__resumeUnfinishedItem('${escapeAttr(item.id)}')"
+      >
+        <div class="resume-pill-info">
+          <div class="resume-pill-line">
+            <span class="resume-pill-show">${escapeHtml(item.showName || "Continue Watching")}</span>
+            <span style="color:rgba(255,255,255,0.35);">•</span>
+            <span class="resume-pill-ep">${escapeHtml(item.title || item.date || "Latest Episode")}</span>
+            <span class="resume-pill-time tabular-nums">${escapeHtml(timeHint)}</span>
+          </div>
+          <div class="resume-progress-track">
+            <div class="resume-progress-fill" style="width:${pct}%;"></div>
+          </div>
+        </div>
+        <span class="resume-pill-cta">
+          ${ICONS.play}
+          <span>Resume</span>
+        </span>
+      </button>
+    </div>
+  `;
+}
+
+function updateHeroStageInPlace() {
+  const focusedChar = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
+  const primaryLabel = getHeroPrimaryActionLabel(focusedChar);
+  const eyebrow = getHeroEyebrow(focusedChar);
+  const hasNewEp = hasNewEpisodeForShow(focusedChar.targetShow);
+
+  // Smooth GPU-composited opacity crossfade between wash-a and wash-b (max 14% intensity)
+  const washA = document.getElementById("hero-wash-a");
+  const washB = document.getElementById("hero-wash-b");
+  if (washA && washB) {
+    const nextGrad = `radial-gradient(ellipse 68% 58% at 50% 58%, ${focusedChar.accentHex}24 0%, ${focusedChar.accentHex}0a 48%, transparent 78%)`;
+    const nextLayer = state.ambientWashLayer === 0 ? washB : washA;
+    const prevLayer = state.ambientWashLayer === 0 ? washA : washB;
+    nextLayer.style.background = nextGrad;
+    nextLayer.classList.add("active");
+    prevLayer.classList.remove("active");
+    state.ambientWashLayer = state.ambientWashLayer === 0 ? 1 : 0;
   }
-  const hudHdr = document.getElementById("hero-hud-header");
-  if (hudHdr) hudHdr.style.left = `${hudLeftPct}%`;
+
+  const titleDot = document.getElementById("hero-title-dot");
+  if (titleDot) {
+    titleDot.style.background = focusedChar.accentHex;
+    titleDot.style.boxShadow = `0 0 10px ${focusedChar.accentHex}`;
+  }
   const hudTitle = document.getElementById("hero-hud-title");
   if (hudTitle) hudTitle.textContent = focusedChar.title;
-  const hudSub = document.getElementById("hero-hud-sub");
-  if (hudSub) {
-    hudSub.textContent = focusedChar.subtitle;
-    hudSub.style.color = focusedChar.accentHex;
-  }
+  const hudEyebrow = document.getElementById("hero-hud-eyebrow");
+  if (hudEyebrow) hudEyebrow.textContent = eyebrow;
+  const newEpPill = document.getElementById("hero-new-ep-pill");
+  if (newEpPill) newEpPill.style.display = hasNewEp ? "" : "none";
   const priLabel = document.getElementById("hero-primary-label");
   if (priLabel) priLabel.textContent = primaryLabel;
+  const secBtn = document.querySelector('[data-focus-id="hero-secondary-btn"]');
+  if (secBtn) {
+    secBtn.innerHTML =
+      focusedChar.targetShow === "Bigg Boss Tamil"
+        ? `<span class="live-dot"></span><span>24/7 Live</span>`
+        : `${ICONS.sparkle}<span>Quick-Play</span>`;
+  }
 
   const dotsWrap = document.getElementById("hero-dots");
   if (dotsWrap) {
@@ -1074,22 +1836,36 @@ function updateHeroStageInPlace() {
     });
   }
 
-  HERO_CHARACTERS.forEach((_, idx) => {
+  HERO_CHARACTERS.forEach((char, idx) => {
     const node = document.getElementById(`hero-cutout-${idx}`);
     if (!node) return;
-    const isFocused = idx === state.heroIndex;
-    const dist = Math.abs(idx - state.heroIndex);
-    node.style.zIndex = String(isFocused ? 16 : Math.max(1, 10 - dist));
-    node.classList.toggle("focused", isFocused);
-    node.classList.toggle("inactive", !isFocused);
+    const st = computeCrowdSlotStyle(char, idx, focusedChar);
+    node.style.zIndex = String(st.zIdx);
+    node.style.setProperty("--part-x", `${st.partX}px`);
+    node.style.setProperty("--step-y", `${st.stepY}px`);
+    node.style.setProperty("--char-scale", String(st.scale));
+    node.classList.toggle("focused", st.cls === "focused");
+    node.classList.toggle("dimmed", st.cls === "dimmed");
+
+    const viewport = node.querySelector(".sprite-loop-viewport");
+    const rowLayer = node.querySelector(".sprite-row-layer");
+    const colLayer = node.querySelector(".sprite-col-layer");
+    if (viewport) viewport.style.filter = st.cls === "focused" ? char.rimGlow : "";
+    if (rowLayer) rowLayer.classList.toggle("row-focused", st.cls === "focused");
+    if (colLayer) {
+      colLayer.classList.toggle("anim-focused", st.mode === "focused");
+      colLayer.classList.toggle("anim-idle", st.mode === "idle");
+      colLayer.classList.toggle("anim-paused", st.mode === "paused");
+    }
   });
 
-  // Update active show pills and featured rail cleanly in place
+  centerEnsembleCastTrack();
+
   document.querySelectorAll(".show-pill-btn[data-show-key]").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-show-key") === state.selectedShow);
   });
   const featTitle = document.getElementById("featured-show-title");
-  if (featTitle && featTitle.textContent !== state.selectedShow) {
+  if (featTitle && SHOW_METADATA[state.selectedShow] && featTitle.textContent !== state.selectedShow) {
     const sec = document.getElementById("section-featured-show");
     if (sec) sec.outerHTML = renderFeaturedShowSection();
   }
@@ -1138,9 +1914,8 @@ function renderQuickShelfModal() {
 
         <div class="shelf-episodes-list">
           ${eps
-            .map((ep, idx) => {
-              const safeThumb = resolveSafeImageUrl(ep.thumbnailUrl, ep.showName);
-              return `
+            .map(
+              (ep, idx) => `
               <button
                 class="shelf-ep-item"
                 data-focusable
@@ -1148,28 +1923,29 @@ function renderQuickShelfModal() {
                 data-focus-id="shelf-ep-${idx}"
                 onclick="window.__playEpisodeById('${escapeAttr(ep.id)}', 'shelf-ep-${idx}')"
               >
-                <div class="shelf-ep-thumb">
-                  <img
-                    src="${escapeAttr(safeThumb)}"
-                    alt=""
-                    loading="lazy"
-                    onerror="window.__onImgErr(this, '${escapeAttr(ep.showName)}', '1080P HD')"
-                  />
-                </div>
-                <div style="flex:1; min-width:0;">
-                  <div style="font-size:14px; font-weight:800; color:#fff; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
-                    ${escapeHtml(ep.title)}
+                  <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(ep.showName || showName))}">
+                    ${renderTieredThumbnailMarkup({
+                      rawUrl: ep.thumbnailUrl,
+                      showTitle: ep.showName || showName,
+                      channelName: meta.channel || "Tamil TV",
+                      episodeBadge: ep.date || "",
+                    })}
                   </div>
-                  <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">
-                    ${escapeHtml(ep.date)} • 1080p HD
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-size:14px; font-weight:700; color:#fff; line-height:1.35; display:flex; align-items:center; gap:7px;">
+                      ${isEpisodeWatched(ep.id) ? `<span class="watched-emerald-dot" title="Watched"></span>` : ""}
+                      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(ep.title)}</span>
+                    </div>
+                    <div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">
+                      ${escapeHtml(ep.date)} • 1080p HD ${isEpisodeWatched(ep.id) ? "• Watched" : ""}
+                    </div>
                   </div>
-                </div>
-                <div class="play-circle-icon" style="width:38px; height:38px; flex-shrink:0;">
-                  ${ICONS.play}
-                </div>
-              </button>
-            `;
-            })
+                  <div class="play-circle-icon" style="width:38px; height:38px; flex-shrink:0;">
+                    ${ICONS.play}
+                  </div>
+                </button>
+              `
+            )
             .join("")}
         </div>
       </div>
@@ -1396,38 +2172,80 @@ function renderShowsHubView() {
         ? `
       <div class="show-pills-bar" style="padding-top:0;">
         ${configuredSeasons
-          .map(
-            (sObj) => `
+          .map((sObj) => {
+            const isEmpty = Boolean(state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`]);
+            return `
           <button
-            class="pill-action-btn ${activeSeasonObj && activeSeasonObj.id === sObj.id ? "live-pill" : ""}"
-            data-focusable
+            class="pill-action-btn ${activeSeasonObj && activeSeasonObj.id === sObj.id ? "live-pill" : ""} ${isEmpty ? "season-empty" : ""}"
+            ${isEmpty ? "disabled aria-disabled=\"true\"" : "data-focusable"}
             data-focus-row="row-season-pills"
             data-focus-id="season-pill-${escapeAttr(sObj.id)}"
             onclick="window.__selectSeason('${escapeAttr(sObj.id)}')"
           >
             <span>${escapeHtml(sObj.label)}</span>
           </button>
-        `
-          )
+        `;
+          })
           .join("")}
       </div>
     `
         : ""
     }
 
-    <div class="movies-grid-4col">
-      ${filteredEps
-        .map((ep, idx) =>
-          renderEpisodeCard(
-            ep,
-            `hub-ep-${idx}`,
-            `row-hub-grid-${Math.floor(idx / 4)}`,
-            undefined,
-            true
+    ${
+      state.loadingSeason
+        ? `
+      <div class="skeleton-episode-grid" aria-label="Loading episodes">
+        ${Array.from({ length: 6 })
+          .map(
+            () => `
+          <div class="skeleton-episode-row">
+            <div class="skeleton-thumb"></div>
+            <div class="skeleton-body">
+              <div class="skeleton-line short"></div>
+              <div class="skeleton-line wide"></div>
+              <div class="skeleton-line mid"></div>
+            </div>
+          </div>
+        `
           )
-        )
-        .join("")}
-    </div>
+          .join("")}
+      </div>
+    `
+        : `
+      <div class="movies-grid-4col">
+        ${filteredEps
+          .map((ep, idx) =>
+            renderEpisodeCard(
+              ep,
+              `hub-ep-${idx}`,
+              `row-hub-grid-${Math.floor(idx / 4)}`,
+              undefined,
+              true
+            )
+          )
+          .join("")}
+      </div>
+    `
+    }
+
+    ${
+      state.seasonPagination?.nextPageUrl
+        ? `
+      <div style="display:flex; justify-content:center; margin-top:20px;">
+        <button
+          class="pill-action-btn"
+          data-focusable
+          data-focus-row="row-hub-pagination"
+          data-focus-id="hub-load-older-btn"
+          onclick="window.__loadOlderSeasonEpisodes()"
+        >
+          <span>${state.loadingOlderSeason ? "Loading Older Episodes..." : "Load Older Episodes"}</span>
+        </button>
+      </div>
+    `
+        : ""
+    }
   `;
 }
 
@@ -1478,17 +2296,198 @@ function renderMyListView() {
   const historyItems = Object.values(state.watchHistory).sort(
     (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
   );
+  const activeCustomShow = state.activeCustomShowId
+    ? state.customLibrary.find((s) => s.id === state.activeCustomShowId)
+    : null;
+
   return `
+    <!-- DEDICATED SEPARATE CUSTOM LIBRARY SECTION -->
     <section>
       <div class="section-header">
         <div class="section-title-group">
-          <h1 class="section-title" style="font-size:22px;">${ICONS.bookmark}<span>My Saved List</span></h1>
+          <h1 class="section-title" style="font-size:22px;">${ICONS.tv}<span>Custom Library</span></h1>
+          <span class="section-badge">${state.customLibrary.length} Extracted Shows</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${
+            state.customLibrary.length > 0
+              ? `<button
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="row-custom-header"
+                  data-focus-id="custom-sync-all-btn"
+                  onclick="window.__syncAllCustomShows()"
+                >
+                  ${ICONS.refresh}
+                  <span>${state.syncingAllCustom ? "Syncing..." : "Sync All"}</span>
+                </button>`
+              : ""
+          }
+          <button
+            class="pill-action-btn live-pill"
+            data-focusable
+            data-focus-row="row-custom-header"
+            data-focus-id="custom-add-links-btn"
+            onclick="window.__openAddLinksModal()"
+          >
+            <span>+ Add Show Links</span>
+          </button>
+        </div>
+      </div>
+
+      ${
+        activeCustomShow
+          ? `
+        <div style="margin-bottom:18px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <button
+                class="section-link-btn"
+                data-focusable
+                data-focus-row="row-custom-detail-hdr"
+                data-focus-id="custom-detail-back"
+                onclick="window.__closeCustomShowDetail()"
+              >
+                ${ICONS.back}
+                <span>All Custom Shows</span>
+              </button>
+              <div>
+                <div style="font-size:18px; font-weight:900; color:#fff;">${escapeHtml(activeCustomShow.title)}</div>
+                <div style="font-size:12px; color:#38bdf8; font-weight:700;">
+                  ${escapeHtml(activeCustomShow.channel || "Custom Source")} • ${(activeCustomShow.episodes || []).length} Episodes
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button
+                class="section-link-btn"
+                data-focusable
+                data-focus-row="row-custom-detail-hdr"
+                data-focus-id="custom-detail-refresh"
+                onclick="window.__refreshCustomShow('${escapeAttr(activeCustomShow.id)}')"
+              >
+                ${ICONS.refresh}
+                <span>Refresh</span>
+              </button>
+              ${
+                activeCustomShow.pagination?.nextPageUrl
+                  ? `<button
+                      class="pill-action-btn"
+                      data-focusable
+                      data-focus-row="row-custom-detail-hdr"
+                      data-focus-id="custom-detail-older"
+                      onclick="window.__loadOlderCustomEpisodes('${escapeAttr(activeCustomShow.id)}')"
+                    >
+                      <span>Load Older Episodes</span>
+                    </button>`
+                  : ""
+              }
+            </div>
+          </div>
+          <div class="movies-grid-4col">
+            ${(activeCustomShow.episodes || [])
+              .map((ep, idx) =>
+                renderEpisodeCard(
+                  ep,
+                  `custom-ep-${idx}`,
+                  `row-custom-ep-grid-${Math.floor(idx / 4)}`,
+                  undefined,
+                  true
+                )
+              )
+              .join("")}
+          </div>
+        </div>
+      `
+          : state.customLibrary.length === 0
+          ? `<div style="padding:28px; border-radius:16px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); color:var(--text-secondary); text-align:center;">
+              Paste any TamilDhool or compatible show URL using <strong>+ Add Show Links</strong> to extract and keep your own custom shows separate from built-in catalogs.
+            </div>`
+          : `<div class="movies-grid-4col">
+              ${state.customLibrary
+                .map((cShow, idx) => {
+                  const epCount = (cShow.episodes || []).length;
+                  const isSyncing = Boolean(state.syncingCustomIds[cShow.id]);
+                  const tmdbKey = getTmdbCacheKey(cShow.title);
+                  return `
+                    <div class="custom-library-card">
+                      <button
+                        class="media-card"
+                        style="width:100%; border:none; border-radius:0;"
+                        data-focusable
+                        data-focus-row="row-custom-grid-${Math.floor(idx / 4)}"
+                        data-focus-id="custom-show-${escapeAttr(cShow.id)}"
+                        data-hold-quickplay="custom-show"
+                        data-hold-id="${escapeAttr(cShow.id)}"
+                        onpointerdown="window.__beginHoldPointer(event, 'custom-show', '${escapeAttr(cShow.id)}')"
+                        onpointerup="window.__endHoldPointer(event, 'custom-show', '${escapeAttr(cShow.id)}')"
+                        onpointerleave="window.__cancelHoldQuickPlay()"
+                        onpointercancel="window.__cancelHoldQuickPlay()"
+                      >
+                        <div class="media-thumb-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="backdrop">
+                          ${renderTieredThumbnailMarkup({
+                            rawUrl: cShow.coverArtwork,
+                            showTitle: cShow.title,
+                            channelName: cShow.channel || "Custom Library",
+                          })}
+                          <span class="media-badge-top">${escapeHtml(cShow.channel || "Custom")} • ${epCount} Eps</span>
+                        </div>
+                        <div class="media-card-body">
+                          <div class="media-card-title">${escapeHtml(cShow.title)}</div>
+                        </div>
+                      </button>
+                      <div class="custom-library-actions">
+                        <button
+                          class="section-link-btn"
+                          style="flex:1; justify-content:center;"
+                          data-focusable
+                          data-focus-row="row-custom-act-${Math.floor(idx / 4)}"
+                          data-focus-id="custom-refresh-${escapeAttr(cShow.id)}"
+                          onclick="window.__refreshCustomShow('${escapeAttr(cShow.id)}')"
+                        >
+                          <span>${isSyncing ? "Syncing..." : "Refresh"}</span>
+                        </button>
+                        <button
+                          class="section-link-btn"
+                          title="Rename Show"
+                          aria-label="Rename Show"
+                          data-focusable
+                          data-focus-row="row-custom-act-${Math.floor(idx / 4)}"
+                          data-focus-id="custom-rename-${escapeAttr(cShow.id)}"
+                          onclick="window.__renameCustomShow('${escapeAttr(cShow.id)}')"
+                        >
+                          ${ICONS.edit}
+                          <span>Rename</span>
+                        </button>
+                        <button
+                          class="section-link-btn"
+                          style="color:#f87171;"
+                          data-focusable
+                          data-focus-row="row-custom-act-${Math.floor(idx / 4)}"
+                          data-focus-id="custom-del-${escapeAttr(cShow.id)}"
+                          onclick="window.__deleteCustomShow('${escapeAttr(cShow.id)}')"
+                        >
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>`
+      }
+    </section>
+
+    <section style="margin-top:26px;">
+      <div class="section-header">
+        <div class="section-title-group">
+          <h2 class="section-title">${ICONS.bookmark}<span>My Saved List</span></h2>
           <span class="section-badge">${state.myList.length} Saved</span>
         </div>
       </div>
       ${
         state.myList.length === 0
-          ? `<div style="padding:36px; border-radius:16px; background:var(--bg-card); border:1px solid var(--border-subtle); color:var(--text-secondary); text-align:center;">
+          ? `<div style="padding:26px; border-radius:16px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); color:var(--text-secondary); text-align:center;">
               No saved episodes or movies yet. Select the bookmark button inside the player to save titles here.
             </div>`
           : `<div class="movies-grid-4col">
@@ -1545,6 +2544,104 @@ function renderMyListView() {
   `;
 }
 
+function renderAddShowLinksModal() {
+  return `
+    <div class="juicy-modal-backdrop" onclick="if(event.target===this) window.__closeAddLinksModal()">
+      <div class="juicy-modal-panel" role="dialog" aria-modal="true" aria-label="Add Show Links">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+          <div>
+            <div style="font-size:11px; font-weight:800; color:#38bdf8; letter-spacing:1px; text-transform:uppercase;">
+              Dynamic Show Extractor
+            </div>
+            <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">
+              + Add Show Links
+            </div>
+          </div>
+          <button
+            class="icon-glass-btn"
+            aria-label="Close Add Show Links"
+            data-focusable
+            data-focus-row="addlinks-top"
+            data-focus-id="addlinks-close-btn"
+            onclick="window.__closeAddLinksModal()"
+          >
+            ${ICONS.close}
+          </button>
+        </div>
+
+        <div style="font-size:12.5px; color:rgba(255,255,255,0.72);">
+          Paste one or multiple TamilDhool or compatible show URLs (one link per line). Rasagulla automatically extracts cover art, channel badges, pagination, and full episodes into your separate Custom Library.
+        </div>
+
+        <textarea
+          id="add-links-textarea"
+          class="juicy-textarea"
+          placeholder="https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/&#10;https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/"
+          oninput="state.addLinksDraft = this.value"
+        >${escapeHtml(state.addLinksDraft)}</textarea>
+
+        <div style="display:flex; gap:10px; justify-content:flex-end;">
+          <button
+            class="section-link-btn"
+            data-focusable
+            data-focus-row="addlinks-actions"
+            data-focus-id="addlinks-cancel-btn"
+            onclick="window.__closeAddLinksModal()"
+          >
+            <span>Close</span>
+          </button>
+          <button
+            class="pill-action-btn live-pill"
+            data-focusable
+            data-focus-row="addlinks-actions"
+            data-focus-id="addlinks-submit-btn"
+            onclick="window.__submitAddShowLinks()"
+          >
+            <span>Extract &amp; Add to Library</span>
+          </button>
+        </div>
+
+        ${
+          state.extractionStatuses.length > 0
+            ? `
+          <div class="extract-status-list">
+            ${state.extractionStatuses
+              .map((st) => {
+                const badgeClass =
+                  st.phase === "added"
+                    ? "added"
+                    : st.phase === "error"
+                    ? "error"
+                    : st.phase === "parsing"
+                    ? "parsing"
+                    : "fetching";
+                const label =
+                  st.phase === "added"
+                    ? `Added (${st.count || 0} eps)`
+                    : st.phase === "error"
+                    ? st.error || "Failed"
+                    : st.phase === "parsing"
+                    ? "Parsing Episodes"
+                    : "Fetching";
+                return `
+                  <div class="extract-status-row">
+                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#e2e8f0;">
+                      ${escapeHtml(st.title || st.url)}
+                    </span>
+                    <span class="extract-badge ${badgeClass}">${escapeHtml(label)}</span>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        `
+            : ""
+        }
+      </div>
+    </div>
+  `;
+}
+
 function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressRatio, fluidWidth = false) {
   const historyEntry = state.watchHistory[ep.id];
   const ratio =
@@ -1553,10 +2650,14 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
       : historyEntry
       ? historyEntry.progressRatio
       : 0;
-  const safeThumb = resolveSafeImageUrl(ep.thumbnailUrl, ep.showName);
-  const badgeLabel = ep.isLiveStream ? "LIVE 24/7" : "1080p HD";
-
+  const watched = isEpisodeWatched(ep.id);
+  const showName = ep.showName || "Tamil Series";
+  const meta = SHOW_METADATA[showName];
+  const channelLabel = meta?.channel || "Tamil TV";
+  const topPillLabel = ep.isLiveStream ? "● LIVE" : channelLabel;
+  const tmdbKey = getTmdbCacheKey(showName);
   const prefetchUrl = ep.episodePageUrl || ep.url || "";
+
   return `
     <button
       class="media-card"
@@ -1569,16 +2670,15 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
       onmouseenter="window.__prefetchEl(this)"
       onclick="window.__playEpisodeById('${escapeAttr(ep.id)}', '${escapeAttr(focusId)}')"
     >
-      <div class="media-thumb-wrap">
-        <img
-          src="${escapeAttr(safeThumb)}"
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onerror="window.__onImgErr(this, '${escapeAttr(ep.showName || ep.title)}', '${escapeAttr(badgeLabel)}')"
-        />
+      <div class="media-thumb-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="backdrop">
+        ${renderTieredThumbnailMarkup({
+          rawUrl: ep.thumbnailUrl,
+          showTitle: showName,
+          channelName: channelLabel,
+          episodeBadge: ep.date || `S${ep.seasonNumber || 1}`,
+        })}
         <span class="media-badge-top ${ep.isLiveStream ? "media-badge-live" : ""}">
-          ${ep.isLiveStream ? "● LIVE 1080P" : `S${ep.seasonNumber || 1} • 1080P`}
+          ${escapeHtml(topPillLabel)}
         </span>
         <div class="media-play-badge-center">
           <div class="play-circle-icon">${ICONS.play}</div>
@@ -1592,11 +2692,14 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
         }
       </div>
       <div class="media-card-body">
-        <div class="media-card-show">${escapeHtml(ep.showName || "Tamil Series")}</div>
         <div class="media-card-title">${escapeHtml(ep.title)}</div>
         <div class="media-card-meta">
           <span>${escapeHtml(ep.date || "Latest Broadcast")}</span>
-          <span style="color:var(--accent-rose); font-weight:800;">Play HD</span>
+          ${
+            watched
+              ? `<span class="watched-pill-badge" title="Completed"><span class="watched-emerald-dot"></span>Watched</span>`
+              : `<span style="color:var(--accent-rose); font-weight:600;">Play HD</span>`
+          }
         </div>
       </div>
     </button>
@@ -1604,7 +2707,8 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
 }
 
 function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
-  const safePoster = resolveSafeImageUrl(mov.posterUrl, mov.title);
+  const watched = isEpisodeWatched(mov.id);
+  const tmdbKey = getTmdbCacheKey(mov.title);
   return `
     <button
       class="movie-poster-card"
@@ -1616,25 +2720,23 @@ function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
       onmouseenter="window.__prefetchEl(this)"
       onclick="window.__playMovieById('${escapeAttr(mov.id)}', '${escapeAttr(focusId)}')"
     >
-      <div class="movie-poster-wrap">
-        <img
-          src="${escapeAttr(safePoster)}"
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onerror="window.__onImgErr(this, '${escapeAttr(mov.title)}', '${escapeAttr(mov.qualityBadge || "1080P HD")}')"
-        />
-        <span class="media-badge-top">${escapeHtml(mov.qualityBadge || "1080p HDRip")}</span>
+      <div class="movie-poster-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="poster">
+        ${renderTieredThumbnailMarkup({
+          rawUrl: mov.posterUrl,
+          showTitle: mov.title,
+          channelName: "Tamil Cinema",
+          preferPortrait: true,
+        })}
+        <span class="media-badge-top">${escapeHtml(mov.qualityBadge || "1080p HD")}</span>
         <div class="media-play-badge-center">
           <div class="play-circle-icon">${ICONS.play}</div>
         </div>
       </div>
       <div class="media-card-body">
-        <div class="media-card-show">${escapeHtml(mov.languageAndYear || "Tamil • 2026")}</div>
         <div class="media-card-title">${escapeHtml(mov.title)}</div>
         <div class="media-card-meta">
-          <span>Direct Stream</span>
-          <span style="color:var(--accent-cyan); font-weight:800;">Play HD</span>
+          <span>${escapeHtml(mov.languageAndYear || "Tamil • 2026")}</span>
+          ${watched ? `<span class="watched-emerald-dot" title="Watched"></span>` : `<span style="color:var(--accent-cyan); font-weight:600;">Play HD</span>`}
         </div>
       </div>
     </button>
@@ -1647,7 +2749,7 @@ function renderMobileBottomNav() {
     { id: "shows", label: "Shows", icon: ICONS.tv },
     { id: "movies", label: "Movies", icon: ICONS.film },
     { id: "live", label: "Live", icon: ICONS.live },
-    { id: "mylist", label: "My List", icon: ICONS.bookmark },
+    { id: "mylist", label: "My Library", icon: ICONS.bookmark },
   ];
   return `
     <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
@@ -1670,20 +2772,116 @@ function renderMobileBottomNav() {
 
 function renderSearchResultsMarkup() {
   const q = state.searchQuery.trim().toLowerCase();
+
+  const matchedShows = Object.values(SHOW_METADATA).filter((m) =>
+    !q ? true : m.id.toLowerCase().includes(q) || (m.channel || "").toLowerCase().includes(q)
+  );
+
+  const matchedCustomShows = (state.customLibrary || []).filter((c) =>
+    !q
+      ? true
+      : (c.title || "").toLowerCase().includes(q) ||
+        (c.channel || "").toLowerCase().includes(q) ||
+        (c.episodes || []).some((e) => (e.title || "").toLowerCase().includes(q))
+  );
+
   const matchedEps = q
-    ? state.episodes.filter(
+    ? [
+        ...state.episodes,
+        ...(state.customLibrary || []).flatMap((c) => c.episodes || []),
+      ].filter(
         (e) =>
-          e.title.toLowerCase().includes(q) ||
+          (e.title || "").toLowerCase().includes(q) ||
           (e.showName && e.showName.toLowerCase().includes(q)) ||
           (e.date && e.date.toLowerCase().includes(q))
       )
     : state.episodes.slice(0, 6);
 
   const matchedMovies = q
-    ? state.movies.filter((m) => m.title.toLowerCase().includes(q))
+    ? state.movies.filter((m) => (m.title || "").toLowerCase().includes(q))
     : state.movies.slice(0, 4);
 
   return `
+    ${
+      matchedCustomShows.length > 0
+        ? `
+      <div>
+        <div style="font-size:11.5px; font-weight:800; color:#34d399; text-transform:uppercase; margin-bottom:8px;">
+          Custom Library (${matchedCustomShows.length})
+        </div>
+        <div class="shelf-episodes-list">
+          ${matchedCustomShows
+            .slice(0, 6)
+            .map(
+              (cShow, idx) => `
+            <button
+              class="shelf-ep-item"
+              data-focusable
+              data-focus-row="search-custom-row-${idx}"
+              data-focus-id="search-custom-${idx}"
+              onclick="window.__closeSearch(); window.__openCustomShowDetail('${escapeAttr(cShow.id)}')"
+            >
+              <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(cShow.title))}">
+                ${renderTieredThumbnailMarkup({
+                  rawUrl: cShow.coverArtwork,
+                  showTitle: cShow.title,
+                  channelName: cShow.channel || "Custom Library",
+                })}
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(cShow.title)}</div>
+                <div style="font-size:11px; color:#34d399; margin-top:2px;">Custom Library • ${(cShow.episodes || []).length} Episodes</div>
+              </div>
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      </div>
+    `
+        : ""
+    }
+
+    ${
+      q && matchedShows.length > 0
+        ? `
+      <div>
+        <div style="font-size:11.5px; font-weight:800; color:#f472b6; text-transform:uppercase; margin-bottom:8px;">
+          Tamil TV Shows (${matchedShows.length})
+        </div>
+        <div class="shelf-episodes-list">
+          ${matchedShows
+            .slice(0, 5)
+            .map(
+              (m, idx) => `
+            <button
+              class="shelf-ep-item"
+              data-focusable
+              data-focus-row="search-show-row-${idx}"
+              data-focus-id="search-show-${idx}"
+              onclick="window.__closeSearch(); window.__openShowHub('${escapeAttr(m.id)}')"
+            >
+              <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(m.id))}">
+                ${renderTieredThumbnailMarkup({
+                  rawUrl: m.poster,
+                  showTitle: m.id,
+                  channelName: m.channel,
+                })}
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(m.id)}</div>
+                <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(m.channel)} • ${(m.seasons || []).length} Seasons</div>
+              </div>
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      </div>
+    `
+        : ""
+    }
+
     <div>
       <div style="font-size:11.5px; font-weight:800; color:var(--accent-cyan); text-transform:uppercase; margin-bottom:8px;">
         Episodes (${matchedEps.length})
@@ -1691,26 +2889,30 @@ function renderSearchResultsMarkup() {
       <div class="shelf-episodes-list">
         ${matchedEps
           .slice(0, 8)
-          .map((ep, idx) => {
-            const safeThumb = resolveSafeImageUrl(ep.thumbnailUrl, ep.showName);
-            return `
-            <button
-              class="shelf-ep-item"
-              data-focusable
-              data-focus-row="search-ep-row-${idx}"
-              data-focus-id="search-ep-${idx}"
-              onclick="window.__closeSearch(); window.__playEpisodeById('${escapeAttr(ep.id)}')"
-            >
-              <div class="shelf-ep-thumb">
-                <img src="${escapeAttr(safeThumb)}" alt="" decoding="async" onerror="window.__onImgErr(this, '${escapeAttr(ep.showName)}', '1080P')" />
-              </div>
-              <div style="flex:1; min-width:0;">
-                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(ep.title)}</div>
-                <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(ep.showName)} • ${escapeHtml(ep.date)}</div>
-              </div>
-            </button>
-          `;
-          })
+          .map(
+            (ep, idx) => `
+          <button
+            class="shelf-ep-item"
+            data-focusable
+            data-focus-row="search-ep-row-${idx}"
+            data-focus-id="search-ep-${idx}"
+            onclick="window.__closeSearch(); window.__playEpisodeById('${escapeAttr(ep.id)}')"
+          >
+            <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(ep.showName || ep.title))}">
+              ${renderTieredThumbnailMarkup({
+                rawUrl: ep.thumbnailUrl,
+                showTitle: ep.showName || ep.title,
+                channelName: SHOW_METADATA[ep.showName]?.channel || "Tamil TV",
+                episodeBadge: ep.date || "",
+              })}
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(ep.title)}</div>
+              <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(ep.showName || "Tamil TV")} • ${escapeHtml(ep.date || "1080p HD")}</div>
+            </div>
+          </button>
+        `
+          )
           .join("")}
       </div>
     </div>
@@ -1725,26 +2927,30 @@ function renderSearchResultsMarkup() {
         <div class="shelf-episodes-list">
           ${matchedMovies
             .slice(0, 6)
-            .map((mov, idx) => {
-              const safePoster = resolveSafeImageUrl(mov.posterUrl, mov.title);
-              return `
-              <button
-                class="shelf-ep-item"
-                data-focusable
-                data-focus-row="search-mov-row-${idx}"
-                data-focus-id="search-mov-${idx}"
-                onclick="window.__closeSearch(); window.__playMovieById('${escapeAttr(mov.id)}')"
-              >
-                <div class="shelf-ep-thumb">
-                  <img src="${escapeAttr(safePoster)}" alt="" decoding="async" onerror="window.__onImgErr(this, '${escapeAttr(mov.title)}', '1080P')" />
-                </div>
-                <div style="flex:1; min-width:0;">
-                  <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(mov.title)}</div>
-                  <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(mov.languageAndYear)} • ${escapeHtml(mov.qualityBadge)}</div>
-                </div>
-              </button>
-            `;
-            })
+            .map(
+              (mov, idx) => `
+            <button
+              class="shelf-ep-item"
+              data-focusable
+              data-focus-row="search-mov-row-${idx}"
+              data-focus-id="search-mov-${idx}"
+              onclick="window.__closeSearch(); window.__playMovieById('${escapeAttr(mov.id)}')"
+            >
+              <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(mov.title))}" data-tmdb-shape="poster">
+                ${renderTieredThumbnailMarkup({
+                  rawUrl: mov.posterUrl,
+                  showTitle: mov.title,
+                  channelName: "Tamil Cinema",
+                  preferPortrait: true,
+                })}
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(mov.title)}</div>
+                <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(mov.languageAndYear)} • ${escapeHtml(mov.qualityBadge)}</div>
+              </div>
+            </button>
+          `
+            )
             .join("")}
         </div>
       </div>
@@ -1831,6 +3037,44 @@ function renderPlayerHudMarkup() {
       </div>
 
       <div class="player-top-right">
+        ${
+          !isIframe && !isLive
+            ? `
+          <button
+            class="player-aspect-pill"
+            title="Cycle Playback Speed (1x / 1.25x / 1.5x)"
+            aria-label="Cycle Playback Speed"
+            data-focusable
+            data-focus-row="player-row-top"
+            data-focus-id="player-speed-btn"
+            onclick="window.__playerCycleSpeed()"
+          >
+            ${ICONS.speed}
+            <span id="rasagulla-speed-label">${p.playbackRate || 1}x</span>
+          </button>
+        `
+            : ""
+        }
+
+        ${
+          !isIframe
+            ? `
+          <button
+            class="player-aspect-pill ${p.sleepTimerMode && p.sleepTimerMode !== "off" ? "sleep-active" : ""}"
+            title="Sleep Timer (Off / 30m / 60m / End of Episode)"
+            aria-label="Sleep Timer"
+            data-focusable
+            data-focus-row="player-row-top"
+            data-focus-id="player-sleep-btn"
+            onclick="window.__playerCycleSleepTimer()"
+          >
+            ${ICONS.moon}
+            <span id="rasagulla-sleep-label">${getSleepTimerLabel()}</span>
+          </button>
+        `
+            : ""
+        }
+
         <button
           class="player-icon-btn"
           title="${saved ? "Saved in My List" : "Add to My List"}"
@@ -1847,15 +3091,16 @@ function renderPlayerHudMarkup() {
           !isIframe
             ? `
           <button
-            class="player-icon-btn"
-            title="Aspect Ratio Fit / Fill"
-            aria-label="Toggle Aspect Ratio"
+            class="player-aspect-pill"
+            title="Cycle Aspect Ratio (Fit / Fill / Zoom)"
+            aria-label="Cycle Aspect Ratio"
             data-focusable
             data-focus-row="player-row-top"
             data-focus-id="player-fit-btn"
             onclick="window.__playerToggleFit()"
           >
             ${ICONS.fitScreen}
+            <span id="rasagulla-aspect-label">${p.aspectMode === "fill" ? "Fill" : p.aspectMode === "zoom" ? "Zoom" : "Fit"}</span>
           </button>
         `
             : ""
@@ -2039,14 +3284,200 @@ function renderPlayerHudMarkup() {
   `;
 }
 
+function renderFailoverTelemetryPillMarkup() {
+  const fState = state.player.failoverState || "hidden";
+  const visible = fState === "switching" || fState === "locked";
+  const isLocked = fState === "locked";
+  return `
+    <div id="rasagulla-failover-pill" class="failover-telemetry-pill ${visible ? "visible" : ""}" role="status" aria-live="polite">
+      <span class="failover-signal-dot ${isLocked ? "emerald" : "amber"}"></span>
+      <span>${isLocked ? "Stream locked" : "Switching backup feed"}</span>
+    </div>
+  `;
+}
+
+function updateFailoverTelemetryPill(nextState) {
+  clearTimeout(state.player.failoverTimer);
+  state.player.failoverState = nextState;
+  const pill = document.getElementById("rasagulla-failover-pill");
+  if (pill) {
+    pill.outerHTML = renderFailoverTelemetryPillMarkup();
+  }
+  if (nextState === "locked") {
+    state.player.failoverTimer = setTimeout(() => {
+      state.player.failoverState = "hidden";
+      const cur = document.getElementById("rasagulla-failover-pill");
+      if (cur) cur.classList.remove("visible");
+    }, 1500);
+  }
+}
+
+function findShowCharacterForEpisode(ep) {
+  const showName = String(ep?.showName || "").toLowerCase();
+  const title = String(ep?.title || "").toLowerCase();
+  const found =
+    HERO_CHARACTERS.find((c) => showName && c.targetShow.toLowerCase() === showName) ||
+    HERO_CHARACTERS.find((c) => title && title.includes(c.targetShow.toLowerCase().split(" ")[0])) ||
+    HERO_CHARACTERS.find((c) => c.isCustomLibraryNode) ||
+    HERO_CHARACTERS[0];
+  return found;
+}
+
+function findNextSequentialEpisode(currentEp) {
+  if (!currentEp || currentEp.isLiveStream) return null;
+  const targetUrl = currentEp.episodePageUrl || currentEp.url;
+  const pools = [];
+  if (Array.isArray(state.seasonEpisodes) && state.seasonEpisodes.length > 1) {
+    pools.push(state.seasonEpisodes);
+  }
+  for (const cShow of state.customLibrary || []) {
+    if (Array.isArray(cShow.episodes) && cShow.episodes.length > 1) {
+      pools.push(cShow.episodes);
+    }
+  }
+  const sameShow = state.episodes.filter(
+    (e) => !e.isLiveStream && e.showName === currentEp.showName
+  );
+  if (sameShow.length > 1) pools.push(sameShow);
+
+  for (const list of pools) {
+    const idx = list.findIndex(
+      (e) => e.id === currentEp.id || (targetUrl && (e.episodePageUrl === targetUrl || e.url === targetUrl))
+    );
+    if (idx >= 0) {
+      // Episode lists are newest-first: next sequential episode chronologically is idx - 1 if watching older ep, else idx + 1
+      if (idx > 0 && !list[idx - 1].isLiveStream) return list[idx - 1];
+      if (idx + 1 < list.length && !list[idx + 1].isLiveStream) return list[idx + 1];
+    }
+  }
+  return null;
+}
+
+function renderUpNextCardMarkup() {
+  const up = state.player.upNext;
+  if (!up || !up.visible || !up.episode) return "";
+  const nextEp = up.episode;
+  const char = findShowCharacterForEpisode(nextEp);
+  const r = 18;
+  const circ = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(1, up.countdown / 10));
+  const offset = circ * (1 - pct);
+
+  return `
+    <div class="upnext-binge-card" id="rasagulla-upnext-card" role="dialog" aria-label="Up Next Episode">
+      <div class="upnext-cameo-box">
+        ${renderSpriteLoop(char.spriteUrl, "focused", char.rimGlow)}
+      </div>
+      <div class="upnext-meta">
+        <div class="upnext-kicker">Up Next • ${escapeHtml(nextEp.showName || char.title)}</div>
+        <div class="upnext-title">${escapeHtml(nextEp.title)}</div>
+        <div class="upnext-actions">
+          <button
+            class="player-chip-btn crimson-chip"
+            style="height:30px; padding:0 12px; font-size:11.5px;"
+            data-focusable
+            data-focus-row="player-row-upnext"
+            data-focus-id="player-upnext-play"
+            onclick="window.__playUpNextNow()"
+          >
+            ${ICONS.play}
+            <span>Play Now</span>
+          </button>
+          <button
+            class="player-chip-btn"
+            style="height:30px; padding:0 12px; font-size:11.5px;"
+            data-focusable
+            data-focus-row="player-row-upnext"
+            data-focus-id="player-upnext-dismiss"
+            onclick="window.__dismissUpNext()"
+          >
+            <span>Dismiss</span>
+          </button>
+        </div>
+      </div>
+      <div class="upnext-radial-wrap">
+        <svg width="44" height="44" viewBox="0 0 44 44">
+          <circle cx="22" cy="22" r="${r}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="3.5" />
+          <circle cx="22" cy="22" r="${r}" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"
+            stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" />
+        </svg>
+        <span class="upnext-countdown-num tabular-nums" id="rasagulla-upnext-sec">${up.countdown}</span>
+      </div>
+    </div>
+  `;
+}
+
+function updateUpNextDom() {
+  const slot = document.getElementById("rasagulla-upnext-slot");
+  if (!slot) return;
+  slot.innerHTML = renderUpNextCardMarkup();
+}
+
+function clearUpNextEngine() {
+  const up = state.player.upNext;
+  if (!up) return;
+  clearInterval(up.timerId);
+  up.timerId = null;
+  up.visible = false;
+  up.countdown = 10;
+  updateUpNextDom();
+}
+
+function triggerUpNextCountdown(nextEp) {
+  const up = state.player.upNext;
+  if (!nextEp || !up || up.visible || up.dismissed) return;
+  up.episode = nextEp;
+  up.visible = true;
+  up.countdown = 10;
+  updateUpNextDom();
+  clearInterval(up.timerId);
+  up.timerId = setInterval(() => {
+    if (!state.player.open || !up.visible) {
+      clearUpNextEngine();
+      return;
+    }
+    up.countdown -= 1;
+    if (up.countdown <= 0) {
+      const target = up.episode;
+      clearUpNextEngine();
+      if (target) startPlayback(target, state.lastLaunchedCardFocusId);
+      return;
+    }
+    updateUpNextDom();
+  }, 1000);
+}
+
+window.__playUpNextNow = function () {
+  const target = state.player.upNext?.episode;
+  clearUpNextEngine();
+  if (target) startPlayback(target, state.lastLaunchedCardFocusId);
+};
+
+window.__dismissUpNext = function () {
+  if (state.player.upNext) {
+    state.player.upNext.dismissed = true;
+  }
+  clearUpNextEngine();
+};
+
+function getAspectStageClass(mode) {
+  if (mode === "fill") return "fit-cover";
+  if (mode === "zoom") return "fit-zoom";
+  return "fit-contain";
+}
+
 function renderPlayerModal() {
   const p = state.player;
+  const veilOpacity = Math.max(0, Math.min(0.68, 1 - (p.brightness || 1)));
   return `
-    <div class="player-modal" id="rasagulla-player-modal">
+    <div class="player-modal" id="rasagulla-player-modal" onmousemove="window.__onPlayerPointerActivity()">
       <div
-        class="player-video-stage ${p.fitCover ? "fit-cover" : ""}"
+        class="player-video-stage ${getAspectStageClass(p.aspectMode)}"
         id="rasagulla-video-stage"
         onclick="window.__onVideoStageTap(event)"
+        ontouchstart="window.__onVideoTouchStart(event)"
+        ontouchmove="window.__onVideoTouchMove(event)"
+        ontouchend="window.__onVideoTouchEnd(event)"
       >
         <video
           id="rasagulla-video-el"
@@ -2054,14 +3485,21 @@ function renderPlayerModal() {
           webkit-playsinline
           autoplay
         ></video>
+        <div id="rasagulla-brightness-veil" class="player-brightness-veil" style="opacity:${veilOpacity.toFixed(2)};"></div>
         <div id="rasagulla-iframe-slot" style="display:none; position:absolute; inset:0; width:100%; height:100%;"></div>
+        <div id="rasagulla-gesture-badge-slot"></div>
         <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:8;">
           ${renderPlayerStageStatusMarkup()}
         </div>
+        ${renderFailoverTelemetryPillMarkup()}
       </div>
 
       <div class="player-hud-overlay ${p.hudVisible ? "" : "hud-hidden"}" id="rasagulla-player-hud">
         ${renderPlayerHudMarkup()}
+      </div>
+
+      <div id="rasagulla-upnext-slot">
+        ${renderUpNextCardMarkup()}
       </div>
     </div>
   `;
@@ -2070,10 +3508,43 @@ function renderPlayerModal() {
 function renderPlayerStageStatusMarkup() {
   const p = state.player;
   if (p.loadingStream) {
+    const stage = p.extractionStage || 1;
+    const steps = [
+      { id: 1, label: "Fetching episode page" },
+      { id: 2, label: "Resolving primary HD stream" },
+      { id: 3, label: "Switching to backup player" },
+    ];
     return `
-      <div style="display:flex; flex-direction:column; align-items:center; gap:12px; background:rgba(5,6,10,0.72); padding:20px 28px; border-radius:18px; border:1px solid var(--border-subtle);">
-        <div style="width:46px; height:46px; border:3.5px solid rgba(255,255,255,0.18); border-top-color:var(--accent-rose); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-        <div style="font-size:14px; font-weight:800; color:#fff;">Connecting 1080p HD Stream...</div>
+      <div class="extraction-hud-card" role="status" aria-live="polite">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div style="width:28px; height:28px; border:3px solid rgba(255,255,255,0.16); border-top-color:#38bdf8; border-radius:50%; animation:spin 0.8s linear infinite; flex-shrink:0;"></div>
+          <div style="font-size:14.5px; font-weight:700; color:#fff; letter-spacing:-0.015em;">Preparing HD Stream</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${steps
+            .map((s) => {
+              const cls = stage > s.id ? "done" : stage === s.id ? "active" : "";
+              return `<div class="extraction-step-row ${cls}"><span class="extraction-step-dot"></span><span>${s.label}</span></div>`;
+            })
+            .join("")}
+        </div>
+        ${
+          p.extractionStalled
+            ? `
+          <button
+            class="pill-action-btn live-pill"
+            style="justify-content:center; margin-top:4px;"
+            data-focusable
+            data-focus-row="player-row-center"
+            data-focus-id="player-try-backup-btn"
+            onclick="window.__tryBackupStreamSource()"
+          >
+            ${ICONS.server}
+            <span>Try Backup Source</span>
+          </button>
+        `
+            : ""
+        }
         <style>@keyframes spin { to { transform: rotate(360deg); } }</style>
       </div>
     `;
@@ -2081,14 +3552,14 @@ function renderPlayerStageStatusMarkup() {
   if (p.error) {
     return `
       <div style="max-width:440px; padding:24px; border-radius:18px; background:rgba(15,19,30,0.95); border:1.5px solid var(--border-bright); text-align:center; pointer-events:auto;">
-        <div style="font-size:16px; font-weight:900; color:#fff; margin-bottom:6px;">Stream Mirror Busy</div>
+        <div style="font-size:16px; font-weight:700; color:#fff; margin-bottom:6px;">Stream Mirror Busy</div>
         <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:16px;">${escapeHtml(p.error)}</div>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
           <button class="player-chip-btn crimson-chip" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-proxy" onclick="window.__retryWithProxy()">
             ${ICONS.shield}<span>Boost with Proxy</span>
           </button>
           <button class="player-chip-btn" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-next" onclick="window.__switchNextMirror()">
-            ${ICONS.server}<span>Next Mirror</span>
+            ${ICONS.server}<span>Try Backup Source</span>
           </button>
         </div>
       </div>
@@ -2144,12 +3615,15 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
     state.lastLaunchedCardFocusId = launchedFromFocusId;
   }
   destroyActiveVideo(false);
+  clearTimeout(state.player.extractionWatchdogTimer);
 
   state.player.open = true;
   state.player.episode = mediaItem;
   state.player.sources = [];
   state.player.activeSourceIndex = 0;
   state.player.loadingStream = true;
+  state.player.extractionStage = 1;
+  state.player.extractionStalled = false;
   state.player.error = null;
   state.player.isPlaying = true;
   state.player.isLive = Boolean(mediaItem.isLiveStream);
@@ -2158,18 +3632,29 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   state.player.lastRenderedSec = -1;
   state.player.hlsRecoveryAttempts = 0;
   state.player.useProxy = false;
+  state.player.aspectMode = state.defaultAspectMode || "fit";
+  state.player.selectedQuality = state.preferredQuality || "1080p";
+  state.player.playbackRate = 1;
+  state.player.upNextPrefetchedUrl = null;
   state.player.hudVisible = true;
+  if (state.player.upNext) {
+    clearInterval(state.player.upNext.timerId);
+    state.player.upNext = {
+      visible: false,
+      dismissed: false,
+      episode: findNextSequentialEpisode(mediaItem),
+      countdown: 10,
+      timerId: null,
+    };
+  }
 
   pushModalHistoryState("player");
 
-  // Full render mounts #rasagulla-player-modal and #rasagulla-video-el synchronously
   const existingModal = document.getElementById("rasagulla-player-modal");
   if (existingModal) existingModal.remove();
   renderApp();
   scheduleHudAutoHide();
 
-  // Synchronously prime the <video> element inside the user click/Enter gesture
-  // so TV browsers & mobile Safari/Chrome permit unmuted playback once HLS loads
   const videoEl = document.getElementById("rasagulla-video-el");
   if (videoEl) {
     try {
@@ -2178,13 +3663,40 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
     } catch (_) {}
   }
 
+  // Advance staged extraction HUD: Stage 1 -> Stage 2 shortly after fetch starts
+  const stage2Timer = setTimeout(() => {
+    if (state.player.open && state.player.loadingStream && state.player.extractionStage < 2) {
+      state.player.extractionStage = 2;
+      updatePlayerHudInPlace();
+    }
+  }, 900);
+
+  // 8-second stall watchdog: automatically advance to Stage 3 and reveal focusable "Try Backup Source"
+  state.player.extractionWatchdogTimer = setTimeout(() => {
+    if (state.player.open && state.player.loadingStream) {
+      state.player.extractionStage = 3;
+      state.player.extractionStalled = true;
+      updatePlayerHudInPlace();
+      setTimeout(() => {
+        const btn = document.querySelector('[data-focus-id="player-try-backup-btn"]');
+        if (btn) applyTvFocus(btn, false);
+      }, 30);
+    }
+  }, 8000);
+
   const targetUrl = mediaItem.episodePageUrl || mediaItem.moviePageUrl || "";
   const resolved = await resolveStreamWithCache(targetUrl, mediaItem.title || mediaItem.showName || "");
+  clearTimeout(stage2Timer);
+  clearTimeout(state.player.extractionWatchdogTimer);
+
+  if (!state.player.open) return;
+
   if (Array.isArray(resolved) && resolved.length > 0) {
     state.player.sources = resolved;
   }
 
   if (state.player.sources.length === 0) {
+    state.player.extractionStage = 3;
     if (mediaItem.isLiveStream) {
       state.player.sources = [
         {
@@ -2194,30 +3706,90 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
           type: "hls",
           isLive: true,
         },
+        {
+          label: "Live Cam 2 • Backup Feed",
+          url: "https://newcdn.tamils.click/live2channel/index.m3u8",
+          rawUrl: "https://newcdn.tamils.click/live2channel/index.m3u8",
+          type: "hls",
+          isLive: true,
+        },
       ];
-    } else {
+    } else if (/^https?:\/\//i.test(targetUrl)) {
       state.player.sources = [
         {
-          label: "Server 1 • 1080p Full HD",
-          url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-          rawUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-          type: "hls",
+          label: "Backup Embed Player",
+          url: targetUrl,
+          rawUrl: targetUrl,
+          type: "iframe",
           isLive: false,
         },
       ];
     }
   }
 
-  if (!state.player.open) return;
+  const wasStalled = state.player.extractionStalled;
   state.player.loadingStream = false;
-  state.player.activeSourceIndex = 0;
+  state.player.extractionStalled = false;
+  state.player.activeSourceIndex = wasStalled && state.player.sources.length > 1 ? 1 : 0;
   updatePlayerHudInPlace();
   mountActiveStreamSource();
 }
 
+window.__tryBackupStreamSource = function () {
+  const p = state.player;
+  if (!p.open) return;
+  clearTimeout(p.extractionWatchdogTimer);
+  p.extractionStage = 3;
+  p.extractionStalled = false;
+  if (p.sources.length > 1) {
+    p.loadingStream = false;
+    p.activeSourceIndex = (p.activeSourceIndex + 1) % p.sources.length;
+    updateFailoverTelemetryPill("switching");
+    mountActiveStreamSource();
+    return;
+  }
+  const targetUrl = p.episode?.episodePageUrl || p.episode?.moviePageUrl || "";
+  if (p.isLive) {
+    p.sources = [
+      {
+        label: "Live Cam 2 • Backup Feed",
+        url: "https://newcdn.tamils.click/live2channel/index.m3u8",
+        rawUrl: "https://newcdn.tamils.click/live2channel/index.m3u8",
+        type: "hls",
+        isLive: true,
+      },
+    ];
+  } else if (/^https?:\/\//i.test(targetUrl)) {
+    p.sources = [
+      {
+        label: "Backup Web Player",
+        url: targetUrl,
+        rawUrl: targetUrl,
+        type: "iframe",
+        isLive: false,
+      },
+    ];
+  }
+  p.loadingStream = false;
+  p.activeSourceIndex = 0;
+  updateFailoverTelemetryPill("switching");
+  mountActiveStreamSource();
+};
+
 function destroyActiveVideo(resetDomElement = true) {
   clearInterval(state.player.progressInterval);
   clearTimeout(state.player.hudTimer);
+  clearTimeout(state.player.extractionWatchdogTimer);
+  if (resetDomElement && state.player.sleepTimerInterval) {
+    clearInterval(state.player.sleepTimerInterval);
+    state.player.sleepTimerInterval = null;
+    state.player.sleepTimerMode = "off";
+    state.player.sleepTimerEndsAt = null;
+  }
+  if (state.player.upNext?.timerId) {
+    clearInterval(state.player.upNext.timerId);
+    state.player.upNext.timerId = null;
+  }
   if (state.player.unmuteAbort) {
     try {
       state.player.unmuteAbort.abort();
@@ -2381,11 +3953,11 @@ function mountActiveStreamSource() {
         return;
       }
 
-      // 3. Advance to next mirror immediately
+      // 3. Advance to backup mirror immediately and trigger Failover Telemetry Pill
       if (p.activeSourceIndex + 1 < p.sources.length) {
         p.useProxy = false;
         p.activeSourceIndex += 1;
-        showToast(`Switching to ${p.sources[p.activeSourceIndex].label}`);
+        updateFailoverTelemetryPill("switching");
         mountActiveStreamSource();
       } else {
         p.error = "Unable to reach upstream video server. Try another mirror.";
@@ -2411,6 +3983,7 @@ function mountActiveStreamSource() {
         } else if (p.activeSourceIndex + 1 < p.sources.length) {
           p.useProxy = false;
           p.activeSourceIndex += 1;
+          updateFailoverTelemetryPill("switching");
           mountActiveStreamSource();
         }
       },
@@ -2418,13 +3991,44 @@ function mountActiveStreamSource() {
     );
   }
 
+  video.onplaying = () => {
+    try {
+      video.playbackRate = p.playbackRate || 1;
+    } catch (_) {}
+    if (p.failoverState === "switching") {
+      updateFailoverTelemetryPill("locked");
+    }
+  };
   video.onplay = () => {
     p.isPlaying = true;
+    try {
+      video.playbackRate = p.playbackRate || 1;
+    } catch (_) {}
     updatePlayPauseIcon();
   };
   video.onpause = () => {
     p.isPlaying = false;
     updatePlayPauseIcon();
+    if (!p.isLive && p.duration > 30 && video.currentTime > 3) {
+      saveWatchProgress(p.episode, video.currentTime, p.duration, true);
+    }
+  };
+  video.onended = () => {
+    if (!p.isLive && p.duration > 30) {
+      saveWatchProgress(p.episode, p.duration, p.duration, true);
+      if (p.sleepTimerMode === "end") {
+        p.sleepTimerMode = "off";
+        p.sleepTimerEndsAt = null;
+        showToast("Sleep timer finished — playback paused");
+        updatePlayerHudInPlace();
+        return;
+      }
+      const nextEp = p.upNext?.episode || findNextSequentialEpisode(p.episode);
+      if (nextEp) {
+        p.upNext.dismissed = false;
+        triggerUpNextCountdown(nextEp);
+      }
+    }
   };
   video.ontimeupdate = () => {
     const cur = video.currentTime || 0;
@@ -2435,6 +4039,30 @@ function mountActiveStreamSource() {
         p.isLive = true;
       }
       p.duration = dur;
+
+      // Silent Background Pre-Fetch for Up Next during final 2 minutes (120s)
+      if (!p.isLive && dur > 120 && dur - cur <= 120) {
+        const nextEp = p.upNext?.episode || findNextSequentialEpisode(p.episode);
+        const nextUrl = nextEp?.episodePageUrl || nextEp?.url || "";
+        if (nextUrl && p.upNextPrefetchedUrl !== nextUrl) {
+          p.upNextPrefetchedUrl = nextUrl;
+          resolveStreamWithCache(nextUrl, nextEp.title || nextEp.showName || "").catch(() => {});
+        }
+      }
+
+      // Trigger Animated Character "Up Next" card in final 30 seconds (unless Sleep Timer is End of Episode)
+      if (
+        state.autoNextEnabled &&
+        p.sleepTimerMode !== "end" &&
+        !p.isLive &&
+        dur > 60 &&
+        dur - cur <= 30 &&
+        !p.upNext?.visible &&
+        !p.upNext?.dismissed
+      ) {
+        const nextEp = p.upNext?.episode || findNextSequentialEpisode(p.episode);
+        if (nextEp) triggerUpNextCountdown(nextEp);
+      }
     }
     const sec = Math.floor(cur);
     if (sec !== p.lastRenderedSec) {
@@ -2443,11 +4071,12 @@ function mountActiveStreamSource() {
     }
   };
 
+  // Save exact timestamp locally + Upstash Redis/KV every 10 seconds during playback
   p.progressInterval = setInterval(() => {
-    if (!video.paused && !p.isLive && p.duration > 60) {
-      saveWatchProgress(p.episode, video.currentTime, p.duration);
+    if (!video.paused && !p.isLive && p.duration > 30) {
+      saveWatchProgress(p.episode, video.currentTime, p.duration, true);
     }
-  }, 5000);
+  }, 10000);
 }
 
 function applyHlsQualityPreference(hls, quality) {
@@ -2489,6 +4118,7 @@ function updateSeekDom() {
   }
 }
 
+// Auto-hide player chrome after 3 seconds of inactivity during active playback
 function scheduleHudAutoHide() {
   clearTimeout(state.player.hudTimer);
   state.player.hudVisible = true;
@@ -2496,13 +4126,21 @@ function scheduleHudAutoHide() {
   if (hud) hud.classList.remove("hud-hidden");
 
   state.player.hudTimer = setTimeout(() => {
-    if (state.player.open && state.player.isPlaying) {
+    if (state.player.open && state.player.isPlaying && !state.player.loadingStream) {
       state.player.hudVisible = false;
       const h = document.getElementById("rasagulla-player-hud");
       if (h) h.classList.add("hud-hidden");
     }
-  }, 4500);
+  }, 3000);
 }
+
+let lastMouseRevealTs = 0;
+window.__onPlayerPointerActivity = function () {
+  const now = Date.now();
+  if (now - lastMouseRevealTs < 250) return;
+  lastMouseRevealTs = now;
+  if (state.player.open) scheduleHudAutoHide();
+};
 
 // ============================================================================
 // GLOBAL WINDOW ACTIONS (INVOKED BY UI & REMOTE KEYS)
@@ -2525,10 +4163,20 @@ window.__switchTab = function (tabId) {
   }, 30);
 };
 
+function triggerMicroHaptic(durationMs = 10) {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(durationMs);
+    }
+  } catch (_) {}
+}
+
 window.__selectHeroChar = function (index, triggerAction = false) {
-  state.heroIndex = (index + HERO_CHARACTERS.length) % HERO_CHARACTERS.length;
+  const nextIdx = (index + HERO_CHARACTERS.length) % HERO_CHARACTERS.length;
+  if (nextIdx !== state.heroIndex) triggerMicroHaptic(10);
+  state.heroIndex = nextIdx;
   const char = HERO_CHARACTERS[state.heroIndex];
-  if (char && char.targetShow) {
+  if (char && char.targetShow && SHOW_METADATA[char.targetShow]) {
     state.selectedShow = char.targetShow;
   }
   if (document.getElementById("hero-hud-header")) {
@@ -2544,18 +4192,36 @@ window.__selectHeroChar = function (index, triggerAction = false) {
 };
 
 window.__cycleHero = function (delta) {
-  state.heroIndex = (state.heroIndex + delta + HERO_CHARACTERS.length) % HERO_CHARACTERS.length;
-  const char = HERO_CHARACTERS[state.heroIndex];
-  if (char && char.targetShow) {
-    state.selectedShow = char.targetShow;
+  window.__moveHero2D(delta, 0);
+};
+
+// True 2D D-Pad Mapping across Back Row (row 0, cols 0..4) & Front Row (row 1, cols 0..4)
+// Returns true if handled within the 2-row stage, or false to drop focus to Open Show / Continue Watching.
+window.__moveHero2D = function (dx, dy) {
+  const cur = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
+  if (dy !== 0) {
+    const targetRow = cur.stageRow + dy;
+    if (targetRow < 0 || targetRow > 1) return false;
+    const matchIdx = HERO_CHARACTERS.findIndex(
+      (c) => c.stageRow === targetRow && c.stageCol === cur.stageCol
+    );
+    if (matchIdx >= 0) {
+      window.__selectHeroChar(matchIdx, false);
+      return true;
+    }
+    return false;
   }
-  if (document.getElementById("hero-hud-header")) {
-    updateHeroStageInPlace();
-    const btn = document.querySelector('[data-focus-id="hero-primary-btn"]');
-    if (btn) applyTvFocus(btn, false);
-  } else {
-    renderApp();
+  if (dx !== 0) {
+    const nextCol = (cur.stageCol + dx + 5) % 5;
+    const matchIdx = HERO_CHARACTERS.findIndex(
+      (c) => c.stageRow === cur.stageRow && c.stageCol === nextCol
+    );
+    if (matchIdx >= 0) {
+      window.__selectHeroChar(matchIdx, false);
+      return true;
+    }
   }
+  return false;
 };
 
 window.__playHeroFeatured = function () {
@@ -2607,6 +4273,60 @@ window.__closeShelfModal = function (fromPopstate = false) {
   if (heroBtn) applyTvFocus(heroBtn, false);
 };
 
+async function fetchSeasonWithMirrors(sObj) {
+  if (!sObj || !sObj.categoryUrl) return { episodes: [], pagination: null };
+  const params = new URLSearchParams({ url: sObj.categoryUrl });
+  if (Array.isArray(sObj.mirrorUrls) && sObj.mirrorUrls.length > 0) {
+    params.set("mirrors", sObj.mirrorUrls.join("|"));
+  }
+  const res = await fetch(`/api/catalog?${params.toString()}`);
+  const data = await res.json();
+  return {
+    episodes: Array.isArray(data.episodes) ? data.episodes : [],
+    pagination: data.pagination || null,
+  };
+}
+
+// Smart Auto-Season Selection: silently probe unified seasons & land on the first season with actual episodes
+async function autoSelectFirstPopulatedSeason(showName) {
+  const currentMeta = SHOW_METADATA[showName];
+  const seasons = currentMeta?.seasons || [];
+  if (seasons.length === 0) return;
+
+  state.loadingSeason = true;
+  state.seasonPagination = null;
+  renderApp();
+
+  try {
+    for (const sObj of seasons) {
+      if (state.selectedShow !== showName) return;
+      try {
+        const result = await fetchSeasonWithMirrors(sObj);
+        if (result.episodes.length > 0) {
+          state.selectedSeason = sObj.id;
+          state.seasonEpisodes = result.episodes;
+          state.seasonEpisodesKey = `${showName}:${sObj.id}`;
+          state.seasonPagination = result.pagination;
+          delete state.emptySeasonIds[`${showName}:${sObj.id}`];
+          const existingIds = new Set(state.episodes.map((e) => e.id));
+          result.episodes.forEach((ep) => {
+            if (!existingIds.has(ep.id)) {
+              existingIds.add(ep.id);
+              state.episodes.push(ep);
+            }
+          });
+          return;
+        } else {
+          state.emptySeasonIds[`${showName}:${sObj.id}`] = true;
+        }
+      } catch (_) {}
+    }
+  } finally {
+    state.loadingSeason = false;
+    renderApp();
+  }
+}
+
 window.__openShowHub = function (showName) {
   state.selectedShow = showName;
   state.selectedSeason = null;
@@ -2616,6 +4336,7 @@ window.__openShowHub = function (showName) {
   state.activeTab = "shows";
   renderApp();
   window.scrollTo({ top: 0, behavior: "smooth" });
+  autoSelectFirstPopulatedSeason(showName);
   setTimeout(() => {
     const firstEp = document.querySelector('[data-focus-id="hub-ep-0"]');
     if (firstEp) applyTvFocus(firstEp, false);
@@ -2627,7 +4348,7 @@ window.__selectShowPill = function (showName) {
   state.selectedSeason = null;
   state.seasonEpisodes = null;
   state.seasonEpisodesKey = null;
-  const charIdx = HERO_CHARACTERS.findIndex((c) => c.targetShow === showName && c.targetTab === "home");
+  const charIdx = HERO_CHARACTERS.findIndex((c) => c.targetShow === showName);
   if (charIdx >= 0) {
     state.heroIndex = charIdx;
   }
@@ -2637,6 +4358,9 @@ window.__selectShowPill = function (showName) {
     if (activePill) applyTvFocus(activePill, false);
   } else {
     renderApp();
+    if (state.activeTab === "shows") {
+      autoSelectFirstPopulatedSeason(showName);
+    }
   }
 };
 
@@ -2649,28 +4373,63 @@ window.__selectSeason = async function (seasonId) {
     return;
   }
   state.loadingSeason = true;
+  state.seasonPagination = null;
   renderApp();
   try {
-    const res = await fetch(`/api/catalog?url=${encodeURIComponent(sObj.categoryUrl)}`);
-    const data = await res.json();
-    if (Array.isArray(data.episodes) && data.episodes.length > 0) {
-      state.seasonEpisodes = data.episodes;
+    const result = await fetchSeasonWithMirrors(sObj);
+    if (result.episodes.length > 0) {
+      state.seasonEpisodes = result.episodes;
       state.seasonEpisodesKey = `${state.selectedShow}:${sObj.id}`;
+      state.seasonPagination = result.pagination;
+      delete state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`];
       const existingIds = new Set(state.episodes.map((e) => e.id));
-      data.episodes.forEach((ep) => {
+      result.episodes.forEach((ep) => {
         if (!existingIds.has(ep.id)) {
           existingIds.add(ep.id);
           state.episodes.push(ep);
         }
       });
+    } else {
+      state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`] = true;
+      showToast("No episodes on this season — switching to active season");
+      await autoSelectFirstPopulatedSeason(state.selectedShow);
+      return;
     }
   } catch (err) {
     console.warn("Season fetch fallback:", err);
   } finally {
     state.loadingSeason = false;
     renderApp();
-    const pill = document.querySelector(`[data-focus-id="season-pill-${CSS.escape(String(seasonId))}"]`);
+    const pill = document.querySelector(`[data-focus-id="season-pill-${CSS.escape(String(state.selectedSeason || seasonId))}"]`);
     if (pill) applyTvFocus(pill, false);
+  }
+};
+
+window.__loadOlderSeasonEpisodes = async function () {
+  const nextUrl = state.seasonPagination?.nextPageUrl;
+  if (!nextUrl || state.loadingOlderSeason) return;
+  state.loadingOlderSeason = true;
+  renderApp();
+  try {
+    const res = await fetch(`/api/catalog?url=${encodeURIComponent(nextUrl)}`);
+    const data = await res.json();
+    const newEps = Array.isArray(data.episodes) ? data.episodes : [];
+    const targetList = Array.isArray(state.seasonEpisodes) ? state.seasonEpisodes : [];
+    const seen = new Set(targetList.map((e) => e.id));
+    newEps.forEach((ep) => {
+      if (!seen.has(ep.id)) {
+        seen.add(ep.id);
+        targetList.push(ep);
+        state.episodes.push(ep);
+      }
+    });
+    state.seasonEpisodes = targetList;
+    state.seasonPagination = data.pagination || null;
+  } catch (_) {
+    showToast("Could not load older episodes");
+  } finally {
+    state.loadingOlderSeason = false;
+    renderApp();
   }
 };
 
@@ -2712,9 +4471,13 @@ window.__playLive24x7 = function () {
 
 window.__playEpisodeById = function (epId, focusId) {
   state.shelfOpenForShow = null;
+  const customEp = (state.customLibrary || [])
+    .flatMap((s) => s.episodes || [])
+    .find((e) => e.id === epId);
   const found =
     state.episodes.find((e) => e.id === epId) ||
     (state.seasonEpisodes || []).find((e) => e.id === epId) ||
+    customEp ||
     state.myList.find((e) => e.id === epId) ||
     state.watchHistory[epId];
   if (found) {
@@ -2743,23 +4506,97 @@ window.__playMovieById = function (movId, focusId) {
 window.__clearHistory = function () {
   state.watchHistory = {};
   saveJsonStorage("rasagulla_history_v3", {});
+  fetch("/api/progress", { method: "DELETE" }).catch(() => {});
   showToast("Watch history cleared");
   renderApp();
 };
 
-// Player Interaction Handlers
+window.__resumeUnfinishedItem = function (id) {
+  const item = state.watchHistory[id] || getLatestUnfinishedItem();
+  if (item) {
+    startPlayback(item, "home-resume-pill");
+  }
+};
+
+// Player Interaction & Mobile Touch Gesture Handlers
 let lastStageTapTime = 0;
+let playerTouchState = null;
+
+function showPlayerGestureBadge(text) {
+  const slot = document.getElementById("rasagulla-gesture-badge-slot");
+  if (!slot) return;
+  clearTimeout(state.player.gestureTimer);
+  slot.innerHTML = `<div class="player-gesture-badge">${escapeHtml(text)}</div>`;
+  state.player.gestureTimer = setTimeout(() => {
+    const cur = document.getElementById("rasagulla-gesture-badge-slot");
+    if (cur) cur.innerHTML = "";
+  }, 900);
+}
+
+window.__onVideoTouchStart = function (event) {
+  if (!event.touches || event.touches.length !== 1) return;
+  const t = event.touches[0];
+  const rect = event.currentTarget.getBoundingClientRect();
+  const relX = (t.clientX - rect.left) / Math.max(1, rect.width);
+  const video = document.getElementById("rasagulla-video-el");
+  playerTouchState = {
+    startX: t.clientX,
+    startY: t.clientY,
+    side: relX < 0.38 ? "left" : relX > 0.62 ? "right" : "center",
+    startBrightness: state.player.brightness ?? 1.0,
+    startVolume: video ? video.volume : 1.0,
+    dragging: false,
+  };
+};
+
+window.__onVideoTouchMove = function (event) {
+  if (!playerTouchState || !event.touches || event.touches.length !== 1) return;
+  if (playerTouchState.side === "center") return;
+  const t = event.touches[0];
+  const dy = playerTouchState.startY - t.clientY;
+  const dx = Math.abs(t.clientX - playerTouchState.startX);
+  if (!playerTouchState.dragging && Math.abs(dy) > 16 && Math.abs(dy) > dx * 1.2) {
+    playerTouchState.dragging = true;
+  }
+  if (!playerTouchState.dragging) return;
+  event.preventDefault();
+  const delta = dy / 220;
+  if (playerTouchState.side === "left") {
+    const nextB = Math.max(0.32, Math.min(1.0, playerTouchState.startBrightness + delta));
+    state.player.brightness = nextB;
+    const veil = document.getElementById("rasagulla-brightness-veil");
+    if (veil) veil.style.opacity = String((1 - nextB).toFixed(2));
+    showPlayerGestureBadge(`Brightness ${Math.round(nextB * 100)}%`);
+  } else if (playerTouchState.side === "right") {
+    const video = document.getElementById("rasagulla-video-el");
+    if (video) {
+      const nextV = Math.max(0, Math.min(1, playerTouchState.startVolume + delta));
+      video.muted = nextV === 0;
+      video.volume = nextV;
+      showPlayerGestureBadge(`Volume ${Math.round(nextV * 100)}%`);
+    }
+  }
+};
+
+window.__onVideoTouchEnd = function () {
+  playerTouchState = null;
+};
+
 window.__onVideoStageTap = function (event) {
   const now = Date.now();
   const rect = event.currentTarget.getBoundingClientRect();
   const relX = (event.clientX - rect.left) / Math.max(1, rect.width);
 
   if (now - lastStageTapTime < 280 && !state.player.isLive) {
-    if (relX < 0.35) {
+    if (relX < 0.38) {
       window.__playerSeekRelative(-10);
+      showPlayerGestureBadge("-10s");
+      lastStageTapTime = 0;
       return;
-    } else if (relX > 0.65) {
+    } else if (relX > 0.62) {
       window.__playerSeekRelative(10);
+      showPlayerGestureBadge("+10s");
+      lastStageTapTime = 0;
       return;
     }
   }
@@ -2793,7 +4630,7 @@ window.__playerSeekRelative = function (deltaSec) {
   video.currentTime = target;
   state.player.currentTime = target;
   updateSeekDom();
-  showToast(deltaSec > 0 ? `Forwarded +${deltaSec}s` : `Rewound ${deltaSec}s`);
+  showPlayerGestureBadge(deltaSec > 0 ? `+${deltaSec}s` : `${deltaSec}s`);
 };
 
 window.__playerScrub = function (val) {
@@ -2834,6 +4671,8 @@ window.__switchNextMirror = function () {
 window.__selectQuality = function (quality) {
   scheduleHudAutoHide();
   state.player.selectedQuality = quality;
+  state.preferredQuality = quality;
+  saveJsonStorage("rasagulla_pref_quality_v1", quality);
   if (state.player.hlsInstance) {
     applyHlsQualityPreference(state.player.hlsInstance, quality);
   }
@@ -2855,14 +4694,96 @@ window.__retryWithProxy = function () {
   mountActiveStreamSource();
 };
 
+function getSleepTimerLabel() {
+  const mode = state.player.sleepTimerMode || "off";
+  if (mode === "off") return "Sleep";
+  if (mode === "end") return "End of Ep";
+  if (state.player.sleepTimerEndsAt) {
+    const remSec = Math.max(0, Math.ceil((state.player.sleepTimerEndsAt - Date.now()) / 1000));
+    const mins = Math.floor(remSec / 60);
+    const secs = remSec % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  }
+  return mode;
+}
+
+window.__playerCycleSpeed = function () {
+  scheduleHudAutoHide();
+  const speeds = [1, 1.25, 1.5];
+  const curIdx = speeds.indexOf(state.player.playbackRate || 1);
+  const next = speeds[(curIdx + 1) % speeds.length];
+  state.player.playbackRate = next;
+  const video = document.getElementById("rasagulla-video-el");
+  if (video) {
+    try {
+      video.playbackRate = next;
+    } catch (_) {}
+  }
+  const lbl = document.getElementById("rasagulla-speed-label");
+  if (lbl) lbl.textContent = `${next}x`;
+  showPlayerGestureBadge(`Speed ${next}x`);
+};
+
+window.__playerCycleSleepTimer = function () {
+  scheduleHudAutoHide();
+  const order = ["off", "30m", "60m", "end"];
+  const curIdx = order.indexOf(state.player.sleepTimerMode || "off");
+  const next = order[(curIdx + 1) % order.length];
+  state.player.sleepTimerMode = next;
+  clearInterval(state.player.sleepTimerInterval);
+  state.player.sleepTimerInterval = null;
+  state.player.sleepTimerEndsAt = null;
+
+  if (next === "30m" || next === "60m") {
+    const durMs = next === "30m" ? 30 * 60 * 1000 : 60 * 60 * 1000;
+    state.player.sleepTimerEndsAt = Date.now() + durMs;
+    state.player.sleepTimerInterval = setInterval(() => {
+      if (!state.player.open || !state.player.sleepTimerEndsAt) {
+        clearInterval(state.player.sleepTimerInterval);
+        state.player.sleepTimerInterval = null;
+        return;
+      }
+      const rem = state.player.sleepTimerEndsAt - Date.now();
+      const lbl = document.getElementById("rasagulla-sleep-label");
+      if (rem <= 0) {
+        clearInterval(state.player.sleepTimerInterval);
+        state.player.sleepTimerInterval = null;
+        state.player.sleepTimerMode = "off";
+        state.player.sleepTimerEndsAt = null;
+        const vid = document.getElementById("rasagulla-video-el");
+        if (vid && !vid.paused) vid.pause();
+        showToast("Sleep timer reached — playback paused");
+        updatePlayerHudInPlace();
+        return;
+      }
+      if (lbl) lbl.textContent = getSleepTimerLabel();
+    }, 1000);
+    showPlayerGestureBadge(`Sleep: ${next}`);
+  } else if (next === "end") {
+    showPlayerGestureBadge("Sleep: End of Episode");
+  } else {
+    showPlayerGestureBadge("Sleep Timer Off");
+  }
+  updatePlayerHudInPlace();
+};
+
 window.__playerToggleFit = function () {
   scheduleHudAutoHide();
-  state.player.fitCover = !state.player.fitCover;
+  const order = ["fit", "fill", "zoom"];
+  const curIdx = order.indexOf(state.player.aspectMode || "fit");
+  const nextMode = order[(curIdx + 1) % order.length];
+  state.player.aspectMode = nextMode;
+  state.defaultAspectMode = nextMode;
+  saveJsonStorage("rasagulla_aspect_mode_v1", nextMode);
   const stage = document.getElementById("rasagulla-video-stage");
   if (stage) {
-    stage.classList.toggle("fit-cover", state.player.fitCover);
+    stage.classList.remove("fit-contain", "fit-cover", "fit-zoom");
+    stage.classList.add(getAspectStageClass(nextMode));
   }
-  showToast(state.player.fitCover ? "Widescreen Zoom Fill" : "Original 16:9 Fit");
+  const lbl = document.getElementById("rasagulla-aspect-label");
+  const pretty = nextMode === "fill" ? "Fill" : nextMode === "zoom" ? "Zoom" : "Fit";
+  if (lbl) lbl.textContent = pretty;
+  showPlayerGestureBadge(`Aspect: ${pretty}`);
 };
 
 window.__playerToggleFullscreen = async function () {
@@ -2902,6 +4823,11 @@ window.__toggleCurrentEpisodeMyList = function () {
 };
 
 window.__confirmClosePlayer = function (fromPopstate = false) {
+  const vid = document.getElementById("rasagulla-video-el");
+  if (vid && state.player.episode && !state.player.isLive && state.player.duration > 30) {
+    saveWatchProgress(state.player.episode, vid.currentTime || state.player.currentTime, state.player.duration, true);
+  }
+  clearUpNextEngine();
   destroyActiveVideo(true);
   if (document.fullscreenElement && document.exitFullscreen) {
     document.exitFullscreen().catch(() => {});
@@ -2940,6 +4866,14 @@ function setupSpatialDpadNavigation() {
       window.__confirmClosePlayer(true);
       return;
     }
+    if (state.settingsDrawerOpen) {
+      window.__closeSettingsDrawer(true);
+      return;
+    }
+    if (state.addLinksModalOpen) {
+      window.__closeAddLinksModal(true);
+      return;
+    }
     if (state.searchModalOpen) {
       window.__closeSearch(true);
       return;
@@ -2959,6 +4893,22 @@ function setupSpatialDpadNavigation() {
       });
       focusable.classList.add("tv-focused");
     }
+  });
+
+  // Pause heavy backdrop-filter recalculations briefly while scrolling on Android TV
+  let scrollPerfTimer = null;
+  window.addEventListener(
+    "scroll",
+    () => {
+      document.body.classList.add("is-scrolling");
+      clearTimeout(scrollPerfTimer);
+      scrollPerfTimer = setTimeout(() => document.body.classList.remove("is-scrolling"), 140);
+    },
+    { passive: true }
+  );
+
+  window.addEventListener("resize", () => {
+    if (state.activeTab === "home") centerEnsembleCastTrack();
   });
 
   // 3. TV Remote & Keyboard Keydown Handler
@@ -2985,11 +4935,19 @@ function setupSpatialDpadNavigation() {
       e.keyCode === 461 ||
       e.keyCode === 10009;
 
-    // Allow typing inside Search Input
-    if (tag === "input" && activeEl.type === "text") {
-      if (isBack) {
+    // Allow typing inside Search Input, Settings Inputs, or Add Show Links Textarea
+    if (tag === "textarea") {
+      if (isBack && e.key !== "Backspace") {
         e.preventDefault();
-        window.__closeSearch();
+        window.__closeAddLinksModal();
+      }
+      return;
+    }
+    if (tag === "input" && (activeEl.type === "text" || activeEl.type === "url" || activeEl.type === "password")) {
+      if (isBack && e.key !== "Backspace") {
+        e.preventDefault();
+        if (state.settingsDrawerOpen) window.__closeSettingsDrawer();
+        else window.__closeSearch();
       } else if (isDown) {
         e.preventDefault();
         moveFocusByRow("down");
@@ -2997,61 +4955,81 @@ function setupSpatialDpadNavigation() {
       return;
     }
 
-    // Video Player Remote Keybindings
+    // Video Player Remote Keybindings (Android TV 10-foot optimized)
     if (state.player.open) {
       const hudWasHidden = !state.player.hudVisible;
-      scheduleHudAutoHide();
 
       if (isBack) {
         e.preventDefault();
+        if (state.player.upNext?.visible) {
+          window.__dismissUpNext();
+          return;
+        }
         window.__confirmClosePlayer();
         return;
       }
       if (e.key === "MediaPlayPause" || e.key === " ") {
         e.preventDefault();
+        scheduleHudAutoHide();
         window.__playerTogglePlay();
         return;
       }
       if (e.key === "MediaRewind" || e.key === "[") {
         e.preventDefault();
+        scheduleHudAutoHide();
         window.__playerSeekRelative(-10);
         return;
       }
       if (e.key === "MediaFastForward" || e.key === "]") {
         e.preventDefault();
+        scheduleHudAutoHide();
         window.__playerSeekRelative(10);
         return;
       }
 
-      // If HUD was hidden and user pressed Left/Right on TV remote, immediately seek -10s / +10s!
-      if (hudWasHidden && (isLeft || isRight) && !state.player.isLive) {
+      // D-pad Up/Down toggles HUD & failover telemetry cleanly when hidden
+      if (hudWasHidden && (isUp || isDown)) {
         e.preventDefault();
+        scheduleHudAutoHide();
+        return;
+      }
+
+      // D-pad Left/Right: instant -10s / +10s seek whenever HUD is hidden OR focused on center/seek controls
+      const focusedRow =
+        document.querySelector("#rasagulla-player-modal .tv-focused")?.getAttribute("data-focus-row") || "";
+      if (
+        (isLeft || isRight) &&
+        !state.player.isLive &&
+        (hudWasHidden || focusedRow === "player-row-seek" || focusedRow === "player-row-center" || !focusedRow)
+      ) {
+        e.preventDefault();
+        scheduleHudAutoHide();
         window.__playerSeekRelative(isRight ? 10 : -10);
         return;
       }
 
-      // If focused on Seek Slider, Left/Right scrubs -10s / +10s
-      if (activeEl?.id === "rasagulla-seek-slider" && (isLeft || isRight)) {
-        e.preventDefault();
-        window.__playerSeekRelative(isRight ? 10 : -10);
-        return;
-      }
-
+      // D-pad Center/OK: Play/Pause when HUD is hidden, or trigger focused button when HUD visible
       if (isEnter) {
+        e.preventDefault();
+        if (hudWasHidden && !state.player.upNext?.visible) {
+          scheduleHudAutoHide();
+          window.__playerTogglePlay();
+          return;
+        }
+        scheduleHudAutoHide();
         const focusedNode =
-          document.querySelector("#rasagulla-player-hud .tv-focused") || activeEl;
+          document.querySelector("#rasagulla-player-modal .tv-focused") || activeEl;
         if (focusedNode && focusedNode.hasAttribute("data-focusable")) {
-          e.preventDefault();
           focusedNode.click();
           return;
         }
-        e.preventDefault();
         window.__playerTogglePlay();
         return;
       }
 
       if (isUp || isDown || isLeft || isRight) {
         e.preventDefault();
+        scheduleHudAutoHide();
         const dir = isUp ? "up" : isDown ? "down" : isLeft ? "left" : "right";
         moveFocusByRow(dir);
         return;
@@ -3059,8 +5037,18 @@ function setupSpatialDpadNavigation() {
       return;
     }
 
-    // Modal Back handling
+    // Modal & Drawer Back handling + Double-Back Exit Toast on Home
     if (isBack) {
+      if (state.settingsDrawerOpen) {
+        e.preventDefault();
+        window.__closeSettingsDrawer();
+        return;
+      }
+      if (state.addLinksModalOpen) {
+        e.preventDefault();
+        window.__closeAddLinksModal();
+        return;
+      }
       if (state.searchModalOpen) {
         e.preventDefault();
         window.__closeSearch();
@@ -3071,27 +5059,73 @@ function setupSpatialDpadNavigation() {
         window.__closeShelfModal();
         return;
       }
+      if (state.activeTab !== "home") {
+        e.preventDefault();
+        window.__switchTab("home");
+        return;
+      }
+      e.preventDefault();
+      const now = Date.now();
+      if (now - state.lastHomeBackTs < 2200) {
+        state.lastHomeBackTs = 0;
+        if (window.AndroidBridge && typeof window.AndroidBridge.exitApp === "function") {
+          window.AndroidBridge.exitApp();
+        }
+      } else {
+        state.lastHomeBackTs = now;
+        showToast("Press Back again to exit");
+      }
+      return;
     }
 
     const currentFocused =
       document.querySelector(".tv-focused") ||
       (activeEl?.hasAttribute?.("data-focusable") ? activeEl : null);
 
-    // Hero Stage: Pressing Left/Right on Hero Primary Button cycles the 7 characters smoothly
+    // True 2D D-Pad Mapping on Hero Stage:
+    // Left/Right moves across current row; Up/Down jumps cleanly between Back Row & Front Row;
+    // Down from Front Row drops cleanly into "Continue Watching" / below-fold rows!
     if (
       currentFocused &&
-      currentFocused.getAttribute("data-focus-id") === "hero-primary-btn" &&
-      (isLeft || isRight)
+      currentFocused.getAttribute("data-focus-id") === "hero-primary-btn"
     ) {
-      e.preventDefault();
-      window.__cycleHero(isRight ? 1 : -1);
-      return;
+      if (isLeft || isRight) {
+        e.preventDefault();
+        window.__moveHero2D(isRight ? 1 : -1, 0);
+        return;
+      }
+      if (isUp) {
+        if (window.__moveHero2D(0, -1)) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (isDown) {
+        if (window.__moveHero2D(0, 1)) {
+          e.preventDefault();
+          return;
+        }
+      }
     }
 
-    // Enter / DPAD_CENTER triggers click on the currently focused TV element
+    // Enter / Android TV DPAD_CENTER (keyCode 23):
+    // Support 1200ms Hold-OK Quick-Play on cluster nodes & custom library items
     if (isEnter && currentFocused) {
       e.preventDefault();
-      currentFocused.click();
+      const holdKind = currentFocused.getAttribute("data-hold-quickplay");
+      if (holdKind) {
+        if (!e.repeat && !holdEngine.active) {
+          const holdArg =
+            currentFocused.getAttribute("data-hold-id") ??
+            currentFocused.getAttribute("data-hold-index") ??
+            String(state.heroIndex);
+          startHoldQuickPlay(holdKind, holdArg);
+        }
+        return;
+      }
+      if (!e.repeat) {
+        currentFocused.click();
+      }
       return;
     }
 
@@ -3106,6 +5140,12 @@ function setupSpatialDpadNavigation() {
 function getActiveScopeRoot() {
   if (state.player.open) {
     return document.getElementById("rasagulla-player-modal") || document;
+  }
+  if (state.settingsDrawerOpen) {
+    return document.querySelector(".settings-drawer-panel") || document;
+  }
+  if (state.addLinksModalOpen) {
+    return document.querySelector(".juicy-modal-panel") || document;
   }
   if (state.searchModalOpen) {
     return document.querySelector(".modal-backdrop") || document;
@@ -3243,11 +5283,930 @@ function moveFocusByRow(direction) {
 }
 
 // ============================================================================
+// 5-TAP LOGO EASTER EGG, HOLD-OK 1200MS QUICK-PLAY & CUSTOM LIBRARY ACTIONS
+// ============================================================================
+
+window.__onBrandLogoTap = function () {
+  const now = Date.now();
+  if (now - state.logoLastTapTs > 2400) {
+    state.logoTapCount = 0;
+  }
+  state.logoLastTapTs = now;
+  state.logoTapCount += 1;
+  if (state.logoTapCount >= 5) {
+    state.logoTapCount = 0;
+    let pill = document.getElementById("yuva-easter-pill");
+    if (pill) pill.remove();
+    pill = document.createElement("div");
+    pill.id = "yuva-easter-pill";
+    pill.className = "yuva-easter-pill";
+    pill.textContent = "✦ Created by Yuva ✦";
+    document.body.appendChild(pill);
+    setTimeout(() => pill.remove(), 3200);
+    return;
+  }
+  if (state.activeTab !== "home") {
+    window.__switchTab("home");
+  }
+};
+
+// Hold-OK 1200ms Quick-Play Engine (Cluster nodes, built-in shows, Custom Library)
+const HOLD_DURATION_MS = 1200;
+let holdEngine = {
+  active: false,
+  completed: false,
+  startTs: 0,
+  rafId: null,
+  kind: null,
+  arg: null,
+};
+
+function renderHoldRingFrame(progress, snapped) {
+  const host = document.getElementById("hold-quickplay-ring");
+  if (!host) return;
+  const r = 48;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - Math.min(1, Math.max(0, progress)));
+  const armDeg = snapped ? 0 : -26 * (1 - progress * 0.35);
+  host.classList.add("visible");
+  host.innerHTML = `
+    <div class="hold-ring-bubble ${snapped ? "snapped" : ""}">
+      <svg class="hold-ring-svg" viewBox="0 0 112 112">
+        <circle cx="56" cy="56" r="${r}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="4.5" />
+        <circle cx="56" cy="56" r="${r}" fill="none" stroke="${snapped ? "#10b981" : "#ff4d4f"}" stroke-width="5"
+          stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" />
+      </svg>
+      <svg class="hold-clapper-svg" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="6" y="14" width="24" height="16" rx="2.5" fill="rgba(255,255,255,0.12)" />
+        <g class="hold-clapper-arm" style="transform: rotate(${armDeg.toFixed(1)}deg);">
+          <rect x="6" y="9" width="24" height="5" rx="1.5" fill="currentColor" />
+        </g>
+        <polygon points="15,18.5 15,25.5 22,22" fill="currentColor" stroke="none" />
+      </svg>
+      <div class="hold-ring-label">${snapped ? "Playing!" : "Hold OK"}</div>
+    </div>
+  `;
+}
+
+function hideHoldRing() {
+  const host = document.getElementById("hold-quickplay-ring");
+  if (host) {
+    host.classList.remove("visible");
+    setTimeout(() => {
+      if (!holdEngine.active && host) host.innerHTML = "";
+    }, 180);
+  }
+}
+
+window.__cancelHoldQuickPlay = function () {
+  if (holdEngine.rafId) cancelAnimationFrame(holdEngine.rafId);
+  holdEngine = { active: false, completed: false, startTs: 0, rafId: null, kind: null, arg: null };
+  hideHoldRing();
+};
+
+function startHoldQuickPlay(kind, arg) {
+  window.__cancelHoldQuickPlay();
+  holdEngine.active = true;
+  holdEngine.completed = false;
+  holdEngine.startTs = performance.now();
+  holdEngine.kind = kind;
+  holdEngine.arg = arg;
+
+  const tick = (now) => {
+    if (!holdEngine.active) return;
+    const elapsed = now - holdEngine.startTs;
+    const progress = Math.min(1, elapsed / HOLD_DURATION_MS);
+    if (elapsed > 140) {
+      renderHoldRingFrame(progress, progress >= 1);
+    }
+    if (progress >= 1) {
+      holdEngine.completed = true;
+      holdEngine.active = false;
+      triggerMicroHaptic(25);
+      renderHoldRingFrame(1, true);
+      setTimeout(() => hideHoldRing(), 260);
+      executeHoldQuickPlay(kind, arg);
+      return;
+    }
+    holdEngine.rafId = requestAnimationFrame(tick);
+  };
+  holdEngine.rafId = requestAnimationFrame(tick);
+}
+
+function executeHoldQuickPlay(kind, arg) {
+  if (!state.hasCompletedHoldOk) {
+    state.hasCompletedHoldOk = true;
+    saveJsonStorage("rasagulla_hold_ok_done_v1", true);
+    const hint = document.getElementById("hero-hold-hint-strip");
+    if (hint) hint.remove();
+  }
+  if (kind === "cluster" || kind === "cluster-primary") {
+    const idx = Number(arg);
+    const node = document.getElementById(`hero-cutout-${idx}`);
+    if (node) {
+      node.classList.add("quickplay-pulse");
+      setTimeout(() => node.classList.remove("quickplay-pulse"), 320);
+    }
+    window.__quickPlayClusterIndex(idx);
+  } else if (kind === "custom-show") {
+    const cShow = state.customLibrary.find((s) => s.id === arg);
+    const newest = cShow?.episodes?.[0];
+    if (newest) {
+      startPlayback(newest, `custom-show-${arg}`);
+    } else if (cShow) {
+      window.__openCustomShowDetail(arg);
+    }
+  }
+}
+
+window.__beginHoldPointer = function (e, kind, arg) {
+  if (e && e.button && e.button !== 0) return;
+  startHoldQuickPlay(kind, arg);
+};
+
+window.__endHoldPointer = function (_e, kind, arg) {
+  const wasCompleted = holdEngine.completed;
+  const wasActive = holdEngine.active;
+  window.__cancelHoldQuickPlay();
+  if (wasCompleted || !wasActive) return;
+
+  // Released before 1200ms -> open normally
+  if (kind === "cluster") {
+    const idx = Number(arg);
+    if (idx === state.heroIndex) {
+      window.__openClusterIndexNormally(idx);
+    } else {
+      window.__selectHeroChar(idx, false);
+    }
+  } else if (kind === "cluster-primary") {
+    window.__openClusterIndexNormally(Number(arg));
+  } else if (kind === "custom-show") {
+    window.__openCustomShowDetail(arg);
+  }
+};
+
+window.__openClusterIndexNormally = function (idx) {
+  const char = HERO_CHARACTERS[idx] || HERO_CHARACTERS[state.heroIndex];
+  if (!char) return;
+  if (char.isCustomLibraryNode || char.targetTab === "mylist") {
+    state.activeCustomShowId = null;
+    window.__switchTab("mylist");
+    return;
+  }
+  if (char.targetTab === "movies") {
+    window.__switchTab("movies");
+    return;
+  }
+  window.__openShowHub(char.targetShow);
+};
+
+window.__quickPlayClusterIndex = async function (idx) {
+  const char = HERO_CHARACTERS[idx] || HERO_CHARACTERS[state.heroIndex];
+  if (!char) return;
+  // Rasagulla node: quick-play newest Custom Library episode or open + Add Show Links modal if empty
+  if (char.isCustomLibraryNode) {
+    const newestCustomEp = (state.customLibrary || [])
+      .flatMap((s) => s.episodes || [])
+      .find((e) => e && (e.episodePageUrl || e.url));
+    if (newestCustomEp) {
+      startPlayback(newestCustomEp, "hero-primary-btn");
+    } else {
+      showToast("Add a show link to your Custom Library first");
+      window.__openAddLinksModal();
+    }
+    return;
+  }
+  if (char.targetTab === "movies") {
+    const topMovie = state.movies[0];
+    if (topMovie) {
+      startPlayback(topMovie, "hero-primary-btn");
+    } else {
+      window.__switchTab("movies");
+    }
+    return;
+  }
+  const existing = state.episodes.find((e) => e.showName === char.targetShow && !e.isLiveStream) ||
+    state.episodes.find((e) => e.showName === char.targetShow);
+  if (existing) {
+    startPlayback(existing, "hero-primary-btn");
+    return;
+  }
+  const meta = SHOW_METADATA[char.targetShow];
+  const catUrl = meta?.seasons?.[0]?.categoryUrl;
+  if (catUrl) {
+    showToast(`Loading newest ${char.title} episode...`);
+    try {
+      const res = await fetch(`/api/catalog?url=${encodeURIComponent(catUrl)}`);
+      const data = await res.json();
+      const ep = Array.isArray(data.episodes) ? data.episodes[0] : null;
+      if (ep) {
+        startPlayback(ep, "hero-primary-btn");
+        return;
+      }
+    } catch (_) {}
+  }
+  window.__openShowHub(char.targetShow);
+};
+
+// Dynamic Custom Library Actions
+function persistCustomLibraryLocalAndCloud() {
+  saveJsonStorage("rasagulla_custom_library_v1", state.customLibrary);
+  fetch("/api/custom-library", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ shows: state.customLibrary }),
+  }).catch(() => {});
+}
+
+async function hydrateCustomLibraryFromCloud() {
+  try {
+    const res = await fetch("/api/custom-library");
+    const data = await res.json();
+    if (data?.ok && data.storage === "upstash" && Array.isArray(data.shows) && data.shows.length > 0) {
+      const byId = new Map(state.customLibrary.map((s) => [s.id, s]));
+      data.shows.forEach((s) => {
+        if (s?.id) byId.set(s.id, s);
+      });
+      state.customLibrary = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      saveJsonStorage("rasagulla_custom_library_v1", state.customLibrary);
+      renderApp();
+    }
+  } catch (_) {}
+}
+
+window.__openAddLinksModal = function () {
+  state.addLinksModalOpen = true;
+  state.extractionStatuses = [];
+  pushModalHistoryState("addlinks");
+  renderApp();
+  setTimeout(() => {
+    const ta = document.getElementById("add-links-textarea");
+    if (ta) ta.focus();
+  }, 40);
+};
+
+window.__closeAddLinksModal = function (fromPopstate = false) {
+  state.addLinksModalOpen = false;
+  if (!fromPopstate) popModalHistoryIfNeeded();
+  renderApp();
+};
+
+window.__submitAddShowLinks = async function () {
+  const ta = document.getElementById("add-links-textarea");
+  const raw = (ta ? ta.value : state.addLinksDraft) || "";
+  state.addLinksDraft = raw;
+  const urls = raw
+    .split(/\r?\n/)
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u));
+
+  if (urls.length === 0) {
+    showToast("Paste at least one valid https:// show URL");
+    return;
+  }
+
+  state.extractionStatuses = urls.map((u) => ({ url: u, phase: "fetching", title: u, count: 0 }));
+  renderApp();
+
+  for (let i = 0; i < urls.length; i++) {
+    const targetUrl = urls[i];
+    state.extractionStatuses[i].phase = "fetching";
+    renderApp();
+    try {
+      const resp = await fetch("/api/custom-library?action=extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: targetUrl }),
+      });
+      state.extractionStatuses[i].phase = "parsing";
+      renderApp();
+      const data = await resp.json();
+      if (!data?.ok || !data.show) {
+        throw new Error(data?.error || "Could not parse show");
+      }
+      const extracted = data.show;
+      const idx = state.customLibrary.findIndex((s) => s.id === extracted.id);
+      if (idx >= 0) state.customLibrary[idx] = extracted;
+      else state.customLibrary.unshift(extracted);
+      persistCustomLibraryLocalAndCloud();
+      state.extractionStatuses[i] = {
+        url: targetUrl,
+        phase: "added",
+        title: extracted.title,
+        count: (extracted.episodes || []).length,
+      };
+    } catch (err) {
+      state.extractionStatuses[i] = {
+        url: targetUrl,
+        phase: "error",
+        title: targetUrl,
+        error: String(err?.message || "Extraction failed"),
+      };
+    }
+    renderApp();
+  }
+  showToast("Custom Library updated");
+};
+
+window.__openCustomShowDetail = function (showId) {
+  state.activeCustomShowId = showId;
+  state.activeTab = "mylist";
+  renderApp();
+};
+
+window.__closeCustomShowDetail = function () {
+  state.activeCustomShowId = null;
+  renderApp();
+};
+
+window.__refreshCustomShow = async function (showId) {
+  const show = state.customLibrary.find((s) => s.id === showId);
+  if (!show) return;
+  state.syncingCustomIds[showId] = true;
+  renderApp();
+  try {
+    const resp = await fetch("/api/custom-library?action=extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: show.sourceUrl }),
+    });
+    const data = await resp.json();
+    if (data?.ok && data.show) {
+      const idx = state.customLibrary.findIndex((s) => s.id === showId);
+      if (idx >= 0) state.customLibrary[idx] = data.show;
+      persistCustomLibraryLocalAndCloud();
+      showToast(`Refreshed ${data.show.title}`);
+    }
+  } catch (_) {
+    showToast("Unable to refresh custom show");
+  } finally {
+    delete state.syncingCustomIds[showId];
+    renderApp();
+  }
+};
+
+window.__syncAllCustomShows = async function () {
+  if (state.syncingAllCustom || state.customLibrary.length === 0) return;
+  state.syncingAllCustom = true;
+  renderApp();
+  for (const show of [...state.customLibrary]) {
+    await window.__refreshCustomShow(show.id);
+  }
+  state.syncingAllCustom = false;
+  showToast("All Custom Library shows synced");
+  renderApp();
+};
+
+window.__renameCustomShow = function (showId) {
+  const show = state.customLibrary.find((s) => s.id === showId);
+  if (!show) return;
+  const nextTitle = window.prompt("Rename Custom Library Show:", show.title || "");
+  if (nextTitle === null) return;
+  const cleaned = nextTitle.trim();
+  if (!cleaned) return;
+  show.title = cleaned;
+  show.updatedAt = Date.now();
+  persistCustomLibraryLocalAndCloud();
+  showToast(`Renamed to ${cleaned}`);
+  renderApp();
+};
+
+window.__deleteCustomShow = function (showId) {
+  state.customLibrary = state.customLibrary.filter((s) => s.id !== showId);
+  if (state.activeCustomShowId === showId) state.activeCustomShowId = null;
+  saveJsonStorage("rasagulla_custom_library_v1", state.customLibrary);
+  fetch(`/api/custom-library?id=${encodeURIComponent(showId)}`, { method: "DELETE" }).catch(() => {});
+  showToast("Removed from Custom Library");
+  renderApp();
+};
+
+window.__loadOlderCustomEpisodes = async function (showId) {
+  const show = state.customLibrary.find((s) => s.id === showId);
+  const nextUrl = show?.pagination?.nextPageUrl;
+  if (!show || !nextUrl) return;
+  try {
+    const resp = await fetch(`/api/catalog?url=${encodeURIComponent(nextUrl)}`);
+    const data = await resp.json();
+    const newEps = Array.isArray(data.episodes) ? data.episodes : [];
+    const seen = new Set((show.episodes || []).map((e) => e.url || e.episodePageUrl));
+    newEps.forEach((ep) => {
+      const k = ep.url || ep.episodePageUrl;
+      if (!seen.has(k)) {
+        seen.add(k);
+        show.episodes.push(ep);
+      }
+    });
+    show.pagination = data.pagination || null;
+    persistCustomLibraryLocalAndCloud();
+    renderApp();
+  } catch (_) {
+    showToast("Could not load older episodes");
+  }
+};
+
+// D-Pad Hold-OK keyup listener (complements keydown in setupSpatialDpadNavigation)
+window.addEventListener("keyup", (e) => {
+  const isEnter = e.key === "Enter" || e.key === "NumpadEnter" || e.keyCode === 13 || e.keyCode === 23;
+  if (!isEnter || (!holdEngine.active && !holdEngine.completed)) return;
+  const wasCompleted = holdEngine.completed;
+  const kind = holdEngine.kind;
+  const arg = holdEngine.arg;
+  window.__cancelHoldQuickPlay();
+  if (!wasCompleted && kind) {
+    if (kind === "cluster-primary") window.__openClusterIndexNormally(Number(arg));
+    else if (kind === "custom-show") window.__openCustomShowDetail(arg);
+  }
+});
+
+// ============================================================================
+// OLED SETTINGS DRAWER & OTA APK UPDATE ENGINE
+// ============================================================================
+
+function compareSemver(a, b) {
+  const pa = String(a || "0.0.0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || "0.0.0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+function renderSettingsDrawer() {
+  const ota = state.ota;
+  const rel = ota.latestRelease;
+  const aspectLabel =
+    state.defaultAspectMode === "fill" ? "Fill" : state.defaultAspectMode === "zoom" ? "Zoom" : "Fit";
+
+  return `
+    <div class="settings-drawer-backdrop" onclick="if(event.target===this) window.__closeSettingsDrawer()">
+      <aside class="settings-drawer-panel" role="dialog" aria-modal="true" aria-label="Settings and App Updates">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+          <div>
+            <div style="font-size:11px; font-weight:600; color:#38bdf8; letter-spacing:0.08em; text-transform:uppercase;">
+              Rasagulla OLED
+            </div>
+            <h2 style="font-size:22px; font-weight:700; color:#fff; margin-top:2px;">Settings</h2>
+          </div>
+          <button
+            class="icon-glass-btn"
+            aria-label="Close Settings"
+            data-focusable
+            data-focus-row="settings-top"
+            data-focus-id="settings-close-btn"
+            onclick="window.__closeSettingsDrawer()"
+          >
+            ${ICONS.close}
+          </button>
+        </div>
+
+        <div class="settings-grid-2col">
+          <!-- Left Column: App Updates (OTA) -->
+          <div class="settings-col">
+            <div class="settings-section-card">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                <div style="font-size:15px; font-weight:700; color:#fff;">App Updates (OTA)</div>
+                <span class="settings-version-pill tabular-nums">v${escapeHtml(APP_VERSION)}</span>
+              </div>
+
+              <label style="font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
+                <span>GitHub Update Source (owner/repo)</span>
+                <input
+                  id="settings-ota-repo-input"
+                  class="settings-input"
+                  type="text"
+                  value="${escapeAttr(ota.repo)}"
+                  placeholder="${escapeAttr(DEFAULT_OTA_REPO)}"
+                  oninput="window.__updateOtaRepo(this.value)"
+                />
+              </label>
+
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button
+                  class="pill-action-btn live-pill"
+                  style="flex:1;"
+                  data-focusable
+                  data-focus-row="settings-row-1"
+                  data-focus-id="settings-check-updates-btn"
+                  onclick="window.__checkForOtaUpdates()"
+                >
+                  ${ICONS.refresh}
+                  <span>${ota.checking ? "Checking..." : "Check for Updates"}</span>
+                </button>
+
+                <button
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="settings-row-1"
+                  data-focus-id="settings-reset-ota-btn"
+                  onclick="window.__resetOtaSource()"
+                >
+                  <span>Reset</span>
+                </button>
+              </div>
+
+              ${
+                ota.statusText
+                  ? `<div style="font-size:12.5px; color:#e2e8f0; line-height:1.45;">${escapeHtml(ota.statusText)}</div>`
+                  : ""
+              }
+
+              ${
+                rel
+                  ? `
+                <div style="padding:12px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <span style="font-size:13.5px; font-weight:700; color:#fff;" class="tabular-nums">
+                      ${rel.hasUpdate ? `Update Available: v${escapeHtml(rel.version)}` : `Up to date (v${escapeHtml(rel.version)})`}
+                    </span>
+                    ${rel.apkName ? `<span class="section-badge">${escapeHtml(rel.apkName)}</span>` : ""}
+                  </div>
+                  ${
+                    rel.notes
+                      ? `<div style="font-size:12px; color:var(--text-secondary); max-height:90px; overflow-y:auto; white-space:pre-line;">${escapeHtml(rel.notes)}</div>`
+                      : ""
+                  }
+                  ${
+                    rel.apkUrl
+                      ? `
+                    <button
+                      class="pill-action-btn"
+                      style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.7); color:#fff;"
+                      data-focusable
+                      data-focus-row="settings-row-2"
+                      data-focus-id="settings-download-update-btn"
+                      onclick="window.__downloadAndInstallApk('${escapeAttr(rel.apkUrl)}', '${escapeAttr(rel.apkName || "Rasagulla-Update.apk")}')"
+                    >
+                      ${ICONS.download}
+                      <span>${ota.downloading ? `Downloading ${ota.downloadProgress}%...` : "Download & Install Update"}</span>
+                    </button>
+                  `
+                      : ""
+                  }
+                </div>
+              `
+                  : ""
+              }
+
+              ${
+                ota.downloading
+                  ? `
+                <div style="display:flex; flex-direction:column; gap:5px;">
+                  <div class="ota-progress-track">
+                    <div class="ota-progress-fill" style="width:${ota.downloadProgress}%;"></div>
+                  </div>
+                  <div style="font-size:11.5px; color:#34d399; text-align:right;" class="tabular-nums">
+                    ${ota.downloadProgress}% downloaded
+                  </div>
+                </div>
+              `
+                  : ""
+              }
+
+              <button
+                class="section-link-btn"
+                style="justify-content:center;"
+                data-focusable
+                data-focus-row="settings-row-3"
+                data-focus-id="settings-manual-toggle-btn"
+                onclick="window.__toggleManualOtaInput()"
+              >
+                <span>${ota.showManualInput ? "Hide Manual Update URL" : "Manual Update URL"}</span>
+              </button>
+
+              ${
+                ota.showManualInput
+                  ? `
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  <input
+                    id="settings-manual-url-input"
+                    class="settings-input"
+                    type="url"
+                    value="${escapeAttr(ota.manualUrl)}"
+                    placeholder="https://example.com/Rasagulla_v2.1.0.apk"
+                    oninput="window.__updateManualOtaUrl(this.value)"
+                  />
+                  <button
+                    class="pill-action-btn"
+                    data-focusable
+                    data-focus-row="settings-row-4"
+                    data-focus-id="settings-manual-download-btn"
+                    onclick="window.__downloadFromManualUrl()"
+                  >
+                    ${ICONS.download}
+                    <span>Download &amp; Install from Link</span>
+                  </button>
+                </div>
+              `
+                  : ""
+              }
+            </div>
+          </div>
+
+          <!-- Right Column: Library & Cache Utilities + Playback Preferences -->
+          <div class="settings-col">
+            <div class="settings-section-card">
+              <div style="font-size:15px; font-weight:700; color:#fff;">Library &amp; Cache</div>
+
+              <button
+                class="pill-action-btn"
+                style="justify-content:center;"
+                data-focusable
+                data-focus-row="settings-row-1"
+                data-focus-id="settings-sync-custom-btn"
+                onclick="window.__syncAllCustomShows()"
+              >
+                ${ICONS.refresh}
+                <span>${state.syncingAllCustom ? "Syncing Custom Library..." : "Sync All Custom Library Shows"}</span>
+              </button>
+
+              <button
+                class="pill-action-btn"
+                style="justify-content:center;"
+                data-focusable
+                data-focus-row="settings-row-2"
+                data-focus-id="settings-clear-cache-btn"
+                onclick="window.__clearThumbnailAndScraperCache()"
+              >
+                ${ICONS.shield}
+                <span>Clear Thumbnail &amp; Scraper Cache</span>
+              </button>
+            </div>
+
+            <div class="settings-section-card">
+              <div style="font-size:15px; font-weight:700; color:#fff;">Playback &amp; Metadata</div>
+
+              <div class="settings-pref-row">
+                <div>
+                  <div style="font-size:13px; font-weight:600; color:#fff;">Default Aspect Ratio</div>
+                  <div style="font-size:11px; color:var(--text-secondary);">Fit (16:9), Fill, or Zoom</div>
+                </div>
+                <button
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="settings-row-3"
+                  data-focus-id="settings-aspect-pref-btn"
+                  onclick="window.__cycleDefaultAspectMode()"
+                >
+                  <span>${aspectLabel}</span>
+                </button>
+              </div>
+
+              <div class="settings-pref-row">
+                <div>
+                  <div style="font-size:13px; font-weight:600; color:#fff;">Auto-Next Binge Card</div>
+                  <div style="font-size:11px; color:var(--text-secondary);">10s countdown before episode ends</div>
+                </div>
+                <button
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="settings-row-4"
+                  data-focus-id="settings-autonext-pref-btn"
+                  onclick="window.__toggleAutoNextPref()"
+                >
+                  <span>${state.autoNextEnabled ? "On" : "Off"}</span>
+                </button>
+              </div>
+
+              <div class="settings-pref-row">
+                <div>
+                  <div style="font-size:13px; font-weight:600; color:#fff;">Preferred Stream Quality</div>
+                  <div style="font-size:11px; color:var(--text-secondary);">Applies to direct HLS streams</div>
+                </div>
+                <button
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="settings-row-5"
+                  data-focus-id="settings-quality-pref-btn"
+                  onclick="window.__cyclePreferredQuality()"
+                >
+                  <span>${escapeHtml(state.preferredQuality || "1080p")}</span>
+                </button>
+              </div>
+
+              <label style="font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px; margin-top:4px;">
+                <span>TMDB API Key / Read Access Token</span>
+                <input
+                  id="settings-tmdb-cred-input"
+                  class="settings-input"
+                  type="password"
+                  value="${escapeAttr(state.tmdbCredential || "")}"
+                  placeholder="Optional override (or configure in Secrets panel)"
+                  onchange="window.__updateTmdbCredential(this.value)"
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  `;
+}
+
+window.__cycleDefaultAspectMode = function () {
+  const order = ["fit", "fill", "zoom"];
+  const next = order[(order.indexOf(state.defaultAspectMode || "fit") + 1) % order.length];
+  state.defaultAspectMode = next;
+  state.player.aspectMode = next;
+  saveJsonStorage("rasagulla_aspect_mode_v1", next);
+  renderApp();
+};
+
+window.__toggleAutoNextPref = function () {
+  state.autoNextEnabled = !state.autoNextEnabled;
+  saveJsonStorage("rasagulla_autonext_v1", state.autoNextEnabled);
+  renderApp();
+};
+
+window.__cyclePreferredQuality = function () {
+  const order = ["1080p", "720p", "Auto"];
+  const next = order[(order.indexOf(state.preferredQuality || "1080p") + 1) % order.length];
+  state.preferredQuality = next;
+  state.player.selectedQuality = next;
+  saveJsonStorage("rasagulla_pref_quality_v1", next);
+  renderApp();
+};
+
+window.__openSettingsDrawer = function () {
+  state.settingsDrawerOpen = true;
+  pushModalHistoryState("settings");
+  renderApp();
+  setTimeout(() => {
+    const btn = document.querySelector('[data-focus-id="settings-check-updates-btn"]');
+    if (btn) applyTvFocus(btn, false);
+  }, 40);
+};
+
+window.__closeSettingsDrawer = function (fromPopstate = false) {
+  state.settingsDrawerOpen = false;
+  if (!fromPopstate) popModalHistoryIfNeeded();
+  renderApp();
+};
+
+window.__updateOtaRepo = function (val) {
+  state.ota.repo = String(val || "").trim();
+  saveJsonStorage("rasagulla_ota_repo_v1", state.ota.repo || DEFAULT_OTA_REPO);
+};
+
+window.__updateManualOtaUrl = function (val) {
+  state.ota.manualUrl = String(val || "").trim();
+  saveJsonStorage("rasagulla_ota_manual_url_v1", state.ota.manualUrl);
+};
+
+window.__toggleManualOtaInput = function () {
+  state.ota.showManualInput = !state.ota.showManualInput;
+  renderApp();
+};
+
+window.__resetOtaSource = function () {
+  state.ota.repo = DEFAULT_OTA_REPO;
+  state.ota.manualUrl = "";
+  state.ota.latestRelease = null;
+  state.ota.statusText = "Reset to default GitHub update source.";
+  saveJsonStorage("rasagulla_ota_repo_v1", DEFAULT_OTA_REPO);
+  saveJsonStorage("rasagulla_ota_manual_url_v1", "");
+  renderApp();
+};
+
+window.__checkForOtaUpdates = async function () {
+  const repo = (state.ota.repo || DEFAULT_OTA_REPO).replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "");
+  if (!repo || !repo.includes("/")) {
+    state.ota.statusText = "Enter a valid GitHub repository in owner/repo format.";
+    renderApp();
+    return;
+  }
+  state.ota.checking = true;
+  state.ota.statusText = `Checking ${repo} for latest release...`;
+  renderApp();
+  try {
+    const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!resp.ok) throw new Error(`GitHub API HTTP ${resp.status}`);
+    const data = await resp.json();
+    const version = String(data.tag_name || data.name || "0.0.0").replace(/^v/i, "");
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const apkAsset = assets.find((a) => /\.apk$/i.test(String(a.name || ""))) || null;
+    const hasUpdate = compareSemver(version, APP_VERSION) > 0;
+    state.ota.latestRelease = {
+      version,
+      hasUpdate,
+      notes: String(data.body || "").slice(0, 600),
+      apkUrl: apkAsset ? apkAsset.browser_download_url : "",
+      apkName: apkAsset ? apkAsset.name : "",
+      htmlUrl: data.html_url || "",
+    };
+    state.ota.statusText = hasUpdate
+      ? apkAsset
+        ? `Version v${version} is ready to download and install.`
+        : `Version v${version} found, but no .apk asset was attached.`
+      : `You are running the latest version (v${APP_VERSION}).`;
+  } catch (err) {
+    state.ota.statusText = `Could not check updates: ${err?.message || "Network error"}`;
+  } finally {
+    state.ota.checking = false;
+    renderApp();
+  }
+};
+
+window.__downloadAndInstallApk = async function (apkUrl, filename = "Rasagulla-Update.apk") {
+  if (!apkUrl || !/^https?:\/\//i.test(apkUrl)) {
+    showToast("Invalid APK download URL");
+    return;
+  }
+  state.ota.downloading = true;
+  state.ota.downloadProgress = 12;
+  state.ota.statusText = `Downloading ${filename}...`;
+  renderApp();
+
+  try {
+    const resp = await fetch(apkUrl);
+    if (!resp.ok || !resp.body) throw new Error("Direct browser redirect");
+    const total = Number(resp.headers.get("content-length") || 0);
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (total > 0) {
+        state.ota.downloadProgress = Math.min(99, Math.round((received / total) * 100));
+        renderApp();
+      }
+    }
+    const blob = new Blob(chunks, { type: "application/vnd.android.package-archive" });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+    state.ota.downloadProgress = 100;
+    state.ota.statusText = "APK downloaded! Open the downloaded file to install.";
+  } catch (_) {
+    // CORS-protected GitHub release asset -> trigger native browser direct download
+    const a = document.createElement("a");
+    a.href = apkUrl;
+    a.download = filename;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    state.ota.downloadProgress = 100;
+    state.ota.statusText = "Download started in your browser.";
+  } finally {
+    state.ota.downloading = false;
+    renderApp();
+  }
+};
+
+window.__downloadFromManualUrl = function () {
+  const url = (state.ota.manualUrl || "").trim();
+  if (!/^https?:\/\//i.test(url)) {
+    showToast("Enter a valid https:// APK URL");
+    return;
+  }
+  const fname = url.split("/").pop()?.split("?")[0] || "Rasagulla-Manual-Update.apk";
+  window.__downloadAndInstallApk(url, fname.endsWith(".apk") ? fname : `${fname}.apk`);
+};
+
+window.__updateTmdbCredential = function (val) {
+  state.tmdbCredential = String(val || "").trim();
+  saveJsonStorage("rasagulla_tmdb_cred_v1", state.tmdbCredential);
+  tmdbLocalCache = {};
+  try {
+    localStorage.removeItem(TMDB_CACHE_KEY);
+  } catch (_) {}
+  showToast(state.tmdbCredential ? "TMDB key saved — refreshing artwork" : "TMDB override cleared");
+  renderApp();
+};
+
+window.__clearThumbnailAndScraperCache = async function () {
+  STREAM_PREFETCH_CACHE.clear();
+  tmdbLocalCache = {};
+  try {
+    localStorage.removeItem(TMDB_CACHE_KEY);
+  } catch (_) {}
+  try {
+    await fetch("/api/catalog?clearCache=1&refresh=1");
+  } catch (_) {}
+  showToast("Thumbnail, TMDB & scraper cache cleared — refreshing feeds...");
+  fetchLiveCatalog(false, true);
+};
+
+// ============================================================================
 // BOOTSTRAP APPLICATION
 // ============================================================================
 
 document.addEventListener("DOMContentLoaded", () => {
+  preloadAllSprites();
   renderApp();
   setupSpatialDpadNavigation();
+  hydrateCustomLibraryFromCloud();
+  hydrateProgressFromCloud();
   fetchLiveCatalog(true);
 });

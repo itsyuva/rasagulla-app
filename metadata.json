@@ -1,6 +1,6 @@
 {
   "name": "Rasagulla",
-  "description": "Rasagulla - Premium cinematic streaming media player with multi-source HD playback for Android and Android TV.",
+  "description": "Rasagulla - Stream Vijay TV shows, Bigg Boss Tamil 24/7 Live TV, Sony Vizha, and Tamil movies with native HD playback.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

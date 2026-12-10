@@ -14,208 +14,160 @@ const POSTERS = {
     "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F05%2Fssj11.jpg&w=540&q=82",
   neeyaNaana:
     "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2025%2F07%2Fnn.jpg&w=540&q=82",
+  secondLove: "/sprites/secondlove.webp",
+  danceJodi: "/sprites/supersinger.webp",
+  saregama: "/sprites/saregama.webp",
+  tamizha: "/sprites/tamizha.webp",
+  tamilIdol: "/sprites/tamilidol.webp",
 };
 
 const CATALOG_CACHE = new Map();
-const CACHE_FRESH_MS = 180 * 1000; // 3 min fresh
-const CACHE_STALE_MS = 15 * 60 * 1000; // 15 min stale-while-revalidate
+const CACHE_FRESH_MS = 180 * 1000;
+const CACHE_STALE_MS = 15 * 60 * 1000;
 
-// Exact Catalog Shows & Multi-Season Structure from VijayTvRepository.kt (lines 91-174)
 const CATALOG_SHOWS = [
   {
     id: "Bigg Boss Tamil",
-    title: "Bigg Boss 10",
+    title: "Bigg Boss Tamil",
+    channel: "Vijay TV",
     categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/",
     posterUrl: POSTERS.biggBoss,
-    badge: "24/7 LIVE & S10",
+    badge: "VIJAY TV • 24/7 LIVE & S10",
     seasons: [
       {
         id: "s10",
-        label: "Season 10 (Live & Latest)",
+        label: "Season 10",
         categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/",
+        mirrorUrls: ["https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/"],
         year: "2026",
       },
-      {
-        id: "s10_td",
-        label: "Season 10 (TamilDhool HD)",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-        year: "2026",
-      },
-      {
-        id: "s9",
-        label: "Season 9 (Vijay Sethupathi)",
-        categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-season-9/",
-        year: "2025",
-      },
-      {
-        id: "s8",
-        label: "Season 8 (Complete)",
-        categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-season-8/",
-        year: "2024",
-      },
-      {
-        id: "s7",
-        label: "Season 7 (Kamal Haasan)",
-        categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-7-live/",
-        year: "2023",
-      },
-      {
-        id: "common_man",
-        label: "BB Common Man Specials",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-the-common-man/",
-        year: "2026",
-      },
+      { id: "s9", label: "Season 9", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-season-9/", mirrorUrls: [], year: "2025" },
+      { id: "s8", label: "Season 8", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-season-8/", mirrorUrls: [], year: "2024" },
+      { id: "s7", label: "Season 7", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-7-live/", mirrorUrls: [], year: "2023" },
     ],
   },
   {
-    id: "Celebrity MasterChef Tamil",
-    title: "Celebrity MasterChef Tamil",
-    categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-    posterUrl: POSTERS.masterchef,
-    badge: "SONY VIZHA • 2026",
+    id: "Super Singer Season 12",
+    title: "Super Singer Season 12",
+    channel: "Vijay TV",
+    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
+    posterUrl: POSTERS.superSinger,
+    badge: "VIJAY TV • SEASON 12",
     seasons: [
-      {
-        id: "cmc_s1",
-        label: "Season 1 (2026 Latest)",
-        categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-        year: "2026",
-      },
-      {
-        id: "cmc_s1_p2",
-        label: "Season 1 (Episodes Archive)",
-        categoryUrl:
-          "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/page/2/",
-        year: "2026",
-      },
+      { id: "ss12_p1", label: "Season 12 (Latest)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/", year: "2026" },
+      { id: "ss12_p2", label: "Season 12 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/page/2/", year: "2026" },
+      { id: "ssj_11", label: "Super Singer Jr 11", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/", year: "2026" },
+      { id: "ss_10", label: "Super Singer 10", categoryUrl: "https://www.1tamilcrow.net/category/super-singer-10/", year: "2025" },
+    ],
+  },
+  {
+    id: "Second Love",
+    title: "Second Love",
+    channel: "Vijay TV",
+    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
+    posterUrl: POSTERS.secondLove,
+    badge: "VIJAY TV • SHOW",
+    seasons: [
+      { id: "sl_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/", year: "2026" },
+      { id: "sl_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/", year: "2026" },
+    ],
+  },
+  {
+    id: "SaReGaMaPa Seniors",
+    title: "SaReGaMaPa Seniors",
+    channel: "Zee Tamil",
+    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
+    posterUrl: POSTERS.saregama,
+    badge: "ZEE TAMIL • SENIORS",
+    seasons: [
+      { id: "srgmp_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/", year: "2026" },
+      { id: "srgmp_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/page/2/", year: "2026" },
+    ],
+  },
+  {
+    id: "Tamizha Tamizha S3",
+    title: "Tamizha Tamizha S3",
+    channel: "Zee Tamil",
+    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+    posterUrl: POSTERS.tamizha,
+    badge: "ZEE TAMIL • SEASON 3",
+    seasons: [
+      { id: "tt3_p1", label: "Season 3 (Latest)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/", year: "2026" },
+      { id: "tt3_p2", label: "Season 3 (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/", year: "2026" },
+    ],
+  },
+  {
+    id: "Tamil Idol",
+    title: "Tamil Idol",
+    channel: "Sony Vizha",
+    categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
+    posterUrl: POSTERS.tamilIdol,
+    badge: "SONY VIZHA • MUSIC",
+    seasons: [
+      { id: "ti_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/", year: "2026" },
+      { id: "ti_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/page/2/", year: "2026" },
     ],
   },
   {
     id: "Cooku with Comali",
     title: "Cooku with Comali",
+    channel: "Vijay TV",
     categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
     posterUrl: POSTERS.cooku,
-    badge: "SEASON 7 • 2026",
+    badge: "VIJAY TV • SEASON 7",
     seasons: [
       {
         id: "cwc_s7",
-        label: "Season 7 (2026 Latest)",
+        label: "Season 7",
         categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+        mirrorUrls: ["https://www.1tamilcrow.net/category/cooku-with-comali-season-7/"],
         year: "2026",
       },
-      {
-        id: "cwc_s7_alt",
-        label: "Season 7 (Mirror 2)",
-        categoryUrl: "https://www.1tamilcrow.net/category/cooku-with-comali-season-7/",
-        year: "2026",
-      },
-      {
-        id: "cwc_s6",
-        label: "Season 6 (Complete)",
-        categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/cooku-with-comali/",
-        year: "2025",
-      },
-      {
-        id: "cwc_s5",
-        label: "Season 5 (Complete)",
-        categoryUrl: "https://www.1tamilcrow.net/category/season-5-cooku-with-comali/",
-        year: "2024",
-      },
-      {
-        id: "cwc_s4",
-        label: "Season 4 (Complete)",
-        categoryUrl: "https://www.1tamilcrow.net/category/cooku-with-comali-season-4/",
-        year: "2023",
-      },
-      {
-        id: "cwc_s3",
-        label: "Season 3 (Complete)",
-        categoryUrl: "https://www.1tamilcrow.net/category/cooku-with-comali-2/",
-        year: "2022",
-      },
-    ],
-  },
-  {
-    id: "Super Singer",
-    title: "Super Singer",
-    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/",
-    posterUrl: POSTERS.superSinger,
-    badge: "JR 11 • 2026 HD",
-    seasons: [
-      {
-        id: "ssj_11",
-        label: "Super Singer Jr 11 (2026 Latest)",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/",
-        year: "2026",
-      },
-      {
-        id: "ssj_11_p2",
-        label: "Super Singer Jr 11 (Page 2)",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/page/2/",
-        year: "2026",
-      },
-      {
-        id: "ssj_10",
-        label: "Super Singer Jr 10",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/page/3/",
-        year: "2025",
-      },
-      {
-        id: "ss_10",
-        label: "Super Singer 10 (Main)",
-        categoryUrl: "https://www.1tamilcrow.net/category/super-singer-10/",
-        year: "2025",
-      },
-      {
-        id: "ss_8",
-        label: "Super Singer 8",
-        categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/super-singer-8/",
-        year: "2023",
-      },
-      {
-        id: "ss_7",
-        label: "Super Singer 7",
-        categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/super-singer-7/",
-        year: "2022",
-      },
+      { id: "cwc_s6", label: "Season 6", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/cooku-with-comali/", mirrorUrls: [], year: "2025" },
+      { id: "cwc_s5", label: "Season 5", categoryUrl: "https://www.1tamilcrow.net/category/season-5-cooku-with-comali/", mirrorUrls: [], year: "2024" },
     ],
   },
   {
     id: "Neeya Naana",
     title: "Neeya Naana",
+    channel: "Vijay TV",
     categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
     posterUrl: POSTERS.neeyaNaana,
-    badge: "2026 DEBATES",
+    badge: "VIJAY TV • DEBATES",
     seasons: [
       {
         id: "nn_2026",
         label: "2026 Latest Debates",
         categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
+        mirrorUrls: ["https://www.1tamilcrow.net/category/neeya-naana-2/"],
         year: "2026",
       },
-      {
-        id: "nn_2026_p2",
-        label: "2026 Debates (Page 2)",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
-        year: "2026",
-      },
-      {
-        id: "nn_2025",
-        label: "2025 Top Debates",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/3/",
-        year: "2025",
-      },
-      {
-        id: "nn_classic",
-        label: "Classic Debates Archive",
-        categoryUrl: "https://www.1tamilcrow.net/category/neeya-naana-2/",
-        year: "2024",
-      },
-      {
-        id: "nn_vault",
-        label: "Best of Gopinath Vault",
-        categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/neeya-naana/",
-        year: "2023",
-      },
+      { id: "nn_2026_p2", label: "2026 Debates (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/", mirrorUrls: [], year: "2026" },
+      { id: "nn_classic", label: "Classic Archive", categoryUrl: "https://www.1tamilcrow.net/category/neeya-naana-2/", mirrorUrls: [], year: "2024" },
+    ],
+  },
+  {
+    id: "Dance Jodi Dance",
+    title: "Dance Jodi Dance",
+    channel: "Zee Tamil",
+    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
+    posterUrl: POSTERS.danceJodi,
+    badge: "ZEE TAMIL • DANCE",
+    seasons: [
+      { id: "djd_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/", year: "2026" },
+      { id: "djd_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/", year: "2026" },
+    ],
+  },
+  {
+    id: "Celebrity MasterChef Tamil",
+    title: "Celebrity MasterChef Tamil",
+    channel: "Sony Vizha",
+    categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
+    posterUrl: POSTERS.masterchef,
+    badge: "SONY VIZHA • 2026",
+    seasons: [
+      { id: "cmc_s1", label: "Season 1 (Latest)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/", year: "2026" },
+      { id: "cmc_s1_p2", label: "Season 1 (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/page/2/", year: "2026" },
     ],
   },
 ];
@@ -234,14 +186,100 @@ function decodeHtmlEntities(str = "") {
     .trim();
 }
 
-function sanitizeImageUrl(rawImg = "", defaultPoster = POSTERS.biggBoss) {
-  const trimmed = (rawImg || "").replace(/[\r\n]+/g, "").trim();
-  if (!trimmed || trimmed.startsWith("data:")) return defaultPoster;
-  if (trimmed.startsWith("https://wsrv.nl/")) return trimmed;
-  if (/tamildhool\.tech/i.test(trimmed)) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(trimmed)}&w=540&q=82`;
+function isPlaceholderImageUrl(raw = "") {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return true;
+  if (s.startsWith("data:image/svg+xml") || s.startsWith("data:image/gif") || s.startsWith("data:")) {
+    return true;
   }
-  return trimmed;
+  return /blank\.gif|spacer\.gif|1x1|pixel\.gif|placeholder|loading\.gif|transparent\.png|lazy-placeholder/i.test(
+    s
+  );
+}
+
+function normalizeAbsoluteImageUrl(raw = "", baseUrl = "") {
+  let u = decodeHtmlEntities(String(raw || "")).replace(/[\r\n]+/g, "").trim();
+  if (!u || isPlaceholderImageUrl(u)) return "";
+  if (u.startsWith("//")) {
+    u = `https:${u}`;
+  } else if (u.startsWith("/")) {
+    try {
+      const origin = new URL(baseUrl || "https://www.tamildhool.tech/").origin;
+      u = `${origin}${u}`;
+    } catch {
+      return "";
+    }
+  } else if (!/^https?:\/\//i.test(u) && !u.startsWith("/sprites/") && !u.startsWith("/assets/")) {
+    try {
+      u = new URL(u, baseUrl || "https://www.tamildhool.tech/").href;
+    } catch {
+      return "";
+    }
+  }
+  return isPlaceholderImageUrl(u) ? "" : u;
+}
+
+function pickHighestResFromSrcset(srcset = "", baseUrl = "") {
+  if (!srcset) return "";
+  const candidates = srcset
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const parts = entry.split(/\s+/);
+      const url = normalizeAbsoluteImageUrl(parts[0] || "", baseUrl);
+      const descriptor = parts[1] || "1x";
+      let score = 1;
+      if (descriptor.endsWith("w")) score = parseInt(descriptor, 10) || 1;
+      else if (descriptor.endsWith("x")) score = Math.round((parseFloat(descriptor) || 1) * 1000);
+      return { url, score };
+    })
+    .filter((c) => Boolean(c.url));
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.url || "";
+}
+
+function extractBestThumbnailFromBlock(block = "", baseUrl = "", pageOgImage = "", defaultPoster = POSTERS.biggBoss) {
+  const imgTags = block.match(/<img\b[^>]*>/gi) || [];
+  for (const tag of imgTags) {
+    const getAttr = (name) => {
+      const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+      return m ? (m[1] || m[2] || "").trim() : "";
+    };
+    const orderedCandidates = [
+      normalizeAbsoluteImageUrl(getAttr("data-lazy-src"), baseUrl),
+      normalizeAbsoluteImageUrl(getAttr("data-src"), baseUrl),
+      normalizeAbsoluteImageUrl(getAttr("data-original"), baseUrl),
+      pickHighestResFromSrcset(getAttr("data-srcset"), baseUrl),
+      pickHighestResFromSrcset(getAttr("srcset"), baseUrl),
+      normalizeAbsoluteImageUrl(getAttr("src"), baseUrl),
+    ].filter(Boolean);
+
+    if (orderedCandidates.length > 0) {
+      return sanitizeImageUrl(orderedCandidates[0], defaultPoster, baseUrl);
+    }
+  }
+  const normalizedOg = normalizeAbsoluteImageUrl(pageOgImage, baseUrl);
+  if (normalizedOg) {
+    return sanitizeImageUrl(normalizedOg, defaultPoster, baseUrl);
+  }
+  return defaultPoster;
+}
+
+function sanitizeImageUrl(rawImg = "", defaultPoster = POSTERS.biggBoss, sourcePageUrl = "") {
+  const trimmed = String(rawImg || "").replace(/[\r\n]+/g, "").trim();
+  if (!trimmed || isPlaceholderImageUrl(trimmed)) return defaultPoster;
+  if (trimmed.startsWith("/api/image") || trimmed.startsWith("/sprites/") || trimmed.startsWith("/assets/")) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("https://wsrv.nl/")) return trimmed;
+  const abs = normalizeAbsoluteImageUrl(trimmed, sourcePageUrl);
+  if (!abs) return defaultPoster;
+  if (/tamildhool\.tech|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\./i.test(abs)) {
+    const refParam = sourcePageUrl ? `&ref=${encodeURIComponent(sourcePageUrl)}` : "";
+    return `/api/image?url=${encodeURIComponent(abs)}${refParam}`;
+  }
+  return abs;
 }
 
 function enrichMetadata(rawTitle = "", showTitle = "", isMovie = false, posterUrl = "") {
@@ -423,15 +461,28 @@ async function fetchHtmlWithTimeout(url, referer, timeoutMs = 5500) {
 }
 
 function normalizeEpisodeItem(ep, idx = 0) {
-  const canonicalShow = /master\s*-?\s*chef/i.test(`${ep.showTitle} ${ep.title} ${ep.url}`)
+  const hay = `${ep.showTitle || ""} ${ep.title || ""} ${ep.url || ""}`;
+  const canonicalShow = /super\s*-?\s*singer/i.test(hay)
+    ? "Super Singer Season 12"
+    : /second\s*-?\s*love/i.test(hay)
+    ? "Second Love"
+    : /saregama|sa-re-ga-ma/i.test(hay)
+    ? "SaReGaMaPa Seniors"
+    : /tamizha\s*-?\s*tamizha/i.test(hay)
+    ? "Tamizha Tamizha S3"
+    : /tamil\s*-?\s*idol/i.test(hay)
+    ? "Tamil Idol"
+    : /dance\s*-?\s*jodi/i.test(hay)
+    ? "Dance Jodi Dance"
+    : /master\s*-?\s*chef/i.test(hay)
     ? "Celebrity MasterChef Tamil"
-    : /cooku/i.test(`${ep.showTitle} ${ep.title} ${ep.url}`)
+    : /cooku/i.test(hay)
     ? "Cooku with Comali"
-    : /super\s*-?\s*singer/i.test(`${ep.showTitle} ${ep.title} ${ep.url}`)
-    ? "Super Singer"
-    : /neeya\s*-?\s*naana/i.test(`${ep.showTitle} ${ep.title} ${ep.url}`)
+    : /neeya\s*-?\s*naana/i.test(hay)
     ? "Neeya Naana"
-    : "Bigg Boss Tamil";
+    : /bigg\s*-?\s*boss/i.test(hay)
+    ? "Bigg Boss Tamil"
+    : ep.showTitle || "Tamil TV Show";
 
   const idSlug = (ep.url || ep.title || `ep-${idx}`)
     .replace(/[^a-zA-Z0-9]+/g, "-")
@@ -719,11 +770,7 @@ function parseMoviesFromHtml(html, baseUrl) {
     const rawTitle = decodeHtmlEntities(titleAttr || pText || "");
     if (!rawTitle) continue;
 
-    const imgMatch = block.match(/<img[^>]+src=["']([^"']+)["']/i);
-    let imgUrl = imgMatch ? imgMatch[1].replace(/[\r\n]+/g, "").trim() : "";
-    if (imgUrl.startsWith("/")) {
-      imgUrl = `${new URL(baseUrl).origin}${imgUrl}`;
-    }
+    const imgUrl = extractBestThumbnailFromBlock(block, baseUrl, "", POSTERS.biggBoss);
 
     const year = (rawTitle.match(/\b(202\d|201\d)\b/) || [])[1] || "2026";
     const quality = /hdrip/i.test(rawTitle)
@@ -751,27 +798,105 @@ function parseMoviesFromHtml(html, baseUrl) {
   return movies;
 }
 
+function detectChannelFromUrlOrTitle(url = "", title = "") {
+  const hay = `${url} ${title}`.toLowerCase();
+  if (/zee-tamil|zee\s*tamil/.test(hay)) return "Zee Tamil";
+  if (/sony-vizha|sony\s*vizha/.test(hay)) return "Sony Vizha";
+  if (/sun-tv|sun\s*tv/.test(hay)) return "Sun TV";
+  if (/colors-tamil|colors\s*tamil/.test(hay)) return "Colors Tamil";
+  if (/kalaignar/.test(hay)) return "Kalaignar TV";
+  return "Vijay TV";
+}
+
+function parseTamilDhoolEpisodeTitle(rawTitle = "", fallbackShow = "", fallbackChannel = "Vijay TV") {
+  const clean = decodeHtmlEntities(rawTitle).replace(/\s+/g, " ").trim();
+  const dateRegex = /(\d{2}-\d{2}-\d{4})/;
+  const dateMatch = (clean.match(dateRegex) || [])[1] || "";
+
+  let channel = fallbackChannel;
+  if (/zee\s*tamil/i.test(clean)) channel = "Zee Tamil";
+  else if (/sony\s*vizha/i.test(clean)) channel = "Sony Vizha";
+  else if (/vijay\s*tv/i.test(clean)) channel = "Vijay TV";
+  else if (/sun\s*tv/i.test(clean)) channel = "Sun TV";
+
+  // Pipe-delimited: "Super Singer Season 12 | Grand Launch | 21-11-2026 | Vijay Tv Show"
+  if (clean.includes("|")) {
+    const parts = clean.split("|").map((p) => p.trim()).filter(Boolean);
+    const filtered = parts.filter(
+      (p) => !/(vijay\s*tv|zee\s*tamil|sony\s*vizha|sun\s*tv)\s*(show|serial)?$/i.test(p)
+    );
+    const nonDateParts = filtered.filter((p) => !/^\d{2}-\d{2}-\d{4}$/.test(p));
+    const displayTitle = nonDateParts.join(" — ") || clean;
+    const specialTag = nonDateParts.length > 1 ? nonDateParts[1] : "";
+    return { displayTitle, dateStr: dateMatch, channel, specialTag };
+  }
+
+  // Space-delimited: "Second Love 19-07-2026 Vijay Tv Show"
+  const stripped = clean
+    .replace(/\b(Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(Show|Serial)?\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const withoutDate = dateMatch ? stripped.replace(dateMatch, "").replace(/[-–—|]+$/, "").trim() : stripped;
+  const displayTitle = withoutDate || fallbackShow || clean;
+  return { displayTitle, dateStr: dateMatch, channel, specialTag: "" };
+}
+
+function extractPaginationUrls(html = "", baseUrl = "") {
+  const pages = [];
+  const seen = new Set();
+  const cleanBase = baseUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "");
+  const currentPageMatch = baseUrl.match(/\/page\/(\d+)\/?/);
+  const currentPage = currentPageMatch ? parseInt(currentPageMatch[1], 10) : 1;
+
+  const pageRegex = /href=["'](https?:\/\/[^"']*\/page\/(\d+)\/?)["']/gi;
+  let m;
+  while ((m = pageRegex.exec(html)) !== null) {
+    const pUrl = m[1].trim();
+    const pNum = parseInt(m[2], 10);
+    if (pNum > 1 && !seen.has(pUrl) && (!cleanBase || pUrl.startsWith(cleanBase))) {
+      seen.add(pUrl);
+      pages.push({ page: pNum, url: pUrl });
+    }
+  }
+  pages.sort((a, b) => a.page - b.page);
+  const nextObj = pages.find((p) => p.page === currentPage + 1);
+  return {
+    currentPage,
+    nextPageUrl: nextObj ? nextObj.url : null,
+    pages: pages.slice(0, 8),
+  };
+}
+
+function inferShowMetaFromUrl(targetUrl = "") {
+  const matched = CATALOG_SHOWS.find(
+    (s) =>
+      targetUrl.includes(s.categoryUrl.replace(/\/+$/, "")) ||
+      (s.seasons || []).some((se) => targetUrl.includes(se.categoryUrl.replace(/\/+$/, "")))
+  );
+  if (matched) {
+    return { showTitle: matched.title, channel: matched.channel || "Vijay TV", defaultPoster: matched.posterUrl };
+  }
+  const slug = targetUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "").split("/").pop() || "Tamil Show";
+  const prettyTitle = slug
+    .replace(/-/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return {
+    showTitle: prettyTitle,
+    channel: detectChannelFromUrlOrTitle(targetUrl, prettyTitle),
+    defaultPoster: POSTERS.biggBoss,
+  };
+}
+
 function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
   const episodes = [];
-  const defaultPoster = /celebrity-master-chef/i.test(targetUrl)
-    ? POSTERS.masterchef
-    : /cooku-with-comali/i.test(targetUrl)
-    ? POSTERS.cooku
-    : /super-singer/i.test(targetUrl)
-    ? POSTERS.superSinger
-    : /neeya-naana/i.test(targetUrl)
-    ? POSTERS.neeyaNaana
-    : POSTERS.biggBoss;
+  const meta = inferShowMetaFromUrl(targetUrl);
+  const defaultPoster = meta.defaultPoster;
+  const inferredShowTitle = meta.showTitle;
 
-  const inferredShowTitle = /celebrity-master-chef/i.test(targetUrl)
-    ? "Celebrity MasterChef Tamil"
-    : /cooku-with-comali/i.test(targetUrl)
-    ? "Cooku with Comali"
-    : /super-singer/i.test(targetUrl)
-    ? "Super Singer"
-    : /neeya-naana/i.test(targetUrl)
-    ? "Neeya Naana"
-    : "Bigg Boss Tamil";
+  const pageOgImage =
+    (html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) || [])[1] ||
+    "";
 
   const articleRegex = /<article[\s\S]*?<\/article>/gi;
   let match;
@@ -791,16 +916,11 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
     const rawTitle = decodeHtmlEntities(headingLink[2]);
     if (!rawTitle) continue;
 
-    const rawImg =
-      (block.match(/<img[^>]+data-lazy-src=["'](https?:\/\/[^"']+)["']/i) || [])[1] ||
-      (block.match(/<img[^>]+data-src=["'](https?:\/\/[^"']+)["']/i) || [])[1] ||
-      (block.match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i) || [])[1] ||
-      defaultPoster;
-
-    const cleanImg = sanitizeImageUrl(rawImg, defaultPoster);
+    const parsedTitle = parseTamilDhoolEpisodeTitle(rawTitle, inferredShowTitle, meta.channel);
+    const cleanImg = extractBestThumbnailFromBlock(block, pageUrl || targetUrl, pageOgImage, defaultPoster);
 
     const dateMatch =
-      (rawTitle.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] ||
+      parsedTitle.dateStr ||
       (href.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] ||
       (rawTitle.match(/(Day\s*\d+)/i) || [])[1] ||
       "1080p HD";
@@ -808,16 +928,18 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
     const seasonMatch =
       (rawTitle.match(/(?:Season|S)\s*(\d+)/i) || [])[1] ||
       (targetUrl.match(/(?:season-|s)(\d+)/i) || [])[1] ||
-      (/super-singer-junior/i.test(targetUrl) ? "11" : /celebrity-master-chef/i.test(targetUrl) ? "1" : "10");
+      "1";
 
     episodes.push({
-      title: rawTitle,
+      title: parsedTitle.displayTitle,
+      rawTitle,
       url: href,
-      dateStr: dateMatch,
+      dateStr: parsedTitle.specialTag ? `${parsedTitle.specialTag} • ${dateMatch}` : dateMatch,
       thumbnailUrl: cleanImg,
       isLiveStream: false,
       season: seasonMatch,
-      description: `${inferredShowTitle} (${dateMatch}) • Full HD broadcast.`,
+      channel: parsedTitle.channel,
+      description: `${inferredShowTitle} (${dateMatch}) • ${parsedTitle.channel} Full HD.`,
       qualityBadge: "1080p HD",
       showTitle: inferredShowTitle,
       isMovie: false,
@@ -827,12 +949,10 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
   return episodes;
 }
 
-async function scrapeShowCategory(targetUrl) {
+async function scrapeShowCategory(targetUrl, returnMeta = false) {
   const cleanBase = targetUrl.replace(/\/+$/, "");
   const isSinglePageFetch = cleanBase.includes("/page/") || /tamildhool\.tech/i.test(cleanBase);
-  const pageUrls = isSinglePageFetch
-    ? [`${cleanBase}/`]
-    : [`${cleanBase}/`, `${cleanBase}/page/2/`];
+  const pageUrls = isSinglePageFetch ? [`${cleanBase}/`] : [`${cleanBase}/`, `${cleanBase}/page/2/`];
 
   const referer = /tamildhool/i.test(targetUrl)
     ? "https://www.tamildhool.tech/"
@@ -855,7 +975,7 @@ async function scrapeShowCategory(targetUrl) {
     episodes.push(
       normalizeEpisodeItem(
         {
-          title: "Watch Live Stream: Bigg Boss Tamil Season 10 24/7",
+          title: "Watch Live Stream: Bigg Boss Tamil 24/7",
           url: liveUrl1,
           dateStr: "24/7 LIVE • 1080P 60FPS",
           thumbnailUrl: POSTERS.biggBossLive,
@@ -868,7 +988,7 @@ async function scrapeShowCategory(targetUrl) {
       ),
       normalizeEpisodeItem(
         {
-          title: "Bigg Boss Tamil Season 10 — Live Uncut Feed 2",
+          title: "Bigg Boss Tamil — Live Uncut Feed 2",
           url: liveUrl2,
           dateStr: "LIVE CAM 2 • 1080P HD",
           thumbnailUrl: POSTERS.biggBoss,
@@ -882,8 +1002,52 @@ async function scrapeShowCategory(targetUrl) {
     );
   }
 
-  htmlPages.forEach((page) => {
+  let pagination = { currentPage: 1, nextPageUrl: null, pages: [] };
+  let detectedPageTitle = "";
+  let detectedCover = "";
+
+  const isGenericHeading = (text) => {
+    const cleaned = String(text || "").trim().toLowerCase();
+    if (!cleaned || cleaned.length < 3) return true;
+    return /^(tamildhool|1tamilcrow|tamilcrow|5movierulz|movierulz|home|archives?|vijay\s*tv|zee\s*tamil|sun\s*tv|sony\s*vizha|colors\s*tamil|kalaignar\s*tv|tamil\s*tv\s*shows?|tamil\s*serials?)$/i.test(
+      cleaned
+    );
+  };
+
+  const cleanHeadingText = (raw) =>
+    decodeHtmlEntities(String(raw || "").replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .replace(/\s*[-|–:]\s*(TamilDhool|1TamilCrow|TamilCrow|5MovieRulz).*$/i, "")
+      .replace(/\s*\b(Archives?|Category|Watch\s+Online|Full\s+Episodes?)\b.*$/i, "")
+      .trim();
+
+  const extractReliableShowTitle = (html) => {
+    if (!html) return "";
+    // 1. Prefer explicit content/archive H1 classes (skips site-logo header <h1>TamilDhool</h1>)
+    const semanticRe =
+      /<h1[^>]*class=["'][^"']*(?:page-title|entry-title|archive-title|td-page-title|jeg_cat_title|category-title|cat-title)[^"']*["'][^>]*>([\s\S]*?)<\/h1>/gi;
+    let m;
+    while ((m = semanticRe.exec(html)) !== null) {
+      const candidate = cleanHeadingText(m[1]);
+      if (!isGenericHeading(candidate)) return candidate;
+    }
+    // 2. Scan all H1 tags and pick the first non-generic show title
+    const allH1Re = /<h1[^>]*>([\s\S]*?)<\/h1>/gi;
+    while ((m = allH1Re.exec(html)) !== null) {
+      const candidate = cleanHeadingText(m[1]);
+      if (!isGenericHeading(candidate)) return candidate;
+    }
+    return "";
+  };
+
+  htmlPages.forEach((page, pIdx) => {
     if (!page || !page.html) return;
+    if (pIdx === 0) {
+      pagination = extractPaginationUrls(page.html, page.finalUrl || targetUrl);
+      detectedPageTitle = extractReliableShowTitle(page.html);
+      const ogImg = (page.html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1] || "";
+      if (ogImg) detectedCover = sanitizeImageUrl(ogImg, POSTERS.biggBoss);
+    }
     const parsed = parseEpisodesFromHtml(page.html, page.finalUrl || targetUrl, targetUrl);
     parsed.forEach((ep, i) => {
       if (!seen.has(ep.url)) {
@@ -893,9 +1057,8 @@ async function scrapeShowCategory(targetUrl) {
     });
   });
 
-  // Exact VijayTvRepository.kt fallback (line 731): if nonLiveCount == 0, return getInitialEpisodes(targetUrl)
   const nonLiveCount = episodes.filter((e) => !e.isLiveStream).length;
-  if (nonLiveCount === 0) {
+  if (nonLiveCount === 0 && !returnMeta) {
     const fallbackItems = getInitialEpisodesForUrl(targetUrl);
     fallbackItems.forEach((ep) => {
       if (!seen.has(ep.url)) {
@@ -905,7 +1068,24 @@ async function scrapeShowCategory(targetUrl) {
     });
   }
 
+  if (returnMeta) {
+    const inferred = inferShowMetaFromUrl(targetUrl);
+    const finalTitle = !isGenericHeading(detectedPageTitle) ? detectedPageTitle : inferred.showTitle;
+    const coverArtwork = detectedCover || episodes[0]?.thumbnailUrl || inferred.defaultPoster;
+    return {
+      title: finalTitle,
+      channel: detectChannelFromUrlOrTitle(targetUrl, finalTitle),
+      coverArtwork,
+      sourceUrl: targetUrl,
+      episodes,
+      pagination,
+    };
+  }
   return episodes;
+}
+
+async function scrapeDynamicShow(targetUrl) {
+  return scrapeShowCategory(targetUrl, true);
 }
 
 async function scrapeMoviesCatalog(baseUrl = "https://www.5movierulz.green/category/tamil-featured") {
@@ -936,11 +1116,37 @@ async function scrapeMoviesCatalog(baseUrl = "https://www.5movierulz.green/categ
   return allMovies.length > 0 ? allMovies : getInitialMovies();
 }
 
-async function buildCatalogPayload(rawUrlParam, reqType) {
+async function scrapeWithMirrorFailover(primaryUrl, mirrorUrls = []) {
+  const candidates = [primaryUrl, ...(Array.isArray(mirrorUrls) ? mirrorUrls : [])]
+    .map((u) => String(u || "").trim())
+    .filter((u, idx, arr) => /^https?:\/\//i.test(u) && arr.indexOf(u) === idx);
+  let lastScraped = null;
+  for (const url of candidates) {
+    try {
+      const scraped = await scrapeShowCategory(url, true);
+      lastScraped = scraped;
+      const realEps = (scraped.episodes || []).filter((e) => !e.isLiveStream);
+      if (realEps.length > 0 || (scraped.episodes || []).length > 0) {
+        return scraped;
+      }
+    } catch (_) {}
+  }
+  return lastScraped || { title: "", channel: "Tamil TV", coverArtwork: "", sourceUrl: primaryUrl, episodes: [], pagination: {} };
+}
+
+async function buildCatalogPayload(rawUrlParam, reqType, mirrorList = []) {
   if (!rawUrlParam) {
-    const showSources = CATALOG_SHOWS.map((s) => s.categoryUrl);
+    const showSources = CATALOG_SHOWS.map((s) => ({
+      primary: s.categoryUrl,
+      mirrors: (s.seasons && s.seasons[0] && s.seasons[0].mirrorUrls) || [],
+    }));
     const [showLists, movies] = await Promise.all([
-      Promise.all(showSources.map((u) => scrapeShowCategory(u))),
+      Promise.all(
+        showSources.map(async (src) => {
+          const res = await scrapeWithMirrorFailover(src.primary, src.mirrors);
+          return res.episodes || [];
+        })
+      ),
       scrapeMoviesCatalog(),
     ]);
     const episodes = showLists.flat();
@@ -960,11 +1166,21 @@ async function buildCatalogPayload(rawUrlParam, reqType) {
     return { ok: true, items: allMovies, movies: allMovies };
   }
 
-  const episodes = await scrapeShowCategory(rawUrlParam);
-  return { ok: true, items: episodes, episodes };
+  const scraped = await scrapeWithMirrorFailover(rawUrlParam, mirrorList);
+  return {
+    ok: true,
+    showMeta: {
+      title: scraped.title,
+      channel: scraped.channel,
+      coverArtwork: scraped.coverArtwork,
+    },
+    pagination: scraped.pagination,
+    items: scraped.episodes,
+    episodes: scraped.episodes,
+  };
 }
 
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,OPTIONS");
   if (req.method === "OPTIONS") {
@@ -972,9 +1188,22 @@ module.exports = async function handler(req, res) {
   }
 
   const rawUrlParam = (req.query.url || "").trim();
+  const rawMirrors = (req.query.mirrors || "").trim();
+  const mirrorList = rawMirrors
+    ? rawMirrors
+        .split("|")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
   const reqType = (req.query.type || "").trim();
   const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
-  const cacheKey = `${rawUrlParam || "__ALL__"}::${reqType}`;
+  if (req.query.clearCache === "1" || req.query.clearCache === "true") {
+    CATALOG_CACHE.clear();
+    if (!rawUrlParam && reqType === "clear") {
+      return res.status(200).json({ ok: true, cleared: true });
+    }
+  }
+  const cacheKey = `${rawUrlParam || "__ALL__"}::${rawMirrors}::${reqType}`;
   const now = Date.now();
 
   if (!forceRefresh) {
@@ -984,7 +1213,7 @@ module.exports = async function handler(req, res) {
       res.setHeader("X-Cache", now - cached.ts < CACHE_FRESH_MS ? "HIT" : "STALE");
       if (now - cached.ts >= CACHE_FRESH_MS && !cached.refreshing) {
         cached.refreshing = true;
-        buildCatalogPayload(rawUrlParam, reqType)
+        buildCatalogPayload(rawUrlParam, reqType, mirrorList)
           .then((payload) => CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload }))
           .catch(() => {})
           .finally(() => {
@@ -997,7 +1226,7 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const payload = await buildCatalogPayload(rawUrlParam, reqType);
+    const payload = await buildCatalogPayload(rawUrlParam, reqType, mirrorList);
     CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload });
     res.setHeader("Cache-Control", "public, s-maxage=180, stale-while-revalidate=600");
     res.setHeader("X-Cache", "MISS");
@@ -1015,4 +1244,8 @@ module.exports = async function handler(req, res) {
       error: String(err.message || err),
     });
   }
-};
+}
+
+handler.scrapeDynamicShow = scrapeDynamicShow;
+handler.CATALOG_SHOWS = CATALOG_SHOWS;
+module.exports = handler;

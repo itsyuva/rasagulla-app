@@ -3,22 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#06070B" />
-  <meta name="description" content="Rasagulla Cinema & TV — Premium Tamil Movies, Bigg Boss 10 24/7 Live, MasterChef, Cooku with Comali & Super Singer for Web, Mobile & Smart TV." />
-  <title>Rasagulla — Cinema & TV 4K</title>
+  <meta name="theme-color" content="#000000" />
+  <meta name="description" content="Rasagulla — Pure Tamil TV Shows, Movie Catalog & Custom Library for Web, Mobile & Android TV." />
+  <title>Rasagulla — Tamil TV &amp; Cinema</title>
   <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://wsrv.nl" crossorigin />
-  <link rel="preload" as="image" href="/assets/cutouts/img_cutout_kamal.png" />
+  <link rel="preload" as="image" href="/sprites/biggboss.webp" />
+  <link rel="preload" as="image" href="/sprites/movies.webp" />
+  <link rel="preload" as="image" href="/sprites/rasagulla.webp" />
   <link rel="icon" type="image/png" href="/assets/cutouts/img_rasagulla_icon.png" />
   <link rel="apple-touch-icon" href="/assets/cutouts/img_rasagulla_icon.png" />
-  <link rel="stylesheet" href="/styles.css?v=4" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
   <!-- HLS.js for Adaptive 1080p Full HD Streaming across Desktop, Mobile & Smart TV Browsers -->
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
 </head>
 <body>
   <div id="app"></div>
+  <div id="hold-quickplay-ring" class="hold-ring-overlay" aria-hidden="true"></div>
   <div id="toast-container"></div>
-  <script src="/app.js?v=4" defer></script>
+  <script src="/app.js?v=8" defer></script>
 </body>
 </html>

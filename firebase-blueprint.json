@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "WatchHistory": {
+      "title": "WatchHistory",
+      "description": "Cloud-synced playback progress and continue watching entry for a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid"
+        },
+        "episodeTitle": {
+          "type": "string",
+          "description": "Display title of the episode or movie"
+        },
+        "episodeUrl": {
+          "type": "string",
+          "description": "Canonical episode or stream page URL"
+        },
+        "showTitle": {
+          "type": "string",
+          "description": "Show or collection title (e.g. Bigg Boss 10, Tamil Movies)"
+        },
+        "showUrl": {
+          "type": "string",
+          "description": "Parent show category URL"
+        },
+        "dateStr": {
+          "type": "string",
+          "description": "Telecast date or release tag"
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Poster or backdrop image URL"
+        },
+        "lastPositionMs": {
+          "type": "integer",
+          "description": "Last saved playback position in milliseconds"
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Total media duration in milliseconds"
+        },
+        "sourceAddon": {
+          "type": "string",
+          "description": "Origin add-on ID (e.g. rasagulla.vijaytv, rasagulla.movierulz, tmdb.cinemeta)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "episodeTitle",
+        "episodeUrl",
+        "showTitle",
+        "dateStr",
+        "lastPositionMs",
+        "durationMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Watchlist": {
+      "title": "Watchlist",
+      "description": "User saved library item synced across Mobile and Android TV.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid"
+        },
+        "episodeTitle": {
+          "type": "string",
+          "description": "Title of the show, episode, or movie"
+        },
+        "episodeUrl": {
+          "type": "string",
+          "description": "Canonical URL or media identifier"
+        },
+        "dateStr": {
+          "type": "string",
+          "description": "Year, telecast date, or quality badge"
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Poster URL"
+        },
+        "category": {
+          "type": "string",
+          "description": "Category tag (Vijay TV, Tamil Movie, TMDB)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "episodeTitle",
+        "episodeUrl",
+        "dateStr",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AddonConfig": {
+      "title": "AddonConfig",
+      "description": "Installed Stremio/Rasagulla add-on manifest configuration for a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the add-on"
+        },
+        "manifestUrl": {
+          "type": "string",
+          "description": "Manifest URL or built-in URN"
+        },
+        "version": {
+          "type": "string",
+          "description": "Semantic version string"
+        },
+        "description": {
+          "type": "string",
+          "description": "Add-on capability summary"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this add-on is active for catalog and stream resolution"
+        },
+        "isBuiltIn": {
+          "type": "boolean",
+          "description": "True if bundled with Rasagulla core"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "manifestUrl",
+        "version",
+        "enabled",
+        "isBuiltIn",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/watch_history/{itemId}": {
+      "schema": { "$ref": "#/entities/WatchHistory" },
+      "description": "Per-user Continue Watching and playback progress entries."
+    },
+    "/users/{userId}/watchlist/{itemId}": {
+      "schema": { "$ref": "#/entities/Watchlist" },
+      "description": "Per-user saved library and watchlist items."
+    },
+    "/users/{userId}/addons/{addonId}": {
+      "schema": { "$ref": "#/entities/AddonConfig" },
+      "description": "Per-user installed Rasagulla content source configurations."
+    }
+  }
+}

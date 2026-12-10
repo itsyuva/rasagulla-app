@@ -2,16 +2,7 @@ const fs = require("fs");
 const path = require("path");
 
 const ALLOWED_FILES = new Set([
-  "img_cutout_anirudh.png",
-  "img_cutout_chef.png",
-  "img_cutout_gopinath.png",
-  "img_cutout_kamal.png",
-  "img_cutout_rooney.png",
-  "img_cutout_samantha.png",
-  "img_cutout_vijay.png",
-  "img_cutout_vijaysethupathi.png",
   "img_rasagulla_icon.png",
-  "img_rasagulla_logo.png",
 ]);
 
 module.exports = function handler(req, res) {

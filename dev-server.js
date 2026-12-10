@@ -8,6 +8,9 @@ const streamHandler = require("./api/stream");
 const proxyHandler = require("./api/proxy");
 const imageHandler = require("./api/image");
 const cutoutHandler = require("./api/cutout");
+const customLibraryHandler = require("./api/custom-library");
+const progressHandler = require("./api/progress");
+const tmdbHandler = require("./api/tmdb");
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -64,6 +67,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (parsed.pathname === "/api/cutout") {
     return cutoutHandler(req, vRes);
+  }
+  if (parsed.pathname === "/api/custom-library") {
+    return customLibraryHandler(req, vRes);
+  }
+  if (parsed.pathname === "/api/progress") {
+    return progressHandler(req, vRes);
+  }
+  if (parsed.pathname === "/api/tmdb") {
+    return tmdbHandler(req, vRes);
   }
   if (parsed.pathname && parsed.pathname.startsWith("/assets/cutouts/")) {
     req.query.file = path.basename(parsed.pathname);

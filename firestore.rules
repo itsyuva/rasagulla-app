@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Entity 1: WatchHistory Validation Blueprint
+    function isValidWatchHistory(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.episodeTitle is string && data.episodeTitle.size() >= 1 && data.episodeTitle.size() <= 300 &&
+             data.episodeUrl is string && data.episodeUrl.size() >= 1 && data.episodeUrl.size() <= 1000 &&
+             data.showTitle is string && data.showTitle.size() <= 200 &&
+             data.dateStr is string && data.dateStr.size() <= 120 &&
+             data.lastPositionMs is int && data.lastPositionMs >= 0 &&
+             data.durationMs is int && data.durationMs >= 0 &&
+             (!('showUrl' in data) || (data.showUrl is string && data.showUrl.size() <= 1000)) &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1000)) &&
+             (!('sourceAddon' in data) || (data.sourceAddon is string && data.sourceAddon.size() <= 120)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Entity 2: Watchlist Validation Blueprint
+    function isValidWatchlist(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.episodeTitle is string && data.episodeTitle.size() >= 1 && data.episodeTitle.size() <= 300 &&
+             data.episodeUrl is string && data.episodeUrl.size() >= 1 && data.episodeUrl.size() <= 1000 &&
+             data.dateStr is string && data.dateStr.size() <= 120 &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1000)) &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Entity 3: AddonConfig Validation Blueprint
+    function isValidAddonConfig(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+             data.manifestUrl is string && data.manifestUrl.size() >= 1 && data.manifestUrl.size() <= 1000 &&
+             data.version is string && data.version.size() >= 1 && data.version.size() <= 40 &&
+             data.enabled is bool &&
+             data.isBuiltIn is bool &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // User-scoped subcollections
+    match /users/{userId} {
+      match /watch_history/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['userId', 'episodeTitle', 'episodeUrl', 'showTitle', 'dateStr', 'lastPositionMs', 'durationMs', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'episodeTitle', 'episodeUrl', 'showTitle', 'showUrl', 'dateStr', 'thumbnailUrl', 'lastPositionMs', 'durationMs', 'sourceAddon', 'createdAt', 'updatedAt']) &&
+                         isValidWatchHistory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidWatchHistory(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['episodeTitle', 'episodeUrl', 'showTitle', 'showUrl', 'dateStr', 'thumbnailUrl', 'lastPositionMs', 'durationMs', 'sourceAddon', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /watchlist/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['userId', 'episodeTitle', 'episodeUrl', 'dateStr', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'episodeTitle', 'episodeUrl', 'dateStr', 'thumbnailUrl', 'category', 'createdAt', 'updatedAt']) &&
+                         isValidWatchlist(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidWatchlist(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['episodeTitle', 'episodeUrl', 'dateStr', 'thumbnailUrl', 'category', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /addons/{addonId} {
+        allow get: if isOwner(userId) && isValidId(addonId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(addonId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'manifestUrl', 'version', 'enabled', 'isBuiltIn', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'manifestUrl', 'version', 'description', 'enabled', 'isBuiltIn', 'createdAt', 'updatedAt']) &&
+                         isValidAddonConfig(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(addonId) &&
+                         isValidAddonConfig(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'manifestUrl', 'version', 'description', 'enabled', 'isBuiltIn', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(addonId);
+      }
+    }
+  }
+}

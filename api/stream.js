@@ -268,6 +268,17 @@ function attachMirrorBadgesAndProxy(sources) {
         ? `Server 1: Fast • 1080p (${ping}ms)`
         : `Server ${idx + 1}: ${res} (${ping}ms)`);
 
+    const playerRole = src.playerRole || (idx === 0 ? "primary" : "backup");
+    const playerEngine =
+      src.playerEngine ||
+      (/jw|bunny|vibrant/i.test(`${src.name} ${portal}`)
+        ? "JW Player"
+        : /plyr|alternative|backup/i.test(`${src.name} ${portal}`)
+        ? "Plyr Player"
+        : idx === 0
+        ? "Recommended Player"
+        : "Alternative Player");
+
     return {
       name: src.name,
       label: src.name,
@@ -285,6 +296,8 @@ function attachMirrorBadgesAndProxy(sources) {
       pingMs: ping,
       partNumber: detectedPart,
       hostPortal: portal,
+      playerRole,
+      playerEngine,
       isVerifiedPlayable: true,
       isAdStripped: true,
     };
@@ -314,7 +327,7 @@ async function resolveEpisodeSources(episodeUrl) {
   // If the URL is a category listing page, follow the first article link
   const looksLikeCategoryListing =
     /\/category\//i.test(episodeUrl) ||
-    /\/(?:celebrity-master-chef-tamil|super-singer-junior|neeya-naana|cooku-with-comali-s7|bigg-boss-tamil-season-10)\/?$/i.test(
+    /\/(?:celebrity-master-chef-tamil|super-singer-junior|super-singer-season-12|second-love|dance-jodi-dance|saregamapa-seniors|tamizha-tamizha-s3|tamil-idol|neeya-naana|cooku-with-comali-s7|bigg-boss-tamil-season-10|vijay-tv-serial|zee-tamil-serial|sun-tv-serial)\/?$/i.test(
       episodeUrl
     );
 
@@ -338,8 +351,7 @@ async function resolveEpisodeSources(episodeUrl) {
       .replace(/&amp;/g, "&")
       .replace(/[\r\n]+/g, "");
 
-    // A. TamilDhool BunnyCDN (vz-*.b-cdn.net/<UUID>/thumbnail.jpg -> playlist.m3u8)
-    // Mirrors VijayTvRepository.kt lines 1277-1305
+    // A. TamilDhool Recommended Player (JW Player / BunnyCDN) + Alternative Player (Plyr Player)
     const bunnyRegex = /https:\/\/(vz-[a-zA-Z0-9-]+\.b-cdn\.net\/[a-zA-Z0-9-]+)\/(?:thumbnail\.(?:jpg|webp|png)|playlist\.m3u8)/gi;
     const bunnyPaths = [];
     let bm;
@@ -347,7 +359,6 @@ async function resolveEpisodeSources(episodeUrl) {
       if (!bunnyPaths.includes(bm[1])) bunnyPaths.push(bm[1]);
     }
 
-    // Also inspect teamstoday.com/?video=<ID>: UUIDs with hyphens map to BunnyCDN; hex IDs map to VibrantPulseLab
     const vpIds = [];
     const vpRegex = /media\.vibrantpulselab\.com\/thumbs\/([a-zA-Z0-9_-]+)\.webp/gi;
     let vm;
@@ -369,33 +380,60 @@ async function resolveEpisodeSources(episodeUrl) {
       }
     }
 
+    // Direct JW Player file/sources or Plyr <video><source> URLs embedded inline
+    const directMediaRegex = /https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/gi;
+    const inlineDirectUrls = [...new Set(cleanedHtml.match(directMediaRegex) || [])].filter(
+      (u) => !/\.jpg|\.png|thumb|preview/i.test(u)
+    );
+
     bunnyPaths.forEach((path, idx) => {
       prioritized.push({
-        priority: 292 - idx * 5,
+        priority: 295 - idx * 5,
         source: {
-          name: idx === 0 ? "BunnyCDN • 1080p HD" : `BunnyCDN Mirror ${idx + 1}`,
+          name: idx === 0 ? "Recommended (JW Player) • 1080p HD" : `Alternative (Plyr) Mirror ${idx + 1}`,
           url: `https://${path}/playlist.m3u8`,
-          hostPortal: "TamilDhool BunnyCDN",
+          hostPortal: idx === 0 ? "JW Player CDN" : "Plyr Backup CDN",
+          playerRole: idx === 0 ? "primary" : "backup",
+          playerEngine: idx === 0 ? "JW Player" : "Plyr Player",
         },
       });
     });
 
-    // B. VibrantPulseLab / JW Studio
+    // B. VibrantPulseLab / JW Player + Plyr Alternative Player
     vpIds.forEach((vidId, idx) => {
+      const isPrimary = idx === 0 && bunnyPaths.length === 0;
       prioritized.push({
-        priority: 285 - idx * 5,
+        priority: isPrimary ? 290 : 282 - idx * 5,
         source: {
-          name: idx === 0 ? "JW Studio • 1080p HD" : `JW Mirror ${idx + 1}`,
+          name: isPrimary ? "Recommended (JW Player) • 1080p HD" : `Alternative (Plyr Player) • HD ${idx + 1}`,
           url: `https://media.vibrantpulselab.com/${vidId}/playlist.m3u8`,
-          hostPortal: "JW Studio CDN",
+          hostPortal: isPrimary ? "JW Player CDN" : "Plyr Backup CDN",
+          playerRole: isPrimary ? "primary" : "backup",
+          playerEngine: isPrimary ? "JW Player" : "Plyr Player",
         },
       });
       prioritized.push({
         priority: 95 - idx,
         source: {
-          name: `JW Web Player ${idx + 1}`,
+          name: idx === 0 ? "Alternative (Plyr Web Embed)" : `Plyr Web Mirror ${idx + 1}`,
           url: `https://player.vibrantpulselab.com/embed.php?v=${vidId}`,
-          hostPortal: "JW Web Embed",
+          hostPortal: "Plyr Web Player",
+          playerRole: "backup",
+          playerEngine: "Plyr Player",
+        },
+      });
+    });
+
+    inlineDirectUrls.slice(0, 4).forEach((mUrl, idx) => {
+      const isPlyrHint = /plyr|alt|backup|mirror/i.test(mUrl) || idx > 0;
+      prioritized.push({
+        priority: 278 - idx * 4,
+        source: {
+          name: isPlyrHint ? `Alternative (Plyr) • Direct HD ${idx + 1}` : "Recommended (JW Player) • Direct HD",
+          url: mUrl,
+          hostPortal: isPlyrHint ? "Plyr Direct CDN" : "JW Direct CDN",
+          playerRole: isPlyrHint ? "backup" : "primary",
+          playerEngine: isPlyrHint ? "Plyr Player" : "JW Player",
         },
       });
     });

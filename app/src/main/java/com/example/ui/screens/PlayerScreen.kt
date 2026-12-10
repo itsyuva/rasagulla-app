@@ -1,0 +1,1481 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.example.R
+import com.example.model.ClusterNode
+import com.example.model.Episode
+import com.example.model.FailoverTelemetryState
+import com.example.model.SleepTimerMode
+import com.example.model.StreamExtractionStage
+import com.example.model.StreamResolveState
+import com.example.model.StreamSource
+import com.example.model.VideoAspectMode
+import com.example.repository.RasagullaRepository
+import com.example.ui.components.LivePulseBadge
+import com.example.ui.components.SpriteLoop
+import com.example.ui.components.SpritePlaybackMode
+import com.example.ui.components.StreamSourceRow
+import com.example.ui.components.tvFocusGlow
+import com.example.ui.theme.FailoverAmber
+import com.example.ui.theme.JuicyGlassBorder
+import com.example.ui.theme.JuicyGlassSurface
+import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.TabularNumTextStyle
+import com.example.viewmodel.RasagullaViewModel
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerScreen(
+    title: String,
+    episodeUrl: String,
+    showTitle: String,
+    thumbnailUrl: String,
+    resumePositionMs: Long,
+    isLive: Boolean,
+    viewModel: RasagullaViewModel,
+    onBack: () -> Unit,
+    onPlayNextEpisode: (Episode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+
+    val resolveState by viewModel.streamResolveState.collectAsStateWithLifecycle()
+    val extractionStage by viewModel.extractionStage.collectAsStateWithLifecycle()
+    val extractionStalled by viewModel.extractionStalled.collectAsStateWithLifecycle()
+    val autoNextEnabled by viewModel.autoNextEnabled.collectAsStateWithLifecycle()
+    val defaultAspectMode by viewModel.defaultAspectMode.collectAsStateWithLifecycle()
+
+    var selectedIndex by remember { mutableIntStateOf(0) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
+    var showServerSheet by remember { mutableStateOf(false) }
+    var isLandscape by remember { mutableStateOf(false) }
+    var failoverState by remember { mutableStateOf(FailoverTelemetryState.HIDDEN) }
+
+    // Aspect Ratio, Playback Speed, Sleep Timer & 3-Second Inactivity Auto-Hide HUD
+    var aspectMode by remember(defaultAspectMode) { mutableStateOf(defaultAspectMode) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var sleepTimerMode by remember { mutableStateOf(SleepTimerMode.OFF) }
+    var sleepRemainingMs by remember { mutableLongStateOf(0L) }
+    var hudVisible by remember { mutableStateOf(true) }
+    var hudInteractionTick by remember { mutableIntStateOf(0) }
+    var isActivelyPlaying by remember { mutableStateOf(false) }
+
+    // Mobile Touch Gesture & D-pad Feedback State
+    var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
+    var currentBrightness by remember {
+        val initial = activity?.window?.attributes?.screenBrightness
+        mutableFloatStateOf(if (initial != null && initial > 0f) initial else 0.72f)
+    }
+    var activeExoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
+    val rootFocusRequester = remember { FocusRequester() }
+
+    // Auto-Next Binge Engine + Silent 2-Minute Pre-Fetch state
+    val nextEpisode = remember(episodeUrl, showTitle) {
+        if (isLive) null else viewModel.findNextSequentialEpisode(episodeUrl, showTitle)
+    }
+    val nextCameoNode = remember(nextEpisode, showTitle) {
+        viewModel.findClusterNodeForShow(nextEpisode?.showTitle?.ifBlank { showTitle } ?: showTitle)
+    }
+    var currentPosMs by remember(episodeUrl) { mutableLongStateOf(0L) }
+    var totalDurMs by remember(episodeUrl) { mutableLongStateOf(0L) }
+    var playbackEnded by remember(episodeUrl) { mutableStateOf(false) }
+    var upNextDismissed by remember(episodeUrl) { mutableStateOf(false) }
+    var upNextCountdown by remember(episodeUrl) { mutableIntStateOf(10) }
+    var prefetchedNextUrl by remember(episodeUrl) { mutableStateOf<String?>(null) }
+
+    val sleepSuppressesUpNext = sleepTimerMode == SleepTimerMode.END_OF_EPISODE
+    val showUpNextCard = autoNextEnabled &&
+        !isLive &&
+        !sleepSuppressesUpNext &&
+        nextEpisode != null &&
+        !upNextDismissed &&
+        (playbackEnded || (totalDurMs > 60_000L && (totalDurMs - currentPosMs) in 1L..30_000L))
+
+    fun bumpHudActivity(reveal: Boolean = true) {
+        if (reveal) hudVisible = true
+        hudInteractionTick += 1
+    }
+
+    LaunchedEffect(episodeUrl) {
+        selectedIndex = 0
+        playbackError = null
+        failoverState = FailoverTelemetryState.HIDDEN
+        playbackEnded = false
+        upNextDismissed = false
+        upNextCountdown = 10
+        prefetchedNextUrl = null
+        bumpHudActivity(reveal = true)
+        val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
+        viewModel.resolveStreamsFor(
+            pageUrl = episodeUrl,
+            episodeTitle = title,
+            presetStreams = presets
+        )
+        runCatching { rootFocusRequester.requestFocus() }
+    }
+
+    // Sleep Timer Countdown Ticker (30m / 60m -> pauses cleanly on expiry)
+    LaunchedEffect(sleepTimerMode) {
+        val dur = sleepTimerMode.durationMs
+        if (dur != null && dur > 0L) {
+            sleepRemainingMs = dur
+            while (sleepRemainingMs > 0L) {
+                delay(1000L)
+                sleepRemainingMs = (sleepRemainingMs - 1000L).coerceAtLeast(0L)
+            }
+            activeExoPlayer?.pause()
+            sleepTimerMode = SleepTimerMode.OFF
+            hudVisible = true
+            gestureFeedbackText = "🌙 Sleep Timer paused playback"
+        } else {
+            sleepRemainingMs = 0L
+        }
+    }
+
+    // 3-Second Inactivity Auto-Hide for Player Overlay Controls during active playback
+    LaunchedEffect(hudVisible, isActivelyPlaying, hudInteractionTick, showServerSheet, playbackError) {
+        if (hudVisible && isActivelyPlaying && !showServerSheet && playbackError == null) {
+            delay(3_000L)
+            hudVisible = false
+        }
+    }
+
+    // 10-second radial countdown for Auto-Next Binge Engine
+    LaunchedEffect(showUpNextCard, nextEpisode?.url) {
+        val targetNext = nextEpisode
+        if (showUpNextCard && targetNext != null) {
+            upNextCountdown = 10
+            while (upNextCountdown > 0) {
+                delay(1000L)
+                upNextCountdown -= 1
+            }
+            onPlayNextEpisode(targetNext)
+        }
+    }
+
+    // Automatically fade out the "Stream locked" emerald pill after 1.5s
+    LaunchedEffect(failoverState) {
+        if (failoverState == FailoverTelemetryState.LOCKED) {
+            delay(1500L)
+            failoverState = FailoverTelemetryState.HIDDEN
+        }
+    }
+
+    // Transient D-pad / Gesture Feedback Pill auto-dismiss
+    LaunchedEffect(gestureFeedbackText) {
+        if (gestureFeedbackText != null) {
+            delay(1100L)
+            gestureFeedbackText = null
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { win ->
+                val lp = win.attributes
+                lp.screenBrightness = -1f // restore system brightness
+                win.attributes = lp
+            }
+            viewModel.clearStreamState()
+        }
+    }
+
+    val streams: List<StreamSource> = (resolveState as? StreamResolveState.Ready)?.streams.orEmpty()
+    val currentSource = streams.getOrNull(selectedIndex)
+
+    val openExternal: (String) -> Unit = { targetUrl ->
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+            context.startActivity(intent)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(rootFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown || showServerSheet) return@onPreviewKeyEvent false
+                val player = activeExoPlayer
+                when (keyEvent.key) {
+                    Key.DirectionLeft -> {
+                        if (player != null && !isLive) {
+                            val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                            player.seekTo(target)
+                            gestureFeedbackText = "⏪ -10s"
+                            bumpHudActivity(reveal = false)
+                            true
+                        } else false
+                    }
+                    Key.DirectionRight -> {
+                        if (player != null && !isLive) {
+                            val dur = player.duration.coerceAtLeast(0L)
+                            val target = (player.currentPosition + 10_000L)
+                                .let { if (dur > 0L) it.coerceAtMost(dur) else it }
+                            player.seekTo(target)
+                            gestureFeedbackText = "⏩ +10s"
+                            bumpHudActivity(reveal = false)
+                            true
+                        } else false
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
+                        if (hudVisible) {
+                            hudVisible = false
+                        } else {
+                            bumpHudActivity(reveal = true)
+                        }
+                        true
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                        if (player != null && !showUpNextCard) {
+                            if (player.isPlaying) {
+                                player.pause()
+                                gestureFeedbackText = "❚❚ Paused"
+                                bumpHudActivity(reveal = true)
+                            } else {
+                                player.play()
+                                gestureFeedbackText = "▶ Playing"
+                                bumpHudActivity(reveal = false)
+                            }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+            .testTag("player_screen")
+    ) {
+        when (val state = resolveState) {
+            is StreamResolveState.Idle,
+            is StreamResolveState.Loading -> {
+                StagedExtractionHud(
+                    title = title,
+                    stage = extractionStage,
+                    isStalled = extractionStalled,
+                    onTryBackup = { viewModel.tryBackupStreamSource(episodeUrl, isLive) },
+                    onOpenBrowser = { openExternal(episodeUrl) },
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+
+            is StreamResolveState.Error -> {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
+                                viewModel.resolveStreamsFor(episodeUrl, title, presets)
+                            },
+                            modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("player_retry_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.retry))
+                        }
+                        OutlinedButton(
+                            onClick = { openExternal(episodeUrl) },
+                            modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("player_browser_fallback_button")
+                        ) {
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.open_in_browser))
+                        }
+                    }
+                }
+            }
+
+            is StreamResolveState.Ready -> {
+                if (currentSource != null && currentSource.isDirectVideo) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        DirectExoPlayerSurface(
+                            source = currentSource,
+                            aspectMode = aspectMode,
+                            playbackSpeed = if (isLive) 1f else playbackSpeed,
+                            resumePositionMs = if (isLive) 0L else resumePositionMs,
+                            httpClient = viewModel.repository.httpClient,
+                            onPlayerReady = { activeExoPlayer = it },
+                            onPlayingChanged = { playing ->
+                                isActivelyPlaying = playing
+                                if (playing) bumpHudActivity(reveal = false)
+                            },
+                            onPositionTick = { pos, dur ->
+                                currentPosMs = pos
+                                totalDurMs = dur
+                                // Silent Up Next pre-fetch during the final 2 minutes for zero-wait launch
+                                val upcoming = nextEpisode
+                                if (
+                                    !isLive &&
+                                    upcoming != null &&
+                                    dur > 120_000L &&
+                                    (dur - pos) in 1L..120_000L &&
+                                    prefetchedNextUrl != upcoming.url
+                                ) {
+                                    prefetchedNextUrl = upcoming.url
+                                    viewModel.prefetchNextEpisodeStreams(upcoming)
+                                }
+                            },
+                            onProgressSnapshot = { pos, dur ->
+                                if (!isLive && pos > 2_000L) {
+                                    viewModel.saveWatchProgress(
+                                        title = title,
+                                        episodeUrl = episodeUrl,
+                                        showTitle = showTitle,
+                                        thumbnailUrl = thumbnailUrl,
+                                        positionMs = pos,
+                                        durationMs = dur
+                                    )
+                                }
+                            },
+                            onPlaybackEnded = { dur ->
+                                playbackEnded = true
+                                isActivelyPlaying = false
+                                hudVisible = true
+                                if (sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
+                                    sleepTimerMode = SleepTimerMode.OFF
+                                    gestureFeedbackText = "🌙 Paused at end of episode"
+                                }
+                                if (!isLive && dur > 0L) {
+                                    viewModel.saveWatchProgress(
+                                        title = title,
+                                        episodeUrl = episodeUrl,
+                                        showTitle = showTitle,
+                                        thumbnailUrl = thumbnailUrl,
+                                        positionMs = dur,
+                                        durationMs = dur
+                                    )
+                                }
+                            },
+                            onPlaybackLocked = {
+                                if (failoverState == FailoverTelemetryState.SWITCHING) {
+                                    failoverState = FailoverTelemetryState.LOCKED
+                                }
+                            },
+                            onPlaybackError = { errMsg ->
+                                val nextDirectIdx = streams.indices.firstOrNull { idx ->
+                                    idx > selectedIndex && streams[idx].isDirectVideo
+                                }
+                                if (nextDirectIdx != null) {
+                                    failoverState = FailoverTelemetryState.SWITCHING
+                                    selectedIndex = nextDirectIdx
+                                } else {
+                                    failoverState = FailoverTelemetryState.HIDDEN
+                                    playbackError = errMsg
+                                }
+                            }
+                        )
+
+                        // Native-Feel Mobile Touch Gesture Overlay (center video region; leaves top bar & bottom seekbar free)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = 72.dp, bottom = 84.dp)
+                                .pointerInput(activeExoPlayer, isLive) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            if (hudVisible) {
+                                                hudVisible = false
+                                            } else {
+                                                bumpHudActivity(reveal = true)
+                                            }
+                                        },
+                                        onDoubleTap = { offset ->
+                                            val player = activeExoPlayer ?: return@detectTapGestures
+                                            if (isLive) return@detectTapGestures
+                                            val width = size.width.toFloat().coerceAtLeast(1f)
+                                            if (offset.x < width * 0.42f) {
+                                                val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                                player.seekTo(target)
+                                                gestureFeedbackText = "⏪ -10s"
+                                                bumpHudActivity(reveal = false)
+                                            } else if (offset.x > width * 0.58f) {
+                                                val dur = player.duration.coerceAtLeast(0L)
+                                                val target = (player.currentPosition + 10_000L)
+                                                    .let { if (dur > 0L) it.coerceAtMost(dur) else it }
+                                                player.seekTo(target)
+                                                gestureFeedbackText = "⏩ +10s"
+                                                bumpHudActivity(reveal = false)
+                                            } else {
+                                                if (player.isPlaying) {
+                                                    player.pause()
+                                                    gestureFeedbackText = "❚❚ Paused"
+                                                    bumpHudActivity(reveal = true)
+                                                } else {
+                                                    player.play()
+                                                    gestureFeedbackText = "▶ Playing"
+                                                    bumpHudActivity(reveal = false)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                                .pointerInput(activity, audioManager) {
+                                    var isLeftSide = true
+                                    var volumeAccum = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { startOffset ->
+                                            isLeftSide = startOffset.x < size.width * 0.5f
+                                            volumeAccum = 0f
+                                        },
+                                        onVerticalDrag = { _, dragAmount ->
+                                            val h = size.height.toFloat().coerceAtLeast(1f)
+                                            val delta = -dragAmount / h
+                                            if (isLeftSide) {
+                                                val nextBright = (currentBrightness + delta * 1.4f).coerceIn(0.05f, 1.0f)
+                                                currentBrightness = nextBright
+                                                activity?.window?.let { win ->
+                                                    val lp = win.attributes
+                                                    lp.screenBrightness = nextBright
+                                                    win.attributes = lp
+                                                }
+                                                gestureFeedbackText = "☀ Brightness ${(nextBright * 100f).roundToInt()}%"
+                                            } else if (audioManager != null) {
+                                                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                volumeAccum += delta * maxVol * 1.35f
+                                                val step = volumeAccum.toInt()
+                                                if (step != 0) {
+                                                    volumeAccum -= step
+                                                    val nextVol = (curVol + step).coerceIn(0, maxVol)
+                                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                                    val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                                                    gestureFeedbackText = "🔊 Volume $pct%"
+                                                } else {
+                                                    val pct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                                                    gestureFeedbackText = "🔊 Volume $pct%"
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                                .testTag("player_gesture_layer")
+                        )
+                    }
+                } else if (currentSource != null) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "This mirror uses an external web player",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = currentSource.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.75f),
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = { openExternal(currentSource.url) },
+                            modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("player_open_web_mirror_button")
+                        ) {
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.open_in_browser))
+                        }
+                    }
+                }
+
+                if (playbackError != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.85f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_error_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = stringResource(R.string.player_error_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.78f),
+                                textAlign = TextAlign.Center
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = { showServerSheet = true },
+                                    modifier = Modifier.testTag("player_error_switch_server")
+                                ) {
+                                    Text(stringResource(R.string.player_switch_server))
+                                }
+                                OutlinedButton(
+                                    onClick = { openExternal(episodeUrl) },
+                                    modifier = Modifier.testTag("player_error_open_browser")
+                                ) {
+                                    Text(stringResource(R.string.open_in_browser))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top Overlay Bar (3-second inactivity auto-hide; reveal on tap or D-pad Up/Down)
+        AnimatedVisibility(
+            visible = hudVisible,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .background(Color.Black.copy(alpha = 0.54f))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .tvFocusGlow(shape = CircleShape)
+                        .testTag("player_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.back),
+                        tint = Color.White
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isLive) {
+                            LivePulseBadge(label = "LIVE")
+                        }
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val sub = currentSource?.let { "${it.label} • ${it.engineLabel}" } ?: showTitle
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Playback Speed Pill (1x / 1.25x / 1.5x)
+                if (currentSource?.isDirectVideo == true && !isLive) {
+                    val speedLabel = when (playbackSpeed) {
+                        1.25f -> "1.25x"
+                        1.5f -> "1.5x"
+                        else -> "1x"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (playbackSpeed > 1f) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else JuicyGlassSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (playbackSpeed > 1f) MaterialTheme.colorScheme.primary.copy(alpha = 0.72f) else JuicyGlassBorder
+                        ),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                            .focusable()
+                            .clickable {
+                                playbackSpeed = when (playbackSpeed) {
+                                    1f -> 1.25f
+                                    1.25f -> 1.5f
+                                    else -> 1f
+                                }
+                                val nextLabel = when (playbackSpeed) {
+                                    1.25f -> "1.25x"
+                                    1.5f -> "1.5x"
+                                    else -> "1x"
+                                }
+                                gestureFeedbackText = "Speed: $nextLabel"
+                                bumpHudActivity(reveal = true)
+                            }
+                            .testTag("player_speed_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = "Cycle Playback Speed",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = speedLabel,
+                                style = MaterialTheme.typography.labelMedium.merge(TabularNumTextStyle),
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                // Sleep Timer Pill (Off -> 30m -> 60m -> End of Ep)
+                if (currentSource?.isDirectVideo == true) {
+                    val sleepActive = sleepTimerMode != SleepTimerMode.OFF
+                    val sleepText = when {
+                        sleepTimerMode == SleepTimerMode.OFF -> "Sleep"
+                        sleepTimerMode == SleepTimerMode.END_OF_EPISODE -> "End Ep"
+                        else -> formatSleepCountdown(sleepRemainingMs)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (sleepActive) LiveEmerald.copy(alpha = 0.22f) else JuicyGlassSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (sleepActive) LiveEmerald.copy(alpha = 0.65f) else JuicyGlassBorder
+                        ),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                            .focusable()
+                            .clickable {
+                                val nextMode = if (isLive && sleepTimerMode == SleepTimerMode.MIN_60) {
+                                    SleepTimerMode.OFF
+                                } else {
+                                    sleepTimerMode.next()
+                                }
+                                sleepTimerMode = nextMode
+                                gestureFeedbackText = when (nextMode) {
+                                    SleepTimerMode.OFF -> "Sleep Timer: Off"
+                                    SleepTimerMode.MIN_30 -> "🌙 Sleep Timer: 30m"
+                                    SleepTimerMode.MIN_60 -> "🌙 Sleep Timer: 60m"
+                                    SleepTimerMode.END_OF_EPISODE -> "🌙 Sleep: End of Episode"
+                                }
+                                bumpHudActivity(reveal = true)
+                            }
+                            .testTag("player_sleep_timer_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Cycle Sleep Timer",
+                                tint = if (sleepActive) LiveEmerald else Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = sleepText,
+                                style = MaterialTheme.typography.labelMedium.merge(TabularNumTextStyle),
+                                color = if (sleepActive) LiveEmerald else Color.White
+                            )
+                        }
+                    }
+                }
+
+                // Aspect Ratio Toggle Pill (Fit / Fill / Zoom)
+                if (currentSource?.isDirectVideo == true) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = JuicyGlassSurface,
+                        border = BorderStroke(1.dp, JuicyGlassBorder),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                            .focusable()
+                            .clickable {
+                                aspectMode = aspectMode.next()
+                                gestureFeedbackText = "Aspect: ${aspectMode.label}"
+                                bumpHudActivity(reveal = true)
+                            }
+                            .testTag("player_aspect_ratio_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AspectRatio,
+                                contentDescription = "Cycle Aspect Ratio",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = aspectMode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        isLandscape = !isLandscape
+                        activity?.requestedOrientation = if (isLandscape) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
+                        bumpHudActivity(reveal = true)
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .tvFocusGlow(shape = CircleShape)
+                        .testTag("player_rotate_button")
+                ) {
+                    Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.14f)) {
+                        Icon(
+                            imageVector = Icons.Rounded.ScreenRotation,
+                            contentDescription = "Toggle orientation",
+                            tint = Color.White,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+
+                if (streams.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            bumpHudActivity(reveal = true)
+                            showServerSheet = true
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .tvFocusGlow(shape = CircleShape)
+                            .testTag("player_servers_button")
+                    ) {
+                        Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.14f)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Dns,
+                                contentDescription = stringResource(R.string.player_switch_server),
+                                tint = Color.White,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Transient D-Pad & Touch Gesture Feedback Pill (Seek / Brightness / Volume / Aspect)
+        AnimatedVisibility(
+            visible = gestureFeedbackText != null,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xD40A0B14),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                modifier = Modifier.testTag("player_gesture_feedback_pill")
+            ) {
+                Text(
+                    text = gestureFeedbackText.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium.merge(TabularNumTextStyle),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+        }
+
+        // TOP-RIGHT JUICY GLASS FAILOVER TELEMETRY PILL
+        FailoverTelemetryPill(
+            state = failoverState,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 66.dp, end = 14.dp)
+        )
+
+        // ANIMATED CHARACTER "UP NEXT" BINGE ENGINE COUNTDOWN CARD (Bottom-Right)
+        val upcomingEpisode = nextEpisode
+        AnimatedVisibility(
+            visible = showUpNextCard,
+            enter = fadeIn(tween(240)) + slideInHorizontally { it / 2 },
+            exit = fadeOut(tween(200)) + slideOutHorizontally { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 74.dp)
+        ) {
+            if (upcomingEpisode != null) {
+                UpNextBingeCard(
+                    nextEpisode = upcomingEpisode,
+                    cameoNode = nextCameoNode,
+                    countdownSeconds = upNextCountdown,
+                    onPlayNow = { onPlayNextEpisode(upcomingEpisode) },
+                    onDismiss = { upNextDismissed = true }
+                )
+            }
+        }
+    }
+
+    if (showServerSheet && streams.isNotEmpty()) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                showServerSheet = false
+                bumpHudActivity(reveal = true)
+            },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF0C0C14),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.select_stream_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White
+                )
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(streams) { index, source ->
+                        StreamSourceRow(
+                            source = source,
+                            isSelected = index == selectedIndex,
+                            onClick = {
+                                showServerSheet = false
+                                playbackError = null
+                                bumpHudActivity(reveal = true)
+                                if (source.isDirectVideo) {
+                                    failoverState = FailoverTelemetryState.SWITCHING
+                                    selectedIndex = index
+                                } else {
+                                    openExternal(source.url)
+                                }
+                            },
+                            modifier = Modifier.testTag("stream_option_$index")
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StagedExtractionHud(
+    title: String,
+    stage: StreamExtractionStage,
+    isStalled: Boolean,
+    onTryBackup: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val steps = listOf(
+        StreamExtractionStage.FETCHING_PAGE to "Fetching episode page",
+        StreamExtractionStage.RESOLVING_PRIMARY to "Resolving primary HD stream",
+        StreamExtractionStage.SWITCHING_BACKUP to "Switching to backup player"
+    )
+    val activeIdx = steps.indexOfFirst { it.first == stage }.coerceAtLeast(0)
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xE60B0C16),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        modifier = modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(min = 280.dp, max = 420.dp)
+            .testTag("staged_extraction_hud")
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = if (isStalled) "Primary stream is taking longer than expected" else "Preparing HD Stream",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                steps.forEachIndexed { idx, (_, label) ->
+                    val isDone = idx < activeIdx
+                    val isCurrent = idx == activeIdx
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when {
+                            isDone -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = LiveEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            isCurrent -> {
+                                CircularProgressIndicator(
+                                    color = if (isStalled) FailoverAmber else MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            else -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .padding(5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.24f))
+                                )
+                            }
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when {
+                                isDone -> LiveEmerald
+                                isCurrent -> Color.White
+                                else -> Color.White.copy(alpha = 0.42f)
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (isStalled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onTryBackup,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = FailoverAmber,
+                            contentColor = Color(0xFF1A1000)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                            .testTag("player_try_backup_source_button")
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Try Backup Source", style = MaterialTheme.typography.labelLarge)
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenBrowser,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, JuicyGlassBorder),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                            .testTag("player_stalled_browser_button")
+                    ) {
+                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpNextBingeCard(
+    nextEpisode: Episode,
+    cameoNode: ClusterNode,
+    countdownSeconds: Int,
+    onPlayNow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val primaryGlow = Color(cameoNode.primaryGlowHex)
+    val secondaryGlow = Color(cameoNode.secondaryGlowHex)
+    val sweepFraction = (countdownSeconds / 10f).coerceIn(0f, 1f)
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xEB0A0B14),
+        border = BorderStroke(1.dp, primaryGlow.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .widthIn(min = 290.dp, max = 360.dp)
+            .testTag("up_next_binge_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(width = 70.dp, height = 92.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                SpriteLoop(
+                    spriteResId = cameoNode.spriteResId,
+                    mode = SpritePlaybackMode.FOCUSED_9FPS,
+                    primaryGlowColor = primaryGlow,
+                    secondaryGlowColor = secondaryGlow,
+                    compactCameo = true,
+                    showFloorRimGlow = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.up_next_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = primaryGlow
+                    )
+
+                    Box(
+                        modifier = Modifier.size(30.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.16f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = 3.dp.toPx())
+                            )
+                            drawArc(
+                                color = primaryGlow,
+                                startAngle = -90f,
+                                sweepAngle = 360f * sweepFraction,
+                                useCenter = false,
+                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                        Text(
+                            text = "${countdownSeconds}s",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumTextStyle),
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Text(
+                    text = nextEpisode.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onPlayNow,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(10.dp))
+                            .testTag("up_next_play_now_button")
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.play_now),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, JuicyGlassBorder),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(10.dp))
+                            .testTag("up_next_dismiss_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dismiss),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FailoverTelemetryPill(
+    state: FailoverTelemetryState,
+    modifier: Modifier = Modifier
+) {
+    val visible = state != FailoverTelemetryState.HIDDEN
+    val isLocked = state == FailoverTelemetryState.LOCKED
+
+    val pulseTransition = rememberInfiniteTransition(label = "failover_amber_pulse")
+    val amberAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 550),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "amber_dot_alpha"
+    )
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(320)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC0A0A12),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isLocked) LiveEmerald.copy(alpha = 0.45f) else FailoverAmber.copy(alpha = 0.45f)
+            ),
+            modifier = Modifier.testTag("failover_telemetry_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isLocked) LiveEmerald else FailoverAmber.copy(alpha = amberAlpha)
+                        )
+                )
+                Text(
+                    text = if (isLocked) "Stream locked" else "Switching backup feed",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+private fun formatSleepCountdown(remainingMs: Long): String {
+    val totalSecs = (remainingMs / 1000L).coerceAtLeast(0L)
+    val mins = totalSecs / 60L
+    val secs = totalSecs % 60L
+    return "${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun DirectExoPlayerSurface(
+    source: StreamSource,
+    aspectMode: VideoAspectMode,
+    playbackSpeed: Float,
+    resumePositionMs: Long,
+    httpClient: okhttp3.OkHttpClient,
+    onPlayerReady: (ExoPlayer?) -> Unit,
+    onPlayingChanged: (Boolean) -> Unit,
+    onPositionTick: (positionMs: Long, durationMs: Long) -> Unit,
+    onProgressSnapshot: (positionMs: Long, durationMs: Long) -> Unit,
+    onPlaybackEnded: (durationMs: Long) -> Unit,
+    onPlaybackLocked: () -> Unit,
+    onPlaybackError: (String) -> Unit
+) {
+    val context = LocalContext.current
+
+    val resizeMode = when (aspectMode) {
+        VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        VideoAspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    }
+
+    val exoPlayer = remember(source.url) {
+        val headers = mutableMapOf("User-Agent" to RasagullaRepository.USER_AGENT)
+        headers.putAll(source.requestHeaders)
+
+        val okHttpFactory = OkHttpDataSource.Factory(httpClient)
+            .setDefaultRequestProperties(headers)
+        val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(source.url))
+                if (resumePositionMs > 0L) {
+                    seekTo(resumePositionMs)
+                }
+                setPlaybackSpeed(playbackSpeed)
+                playWhenReady = true
+                prepare()
+            }
+    }
+
+    LaunchedEffect(exoPlayer, playbackSpeed) {
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+    }
+
+    // Periodic 1s ticker for Up Next detection + 10s periodic progress persistence
+    LaunchedEffect(exoPlayer) {
+        onPlayerReady(exoPlayer)
+        var ticks = 0
+        while (true) {
+            delay(1000L)
+            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val dur = exoPlayer.duration.coerceAtLeast(0L)
+            onPositionTick(pos, dur)
+            ticks += 1
+            if (ticks >= 10 && exoPlayer.isPlaying) {
+                ticks = 0
+                onProgressSnapshot(pos, dur)
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                onPlayingChanged(false)
+                onPlaybackError(error.message ?: "Playback error")
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && exoPlayer.playWhenReady) {
+                    onPlaybackLocked()
+                } else if (playbackState == Player.STATE_ENDED) {
+                    onPlayingChanged(false)
+                    onPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                onPlayingChanged(isPlaying)
+                if (isPlaying) {
+                    onPlaybackLocked()
+                } else {
+                    onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+
+        onDispose {
+            onPlayerReady(null)
+            onPlayingChanged(false)
+            onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                useController = true
+                controllerShowTimeoutMs = 3000
+                this.resizeMode = resizeMode
+                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                player = exoPlayer
+            }
+        },
+        update = { view ->
+            if (view.player !== exoPlayer) {
+                view.player = exoPlayer
+            }
+            if (view.resizeMode != resizeMode) {
+                view.resizeMode = resizeMode
+            }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("exoplayer_view")
+    )
+}

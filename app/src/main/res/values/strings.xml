@@ -1,3 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Rasagulla</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_movies">Movies</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_library">My Library</string>
+    <string name="live_tv_badge">24/7 LIVE</string>
+    <string name="watch_live_now">Watch Live Now</string>
+    <string name="section_vijay_tv">All Tamil TV Shows</string>
+    <string name="section_featured_movies">Tamil Movie Catalog</string>
+    <string name="section_continue_watching">Continue Watching</string>
+    <string name="section_watchlist">My Saved List</string>
+    <string name="section_custom_library">Custom Library</string>
+    <string name="section_episodes">Episodes</string>
+    <string name="add_show_links">+ Add Show Links</string>
+    <string name="sync_all">Sync All</string>
+    <string name="load_older_episodes">Load Older Episodes</string>
+    <string name="search_placeholder">Search Bigg Boss, Super Singer, movies…</string>
+    <string name="search_empty_title">Find Tamil shows &amp; movies</string>
+    <string name="search_empty_hint">Search across Vijay TV, Zee Tamil, Sony Vizha, Custom Library, and Tamil Cinema.</string>
+    <string name="library_empty_title">Your library is empty</string>
+    <string name="library_empty_hint">Add show links into your Custom Library or bookmark titles to track them here.</string>
+    <string name="select_stream_title">Choose Stream Source</string>
+    <string name="resolving_streams">Extracting direct HD streams…</string>
+    <string name="open_in_browser">Open in Browser</string>
+    <string name="play_direct">Play HD</string>
+    <string name="retry">Retry</string>
+    <string name="refresh">Refresh</string>
+    <string name="back">Back</string>
+    <string name="settings">Settings</string>
+    <string name="resume_label">Resume</string>
+    <string name="up_next_label">UP NEXT</string>
+    <string name="play_now">Play Now</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="press_back_again_exit">Press Back again to exit</string>
+    <string name="add_watchlist">Save</string>
+    <string name="in_watchlist">Saved</string>
+    <string name="no_episodes_found">No episodes available for this season right now.</string>
+    <string name="player_switch_server">Switch Server</string>
+    <string name="player_error_title">Stream playback interrupted</string>
+    <string name="player_error_hint">Try switching to another HD mirror or opening the web player.</string>
 </resources>

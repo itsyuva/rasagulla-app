@@ -1,123 +1,499 @@
 package com.example
 
+import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.repository.VijayTvRepository
-import com.example.ui.screens.EpisodeDirectoryScreen
-import com.example.ui.screens.ShowDirectoryScreen
-import com.example.ui.screens.VideoPlayerScreen
-import com.example.ui.theme.MyApplicationTheme
-import com.example.viewmodel.MainViewModel
-import com.example.viewmodel.MainViewModelFactory
-import kotlinx.serialization.Serializable
-
 import androidx.navigation.toRoute
-
-@Serializable
-object ShowDirectoryRoute
-
-@Serializable
-data class EpisodeDirectoryRoute(
-    val showUrl: String,
-    val showTitle: String = "",
-    val thumbnailUrl: String = ""
-)
-
-@Serializable
-data class VideoPlayerRoute(
-    val episodeUrl: String,
-    val episodeTitle: String = "",
-    val dateStr: String = ""
-)
+import coil.Coil
+import coil.ImageLoader
+import com.example.model.Episode
+import com.example.repository.RasagullaRepository
+import com.example.ui.components.AddShowLinksDialog
+import com.example.ui.components.SettingsDialog
+import com.example.ui.components.SpriteSheetCache
+import com.example.ui.navigation.HomeRoute
+import com.example.ui.navigation.LibraryRoute
+import com.example.ui.navigation.MoviesRoute
+import com.example.ui.navigation.PlayerRoute
+import com.example.ui.navigation.SearchRoute
+import com.example.ui.navigation.ShowDetailRoute
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.MoviesScreen
+import com.example.ui.screens.PlayerScreen
+import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.ShowDetailScreen
+import com.example.ui.theme.RasagullaTheme
+import com.example.viewmodel.RasagullaViewModel
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
-
-    private val repository by lazy { VijayTvRepository(applicationContext) }
-    private val viewModel: MainViewModel by viewModels { MainViewModelFactory(repository, applicationContext) }
-
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            MyApplicationTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    val navController = rememberNavController()
 
-                    NavHost(navController = navController, startDestination = ShowDirectoryRoute) {
-                        composable<ShowDirectoryRoute> {
-                            ShowDirectoryScreen(
-                                viewModel = viewModel,
-                                onShowSelected = { show ->
-                                    navController.navigate(
-                                        EpisodeDirectoryRoute(
-                                            showUrl = show.url,
-                                            showTitle = show.title,
-                                            thumbnailUrl = show.thumbnailUrl
-                                        )
+        // Configure global Coil ImageLoader with User-Agent & dynamic Referer headers
+        // so TamilDhool / 1TamilCrow / 5MovieRulz thumbnails never fail with HTTP 403 hotlink blocks
+        val coilClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val host = original.url.host.lowercase()
+                val referer = when {
+                    host.contains("tamildhool") -> "https://www.tamildhool.tech/"
+                    host.contains("1tamilcrow") || host.contains("tamilcrow") -> "https://www.1tamilcrow.net/"
+                    host.contains("movierulz") -> "https://www.5movierulz.green/"
+                    host.contains("arivumani") -> "https://www.arivumani.net/"
+                    host.contains("tamilgun") -> "https://tamilgun.now/"
+                    else -> "${original.url.scheme}://${original.url.host}/"
+                }
+                val req = original.newBuilder()
+                    .header("User-Agent", RasagullaRepository.USER_AGENT)
+                    .header("Referer", referer)
+                    .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+
+        Coil.setImageLoader(
+            ImageLoader.Builder(applicationContext)
+                .okHttpClient(coilClient)
+                .crossfade(true)
+                .build()
+        )
+
+        setContent {
+            RasagullaTheme {
+                RasagullaApp()
+            }
+        }
+    }
+}
+
+private data class TopLevelTab(
+    val route: Any,
+    val labelRes: Int,
+    val icon: ImageVector,
+    val tag: String
+)
+
+private val topLevelTabs = listOf(
+    TopLevelTab(HomeRoute, R.string.tab_home, Icons.Rounded.Home, "nav_home"),
+    TopLevelTab(MoviesRoute, R.string.tab_movies, Icons.Rounded.Movie, "nav_movies"),
+    TopLevelTab(SearchRoute, R.string.tab_search, Icons.Rounded.Search, "nav_search"),
+    TopLevelTab(LibraryRoute, R.string.tab_library, Icons.Rounded.Bookmark, "nav_library")
+)
+
+@Composable
+fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDest = backStackEntry?.destination
+
+    val showAddLinksDialog by viewModel.showAddLinksDialog.collectAsStateWithLifecycle()
+    val extractionStatuses by viewModel.extractionStatuses.collectAsStateWithLifecycle()
+    val isExtractingLinks by viewModel.isExtractingLinks.collectAsStateWithLifecycle()
+
+    val showSettingsDialog by viewModel.showSettingsDialog.collectAsStateWithLifecycle()
+    val otaState by viewModel.otaState.collectAsStateWithLifecycle()
+    val isSyncingCustom by viewModel.isSyncingAllCustom.collectAsStateWithLifecycle()
+    val settingsToast by viewModel.settingsToast.collectAsStateWithLifecycle()
+    val defaultAspectMode by viewModel.defaultAspectMode.collectAsStateWithLifecycle()
+    val autoNextEnabled by viewModel.autoNextEnabled.collectAsStateWithLifecycle()
+    val tmdbCredential by viewModel.tmdbCredential.collectAsStateWithLifecycle()
+
+    // Preload all 10 transparent 2x6 anime sprite sheets at app boot so TV focus never flickers
+    LaunchedEffect(Unit) {
+        SpriteSheetCache.preloadAll(
+            context = context,
+            resIds = viewModel.clusterNodes.map { it.spriteResId }
+        )
+    }
+
+    val isHomeDest = currentDest == null || currentDest.hasRoute(HomeRoute::class)
+    val isTopLevel = isHomeDest ||
+        currentDest.hasRoute(MoviesRoute::class) ||
+        currentDest.hasRoute(SearchRoute::class) ||
+        currentDest.hasRoute(LibraryRoute::class)
+
+    // Android TV & Mobile double-Back exit guard on Home screen
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    BackHandler(enabled = isHomeDest && !showSettingsDialog && !showAddLinksDialog) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs < 2000L) {
+            activity?.finish()
+        } else {
+            lastBackPressMs = now
+            Toast.makeText(
+                context,
+                context.getString(R.string.press_back_again_exit),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun navigateTopLevel(route: Any) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun playEpisode(episode: Episode, replaceCurrentPlayer: Boolean = false) {
+        val target = PlayerRoute(
+            title = episode.title,
+            episodeUrl = episode.url,
+            showTitle = episode.showTitle,
+            thumbnailUrl = episode.thumbnailUrl,
+            resumePositionMs = viewModel.getSavedPosition(episode.url),
+            isLive = episode.isLive
+        )
+        if (replaceCurrentPlayer) {
+            navController.navigate(target) {
+                popUpTo(PlayerRoute::class) { inclusive = true }
+            }
+        } else {
+            navController.navigate(target)
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 600.dp
+
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (isTopLevel && !useNavRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        windowInsets = WindowInsets.navigationBars
+                    ) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentDest?.hasRoute(tab.route::class) == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTopLevel(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = stringResource(tab.labelRes)
                                     )
                                 },
-                                onEpisodeSelected = { episodeUrl, title, date ->
-                                    viewModel.recordWatchHistory(title, episodeUrl, date)
-                                    navController.navigate(
-                                        VideoPlayerRoute(
-                                            episodeUrl = episodeUrl,
-                                            episodeTitle = title,
-                                            dateStr = date
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                        
-                        composable<EpisodeDirectoryRoute> { backStackEntry ->
-                            val route = backStackEntry.toRoute<EpisodeDirectoryRoute>()
-                            EpisodeDirectoryScreen(
-                                viewModel = viewModel,
-                                showUrl = route.showUrl,
-                                showTitle = route.showTitle,
-                                thumbnailUrl = route.thumbnailUrl,
-                                onBack = { navController.popBackStack() },
-                                onEpisodeSelected = { episodeUrl, title, date ->
-                                    viewModel.recordWatchHistory(
-                                        episodeTitle = title,
-                                        episodeUrl = episodeUrl,
-                                        dateStr = date,
-                                        showTitle = route.showTitle,
-                                        showUrl = route.showUrl,
-                                        thumbnailUrl = route.thumbnailUrl
-                                    )
-                                    navController.navigate(
-                                        VideoPlayerRoute(
-                                            episodeUrl = episodeUrl,
-                                            episodeTitle = title,
-                                            dateStr = date
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                        
-                        composable<VideoPlayerRoute> { backStackEntry ->
-                            val route = backStackEntry.toRoute<VideoPlayerRoute>()
-                            VideoPlayerScreen(
-                                viewModel = viewModel,
-                                episodeUrl = route.episodeUrl,
-                                episodeTitle = route.episodeTitle,
-                                onBack = { navController.popBackStack() }
+                                label = { Text(text = stringResource(tab.labelRes)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.testTag(tab.tag)
                             )
                         }
                     }
                 }
             }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isTopLevel && useNavRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentDest?.hasRoute(tab.route::class) == true
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTopLevel(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = { Text(text = stringResource(tab.labelRes)) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.testTag(tab.tag)
+                            )
+                        }
+                    }
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = HomeRoute,
+                    enterTransition = { EnterTransition.None },
+                    exitTransition = { ExitTransition.None },
+                    popEnterTransition = { EnterTransition.None },
+                    popExitTransition = { ExitTransition.None },
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(androidx.compose.ui.graphics.Color.Black)
+                ) {
+                    composable<HomeRoute> {
+                        HomeScreen(
+                            viewModel = viewModel,
+                            onOpenShow = { show ->
+                                navController.navigate(ShowDetailRoute(show.id))
+                            },
+                            onPlayEpisode = { ep -> playEpisode(ep) },
+                            onPlayLive = { liveShow ->
+                                navController.navigate(
+                                    PlayerRoute(
+                                        title = liveShow.title,
+                                        episodeUrl = liveShow.categoryUrl,
+                                        showTitle = liveShow.channel,
+                                        thumbnailUrl = liveShow.posterUrl,
+                                        isLive = true
+                                    )
+                                )
+                            },
+                            onPlayMovie = { movie ->
+                                navController.navigate(
+                                    PlayerRoute(
+                                        title = movie.title,
+                                        episodeUrl = movie.categoryUrl,
+                                        showTitle = movie.subtitle,
+                                        thumbnailUrl = movie.posterUrl,
+                                        resumePositionMs = viewModel.getSavedPosition(movie.categoryUrl)
+                                    )
+                                )
+                            },
+                            onResumeHistory = { history ->
+                                navController.navigate(
+                                    PlayerRoute(
+                                        title = history.title,
+                                        episodeUrl = history.episodeUrl,
+                                        showTitle = history.showTitle,
+                                        thumbnailUrl = history.thumbnailUrl,
+                                        resumePositionMs = history.positionMs
+                                    )
+                                )
+                            },
+                            onOpenSearch = { navigateTopLevel(SearchRoute) },
+                            onOpenMovies = { navigateTopLevel(MoviesRoute) },
+                            onOpenLibrary = { navigateTopLevel(LibraryRoute) }
+                        )
+                    }
+
+                    composable<MoviesRoute> {
+                        MoviesScreen(
+                            viewModel = viewModel,
+                            onPlayMovie = { movie ->
+                                navController.navigate(
+                                    PlayerRoute(
+                                        title = movie.title,
+                                        episodeUrl = movie.categoryUrl,
+                                        showTitle = movie.subtitle,
+                                        thumbnailUrl = movie.posterUrl,
+                                        resumePositionMs = viewModel.getSavedPosition(movie.categoryUrl)
+                                    )
+                                )
+                            }
+                        )
+                    }
+
+                    composable<SearchRoute> {
+                        SearchScreen(
+                            viewModel = viewModel,
+                            onOpenShow = { show ->
+                                if (show.isLive) {
+                                    navController.navigate(
+                                        PlayerRoute(
+                                            title = show.title,
+                                            episodeUrl = show.categoryUrl,
+                                            showTitle = show.channel,
+                                            thumbnailUrl = show.posterUrl,
+                                            isLive = true
+                                        )
+                                    )
+                                } else {
+                                    navController.navigate(ShowDetailRoute(show.id))
+                                }
+                            },
+                            onPlayMovie = { movie ->
+                                navController.navigate(
+                                    PlayerRoute(
+                                        title = movie.title,
+                                        episodeUrl = movie.categoryUrl,
+                                        showTitle = movie.subtitle,
+                                        thumbnailUrl = movie.posterUrl,
+                                        resumePositionMs = viewModel.getSavedPosition(movie.categoryUrl)
+                                    )
+                                )
+                            },
+                            onPlayEpisode = { ep -> playEpisode(ep) }
+                        )
+                    }
+
+                    composable<LibraryRoute> {
+                        LibraryScreen(
+                            viewModel = viewModel,
+                            onResumeHistory = { history ->
+                                navController.navigate(
+                                    PlayerRoute(
+                                        title = history.title,
+                                        episodeUrl = history.episodeUrl,
+                                        showTitle = history.showTitle,
+                                        thumbnailUrl = history.thumbnailUrl,
+                                        resumePositionMs = history.positionMs
+                                    )
+                                )
+                            },
+                            onOpenWatchlistItem = { item ->
+                                if (item.showId != null) {
+                                    navController.navigate(ShowDetailRoute(item.showId))
+                                } else if (item.episodeUrl != null) {
+                                    navController.navigate(
+                                        PlayerRoute(
+                                            title = item.title,
+                                            episodeUrl = item.episodeUrl,
+                                            showTitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            resumePositionMs = viewModel.getSavedPosition(item.episodeUrl)
+                                        )
+                                    )
+                                }
+                            },
+                            onOpenCustomShow = { customShowId ->
+                                navController.navigate(ShowDetailRoute(customShowId))
+                            },
+                            onPlayEpisode = { ep -> playEpisode(ep) }
+                        )
+                    }
+
+                    composable<ShowDetailRoute> { entry ->
+                        val route = entry.toRoute<ShowDetailRoute>()
+                        ShowDetailScreen(
+                            showId = route.showId,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onPlayEpisode = { ep -> playEpisode(ep) }
+                        )
+                    }
+
+                    composable<PlayerRoute> { entry ->
+                        val route = entry.toRoute<PlayerRoute>()
+                        PlayerScreen(
+                            title = route.title,
+                            episodeUrl = route.episodeUrl,
+                            showTitle = route.showTitle,
+                            thumbnailUrl = route.thumbnailUrl,
+                            resumePositionMs = route.resumePositionMs,
+                            isLive = route.isLive,
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onPlayNextEpisode = { nextEp ->
+                                playEpisode(nextEp, replaceCurrentPlayer = true)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showAddLinksDialog) {
+            AddShowLinksDialog(
+                statuses = extractionStatuses,
+                isExtracting = isExtractingLinks,
+                onDismiss = { viewModel.closeAddLinksDialog() },
+                onExtract = { rawText -> viewModel.extractCustomShowUrls(rawText) }
+            )
+        }
+
+        if (showSettingsDialog) {
+            SettingsDialog(
+                otaState = otaState,
+                isSyncingCustom = isSyncingCustom,
+                toastMessage = settingsToast,
+                defaultAspectMode = defaultAspectMode,
+                autoNextEnabled = autoNextEnabled,
+                tmdbCredential = tmdbCredential,
+                onDismiss = { viewModel.closeSettingsDialog() },
+                onRepoChange = { viewModel.updateOtaRepo(it) },
+                onManualUrlChange = { viewModel.updateOtaManualUrl(it) },
+                onCheckUpdates = { viewModel.checkForOtaUpdates() },
+                onDownloadAndInstall = { url -> viewModel.downloadAndInstallApk(context, url) },
+                onResetOtaSource = { viewModel.resetOtaSource() },
+                onSyncAllCustom = { viewModel.syncAllCustomShows() },
+                onClearCache = { viewModel.clearThumbnailAndScraperCache(context) },
+                onCycleDefaultAspect = { viewModel.cycleDefaultAspectMode() },
+                onToggleAutoNext = { viewModel.toggleAutoNext() },
+                onTmdbCredentialChange = { viewModel.updateTmdbCredential(it) }
+            )
         }
     }
 }
