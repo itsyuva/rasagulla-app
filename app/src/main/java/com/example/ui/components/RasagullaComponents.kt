@@ -180,10 +180,12 @@ fun RasagullaThumbnail(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
+            val useTopCrop = cleanTmdb.isNotBlank() && activePair.first == cleanTmdb
             SubcomposeAsyncImage(
                 model = activePair.first,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                alignment = if (useTopCrop) Alignment.TopCenter else Alignment.Center,
                 modifier = Modifier.fillMaxSize(),
                 loading = {
                     AppleTvEditorialCard(
@@ -281,36 +283,43 @@ fun AppleTvEditorialCard(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        palette.third.copy(alpha = 0.52f),
+                        palette.third.copy(alpha = 0.56f),
                         Color.Transparent
                     ),
                     center = Offset(420f, 60f),
-                    radius = 460f
+                    radius = 480f
                 )
             )
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.11f),
+                        Color.White.copy(alpha = 0.03f),
                         Color.Transparent,
-                        Color.Black.copy(alpha = 0.35f)
-                    )
+                        Color.Black.copy(alpha = 0.42f)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(520f, 380f)
                 )
             ),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.CenterStart
     ) {
         if (showTitle) {
             Text(
                 text = title.ifBlank { "Rasagulla HD" },
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.025).sp
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 28.sp,
+                    lineHeight = 31.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.03).sp
                 ),
-                color = Color.White.copy(alpha = 0.92f),
+                color = Color.White.copy(alpha = 0.96f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                textAlign = TextAlign.Start,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 18.dp, top = 22.dp, bottom = 8.dp)
             )
         }
     }
@@ -538,12 +547,13 @@ fun ShowCard(
                 .aspectRatio(16f / 9f)
                 .background(Color(0xFF090A12))
         ) {
+            val hasDirectOrTmdbArt = show.posterUrl.isNotBlank() || tmdbArtworkUrl.isNotBlank()
             RasagullaThumbnail(
                 primaryUrl = show.posterUrl,
                 tmdbArtworkUrl = tmdbArtworkUrl,
                 title = show.title,
                 channel = show.channel,
-                showEditorialTitle = false,
+                showEditorialTitle = true,
                 onRequestTmdb = onRequestTmdb,
                 contentDescription = show.title,
                 modifier = Modifier.fillMaxSize()
@@ -556,7 +566,7 @@ fun ShowCard(
                             colors = listOf(
                                 Color.Black.copy(alpha = 0.16f),
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.82f)
+                                Color.Black.copy(alpha = if (hasDirectOrTmdbArt) 0.82f else 0.45f)
                             )
                         )
                     )
@@ -588,21 +598,23 @@ fun ShowCard(
                     )
                 }
             }
-            // Strictly ONE show title (bottom-left)
-            Text(
-                text = show.title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.025).sp
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            )
+            // Show bottom-left title over loaded artwork; when editorial fallback is active, the large center-left title is already rendered cleanly
+            if (hasDirectOrTmdbArt) {
+                Text(
+                    text = show.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.025).sp
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
         }
     }
 }

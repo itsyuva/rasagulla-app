@@ -90,9 +90,18 @@ function buildSvgPosterDataUri(title = "Rasagulla HD", subtitle = "1080P STREAM"
 // 3-TIER THUMBNAIL WATERFALL (TMDB v3 + 7-DAY CACHE + APPLE TV EDITORIAL FALLBACK)
 // Zero standing character sprites on show cards or episode thumbnails!
 // ============================================================================
-const TMDB_CACHE_KEY = "rasagulla_tmdb_cache_v2";
+const TMDB_CACHE_KEY = "rasagulla_tmdb_cache_v3";
 const TMDB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TMDB_INFLIGHT = new Map();
+const TMDB_SHOW_ALIASES = {
+  "saregamapa seniors": "Sa Re Ga Ma Pa",
+  "super singer season 12": "Super Singer",
+  "tamizha tamizha s3": "Tamizha Tamizha",
+  "bigg boss tamil": "Bigg Boss Tamil",
+  "cooku with comali": "Cooku with Comali",
+  "neeya naana": "Neeya Naana",
+  "tamil idol": "Tamil Idol",
+};
 let tmdbLocalCache = loadJsonStorageSafe(TMDB_CACHE_KEY, {});
 let tmdbTestState = { testing: false, ok: null, message: "" };
 
@@ -117,6 +126,18 @@ function normalizeTmdbShowName(raw) {
     .replace(/[|•–—:()[\]]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function resolveTmdbQueryAlias(raw) {
+  const lowered = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (TMDB_SHOW_ALIASES[lowered]) return TMDB_SHOW_ALIASES[lowered];
+  const normalized = normalizeTmdbShowName(raw);
+  const normLower = normalized.toLowerCase();
+  if (TMDB_SHOW_ALIASES[normLower]) return TMDB_SHOW_ALIASES[normLower];
+  if (normLower.includes("saregamapa") || normLower.includes("sa re ga ma pa")) return "Sa Re Ga Ma Pa";
+  if (normLower.includes("super singer")) return "Super Singer";
+  if (normLower.includes("tamizha tamizha")) return "Tamizha Tamizha";
+  return normalized;
 }
 
 function getTmdbCacheKey(showTitle) {
@@ -147,7 +168,7 @@ function persistTmdbCacheEntry(showTitle, entry) {
   } catch (_) {}
 }
 
-function pickBestTmdbTvMatch(results, cleanName) {
+function pickBestTmdbTvMatch(results, cleanName, requireRegional = false) {
   if (!Array.isArray(results) || !results.length) return null;
   const queryLower = cleanName.toLowerCase();
   let best = null;
@@ -156,9 +177,12 @@ function pickBestTmdbTvMatch(results, cleanName) {
     const bp = typeof item?.backdrop_path === "string" && item.backdrop_path.startsWith("/") ? item.backdrop_path : null;
     const pp = typeof item?.poster_path === "string" && item.poster_path.startsWith("/") ? item.poster_path : null;
     if (!bp && !pp) continue;
+    const isTamil = String(item.original_language || "").toLowerCase() === "ta";
+    const isIndian = Array.isArray(item.origin_country) && item.origin_country.includes("IN");
+    if (requireRegional && !isTamil && !isIndian) continue;
     let score = 0;
-    if (String(item.original_language || "").toLowerCase() === "ta") score += 100;
-    if (Array.isArray(item.origin_country) && item.origin_country.includes("IN")) score += 60;
+    if (isTamil) score += 100;
+    if (isIndian) score += 60;
     const name = String(item.name || "").toLowerCase();
     const orig = String(item.original_name || "").toLowerCase();
     if (name === queryLower || orig === queryLower) score += 40;
@@ -171,6 +195,7 @@ function pickBestTmdbTvMatch(results, cleanName) {
         found: true,
         backdropUrl: bp ? `https://image.tmdb.org/t/p/w780${bp}` : null,
         posterUrl: pp ? `https://image.tmdb.org/t/p/w780${pp}` : null,
+        isPosterFallback: !bp && Boolean(pp),
         matchedName: item.name || cleanName,
       };
     }
@@ -178,47 +203,139 @@ function pickBestTmdbTvMatch(results, cleanName) {
   return best;
 }
 
-async function fetchTmdbArtworkDirectOrProxy(cleanName) {
+function resolveEpisodeCoverFallback(showTitle) {
+  const normTarget = normalizeTmdbShowName(showTitle).toLowerCase();
+  if (!normTarget) return null;
+
+  // 1. Check Custom Library extracted shows first
+  const customShows = Array.isArray(state.customLibrary) ? state.customLibrary : [];
+  for (const cShow of customShows) {
+    if (!cShow) continue;
+    const cNorm = normalizeTmdbShowName(cShow.title).toLowerCase();
+    if (cNorm !== normTarget && String(cShow.title || "").toLowerCase() !== String(showTitle || "").toLowerCase()) {
+      continue;
+    }
+    const directCover = resolveDirectScrapedImageUrl(cShow.coverArtwork);
+    if (directCover) {
+      return { found: true, backdropUrl: directCover, posterUrl: null, isPosterFallback: false, source: "episode-fallback" };
+    }
+    const eps = Array.isArray(cShow.episodes) ? cShow.episodes : [];
+    for (const ep of eps) {
+      const thumb = resolveDirectScrapedImageUrl(ep?.thumbnailUrl);
+      if (thumb) {
+        return { found: true, backdropUrl: thumb, posterUrl: null, isPosterFallback: false, source: "episode-fallback" };
+      }
+    }
+  }
+
+  // 2. Check built-in scraped episodes (e.g., Second Love or other regional shows absent from TMDB)
+  const allEps = Array.isArray(state.episodes) ? state.episodes : [];
+  for (const ep of allEps) {
+    if (!ep) continue;
+    const epShowNorm = normalizeTmdbShowName(ep.showName).toLowerCase();
+    if (epShowNorm !== normTarget && String(ep.showName || "").toLowerCase() !== String(showTitle || "").toLowerCase()) {
+      continue;
+    }
+    const thumb = resolveDirectScrapedImageUrl(ep.thumbnailUrl);
+    if (thumb) {
+      return { found: true, backdropUrl: thumb, posterUrl: null, isPosterFallback: false, source: "episode-fallback" };
+    }
+  }
+  return null;
+}
+
+async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
+  const queryName = resolveTmdbQueryAlias(rawShowTitle);
   const userCred = String(state.tmdbCredential || "").trim();
   const isBearer = userCred.includes(".") || userCred.length > 48;
 
   // Prefer direct HTTPS TMDB v3 query-param call (zero CORS preflight & works offline of /api/ proxy)
   if (userCred && !isBearer) {
-    const directUrl = `https://api.themoviedb.org/3/search/tv?api_key=${encodeURIComponent(
+    // Pass 1: Tamil / India prioritized query
+    const pass1Url = `https://api.themoviedb.org/3/search/tv?api_key=${encodeURIComponent(
       userCred
-    )}&query=${encodeURIComponent(cleanName)}&include_adult=false&page=1`;
-    const resp = await fetch(directUrl, { referrerPolicy: "no-referrer" });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(data?.status_message || `TMDB HTTP ${resp.status}`);
+    )}&query=${encodeURIComponent(queryName)}&language=ta-IN&include_adult=false&page=1`;
+    const resp1 = await fetch(pass1Url, { referrerPolicy: "no-referrer" });
+    const data1 = await resp1.json().catch(() => ({}));
+    if (!resp1.ok) {
+      throw new Error(data1?.status_message || `TMDB HTTP ${resp1.status}`);
     }
-    const match = pickBestTmdbTvMatch(data?.results, cleanName);
+    let match = pickBestTmdbTvMatch(data1?.results, queryName, true);
+    let totalCount = Array.isArray(data1?.results) ? data1.results.length : 0;
+
+    // Pass 2: Relaxed retry without language/regional filter if Pass 1 yielded 0 valid image results
+    if (!match) {
+      const pass2Url = `https://api.themoviedb.org/3/search/tv?api_key=${encodeURIComponent(
+        userCred
+      )}&query=${encodeURIComponent(queryName)}&include_adult=false&page=1`;
+      const resp2 = await fetch(pass2Url, { referrerPolicy: "no-referrer" });
+      const data2 = await resp2.json().catch(() => ({}));
+      if (resp2.ok) {
+        totalCount = Math.max(totalCount, Array.isArray(data2?.results) ? data2.results.length : 0);
+        match = pickBestTmdbTvMatch(data2?.results, queryName, false);
+      }
+      if (!match) {
+        match = pickBestTmdbTvMatch(data1?.results, queryName, false);
+      }
+    }
+
     return {
       configured: true,
       found: Boolean(match?.found),
       backdropUrl: match?.backdropUrl || null,
       posterUrl: match?.posterUrl || null,
-      count: Array.isArray(data?.results) ? data.results.length : 0,
-      matchedName: match?.matchedName || data?.results?.[0]?.name || cleanName,
+      isPosterFallback: Boolean(match?.isPosterFallback),
+      count: totalCount,
+      matchedName: match?.matchedName || data1?.results?.[0]?.name || queryName,
     };
   }
 
   // Fallback for server-hosted Web deployments using server-side env vars (or Bearer token)
   const headers = {};
   if (userCred) headers["X-TMDB-Token"] = userCred;
-  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(cleanName)}`, { headers });
+  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(queryName)}`, { headers });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     throw new Error(data?.error || `TMDB proxy HTTP ${resp.status}`);
   }
+  const hasBackdrop = Boolean(data?.backdropUrl);
+  const hasPoster = Boolean(data?.posterUrl);
   return {
     configured: data?.configured !== false,
-    found: Boolean(data?.found && (data?.backdropUrl || data?.posterUrl)),
+    found: Boolean(data?.found && (hasBackdrop || hasPoster)),
     backdropUrl: data?.backdropUrl || null,
     posterUrl: data?.posterUrl || null,
+    isPosterFallback: !hasBackdrop && hasPoster,
     count: data?.found ? 1 : 0,
-    matchedName: cleanName,
+    matchedName: data?.matchedName || queryName,
   };
+}
+
+function applyResolvedArtworkToDom(key, entry) {
+  if (!entry?.found) return;
+  document.querySelectorAll(`[data-tmdb-key="${CSS.escape(key)}"]`).forEach((host) => {
+    if (host.tagName === "IMG") return;
+    const preferPortrait = host.getAttribute("data-tmdb-shape") === "poster";
+    const url = preferPortrait
+      ? entry.posterUrl || entry.backdropUrl
+      : entry.backdropUrl || entry.posterUrl;
+    if (!url) return;
+    const usePosterCrop = !preferPortrait && !entry.backdropUrl && Boolean(entry.posterUrl);
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    if (usePosterCrop) img.className = "tmdb-poster-top-crop";
+    img.dataset.fallbackStage = "2";
+    img.onerror = () => {
+      img.remove();
+    };
+    const ed = host.querySelector(".editorial-fallback-card");
+    if (ed) ed.remove();
+    host.insertBefore(img, host.firstChild);
+  });
 }
 
 function requestTmdbArtworkForShow(showTitle, onResolved) {
@@ -234,42 +351,40 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
     if (onResolved) TMDB_INFLIGHT.get(key).then((res) => res?.found && onResolved(res));
     return;
   }
-  const p = fetchTmdbArtworkDirectOrProxy(clean)
+  const p = fetchTmdbArtworkDirectOrProxy(showTitle)
     .then((data) => {
-      const entry = {
+      let entry = {
         found: Boolean(data?.found && (data?.backdropUrl || data?.posterUrl)),
         backdropUrl: data?.backdropUrl || null,
         posterUrl: data?.posterUrl || null,
+        isPosterFallback: Boolean(data?.isPosterFallback),
       };
-      if (data?.configured !== false) {
+      // If TMDB has no artwork (regional/new show like Second Love or Custom Library), pull latest episode thumbnail
+      if (!entry.found) {
+        const epFallback = resolveEpisodeCoverFallback(showTitle);
+        if (epFallback) {
+          entry = epFallback;
+        }
+      }
+      if (entry.found || data?.configured !== false) {
         persistTmdbCacheEntry(clean, entry);
       }
       if (entry.found) {
-        document.querySelectorAll(`[data-tmdb-key="${CSS.escape(key)}"]`).forEach((host) => {
-          const preferPortrait = host.getAttribute("data-tmdb-shape") === "poster";
-          const url = preferPortrait
-            ? entry.posterUrl || entry.backdropUrl
-            : entry.backdropUrl || entry.posterUrl;
-          if (!url) return;
-          const img = document.createElement("img");
-          img.src = url;
-          img.alt = "";
-          img.loading = "lazy";
-          img.decoding = "async";
-          img.referrerPolicy = "no-referrer";
-          img.dataset.fallbackStage = "2";
-          img.onerror = () => {
-            img.remove();
-          };
-          const ed = host.querySelector(".editorial-fallback-card");
-          if (ed) ed.remove();
-          host.insertBefore(img, host.firstChild);
-        });
+        applyResolvedArtworkToDom(key, entry);
         if (onResolved) onResolved(entry);
       }
       return entry;
     })
-    .catch(() => null)
+    .catch(() => {
+      const epFallback = resolveEpisodeCoverFallback(showTitle);
+      if (epFallback) {
+        persistTmdbCacheEntry(clean, epFallback);
+        applyResolvedArtworkToDom(key, epFallback);
+        if (onResolved) onResolved(epFallback);
+        return epFallback;
+      }
+      return null;
+    })
     .finally(() => {
       TMDB_INFLIGHT.delete(key);
     });
@@ -312,12 +427,13 @@ function renderTieredThumbnailMarkup({
       ? cachedTmdb.posterUrl || cachedTmdb.backdropUrl
       : cachedTmdb.backdropUrl || cachedTmdb.posterUrl
     : null;
+  const isPosterTopCrop = Boolean(!primary && !preferPortrait && cachedTmdb?.found && !cachedTmdb.backdropUrl && cachedTmdb.posterUrl);
   const metaPoster =
     meta?.poster && !meta.poster.startsWith("/sprites/") ? resolveDirectScrapedImageUrl(meta.poster) : null;
 
   const chosenUrl = primary || tmdbUrl || metaPoster;
   if (!primary && !cachedTmdb && tmdbKey) {
-    // Trigger background TMDB lookup (updates DOM smoothly when resolved)
+    // Trigger background TMDB + episode-cover lookup (updates DOM smoothly when resolved)
     setTimeout(() => requestTmdbArtworkForShow(showTitle), 10);
   }
 
@@ -330,6 +446,7 @@ function renderTieredThumbnailMarkup({
         loading="lazy"
         decoding="async"
         referrerpolicy="no-referrer"
+        ${isPosterTopCrop ? 'class="tmdb-poster-top-crop"' : ""}
         data-tmdb-key="${escapeAttr(tmdbKey)}"
         data-tmdb-shape="${preferPortrait ? "poster" : "backdrop"}"
         data-ep-badge="${escapeAttr(episodeBadge)}"
@@ -346,7 +463,7 @@ function renderTieredThumbnailMarkup({
   return buildEditorialFallbackMarkup(showTitle, channelName, episodeBadge);
 }
 
-// 3-Tier Thumbnail Error Handler: Tier 1 Scraped -> Tier 2 TMDB Backdrop/Poster -> Tier 3 Apple TV Editorial Fallback
+// 3-Tier Thumbnail Error Handler: Tier 1 Scraped -> Tier 2 TMDB Backdrop/Poster / Episode Cover -> Tier 3 Apple TV Editorial Fallback
 window.__onImgErr = function (imgEl, showTitle, channelName) {
   if (!imgEl) return;
   const stage = Number(imgEl.dataset.fallbackStage || "0");
@@ -361,6 +478,9 @@ window.__onImgErr = function (imgEl, showTitle, channelName) {
         : cached.backdropUrl || cached.posterUrl
       : null;
     if (tmdbUrl && imgEl.src !== tmdbUrl) {
+      if (!preferPortrait && !cached.backdropUrl && cached.posterUrl) {
+        imgEl.classList.add("tmdb-poster-top-crop");
+      }
       imgEl.src = tmdbUrl;
       return;
     }
@@ -1307,6 +1427,16 @@ async function fetchLiveCatalog(silent = false, forceRefresh = false) {
       } else {
         state.episodes = data.episodes;
       }
+      // Backfill any show with missing TMDB artwork (e.g., Second Love) from its scraped episodes
+      Object.keys(SHOW_METADATA).forEach((showKey) => {
+        const existing = getCachedTmdbArtwork(showKey);
+        if (!existing || !existing.found) {
+          const epCover = resolveEpisodeCoverFallback(showKey);
+          if (epCover) {
+            persistTmdbCacheEntry(showKey, epCover);
+          }
+        }
+      });
     }
     if (Array.isArray(data.movies) && data.movies.length > 0) {
       state.movies = data.movies;
@@ -1666,7 +1796,7 @@ function getHeroEyebrow(char) {
 }
 
 function renderEnsembleInterleavedMarkup(activeChar) {
-  return HERO_CHARACTERS.map((char, idx) => {
+  const visuals = HERO_CHARACTERS.map((char, idx) => {
     const st = computeCrowdSlotStyle(char, idx, activeChar);
     const rowBottom = char.stageRow === 0 ? "5%" : "0%";
     return `
@@ -1674,19 +1804,55 @@ function renderEnsembleInterleavedMarkup(activeChar) {
         id="hero-cutout-${idx}"
         class="ensemble-char-slot ${st.cls}"
         style="z-index:${st.zIdx}; --slot-left:${char.leftPct}%; --row-bottom:${rowBottom}; --part-x:${st.partX}px; --step-y:${st.stepY}px; --char-scale:${st.scale};"
-        data-hold-quickplay="cluster"
-        data-hold-index="${idx}"
-        onpointerdown="window.__beginHoldPointer(event, 'cluster', ${idx})"
-        onpointerup="window.__endHoldPointer(event, 'cluster', ${idx})"
-        onpointerleave="window.__cancelHoldQuickPlay()"
-        onpointercancel="window.__cancelHoldQuickPlay()"
-        title="${escapeAttr(char.title)}"
+        aria-hidden="true"
       >
         <div class="ensemble-floor-rim-glow" style="background: radial-gradient(ellipse at center, ${char.accentHex}88 0%, ${char.accentHex}28 52%, transparent 78%);"></div>
         ${renderSpriteLoop(char.spriteUrl, st.mode, char.rimGlow)}
       </div>
     `;
   }).join("");
+
+  const hitboxes = HERO_CHARACTERS.map((char, idx) => {
+    const st = computeCrowdSlotStyle(char, idx, activeChar);
+    const isBackRow = char.stageRow === 0;
+    const rowBottom = isBackRow ? "5%" : "0%";
+    const safeTitle = escapeAttr(char.title);
+    const handlers = `
+      data-hold-quickplay="cluster"
+      data-hold-index="${idx}"
+      onpointerdown="window.__beginHoldPointer(event, 'cluster', ${idx})"
+      onpointermove="window.__moveHoldPointer(event)"
+      onpointerup="window.__endHoldPointer(event, 'cluster', ${idx})"
+      onpointerleave="window.__cancelHoldQuickPlay()"
+      onpointercancel="window.__cancelHoldQuickPlay()"
+      title="${safeTitle}"
+      aria-label="${safeTitle}"
+      role="button"
+    `;
+    const bodySlot = `
+      <div
+        id="hero-hitbox-body-slot-${idx}"
+        class="ensemble-hitbox-slot ${isBackRow ? "back-body-layer" : "front-body-layer"}"
+        style="--slot-left:${char.leftPct}%; --row-bottom:${rowBottom}; --part-x:${st.partX}px; --step-y:${st.stepY}px;"
+      >
+        <div class="ensemble-hitbox-body ${isBackRow ? "back" : "front"}" ${handlers}></div>
+      </div>
+    `;
+    const headSlot = isBackRow
+      ? `
+      <div
+        id="hero-hitbox-head-slot-${idx}"
+        class="ensemble-hitbox-slot back-head-layer"
+        style="--slot-left:${char.leftPct}%; --row-bottom:5%; --part-x:${st.partX}px; --step-y:${st.stepY}px;"
+      >
+        <div class="ensemble-hitbox-head" ${handlers}></div>
+      </div>
+    `
+      : "";
+    return bodySlot + headSlot;
+  }).join("");
+
+  return visuals + hitboxes;
 }
 
 function renderClusterPortalHero() {
@@ -1715,7 +1881,14 @@ function renderClusterPortalHero() {
           : ""
       }
 
-      <div class="ensemble-stage-viewport" id="ensemble-stage-viewport">
+      <div
+        class="ensemble-stage-viewport"
+        id="ensemble-stage-viewport"
+        onpointerdown="window.__onStagePanDown(event)"
+        onpointermove="window.__onStagePanMove(event)"
+        onpointerup="window.__onStagePanUp(event)"
+        onpointercancel="window.__onStagePanCancel()"
+      >
         <div class="ensemble-floor-shadow"></div>
         <div class="ensemble-2row-track" id="ensemble-cast-track">
           ${renderEnsembleInterleavedMarkup(focusedChar)}
@@ -1910,6 +2083,17 @@ function updateHeroStageInPlace() {
     node.style.setProperty("--char-scale", String(st.scale));
     node.classList.toggle("focused", st.cls === "focused");
     node.classList.toggle("dimmed", st.cls === "dimmed");
+
+    const bodySlot = document.getElementById(`hero-hitbox-body-slot-${idx}`);
+    if (bodySlot) {
+      bodySlot.style.setProperty("--part-x", `${st.partX}px`);
+      bodySlot.style.setProperty("--step-y", `${st.stepY}px`);
+    }
+    const headSlot = document.getElementById(`hero-hitbox-head-slot-${idx}`);
+    if (headSlot) {
+      headSlot.style.setProperty("--part-x", `${st.partX}px`);
+      headSlot.style.setProperty("--step-y", `${st.stepY}px`);
+    }
 
     const viewport = node.querySelector(".sprite-loop-viewport");
     const rowLayer = node.querySelector(".sprite-row-layer");
@@ -5483,18 +5667,106 @@ function executeHoldQuickPlay(kind, arg) {
   }
 }
 
+const HOLD_DRAG_THRESHOLD_PX = 10;
+let stagePanState = {
+  active: false,
+  startX: 0,
+  startY: 0,
+  baseShift: 0,
+  moved: false,
+};
+
+window.__onStagePanDown = function (e) {
+  if (e && e.button && e.button !== 0) return;
+  const track = document.getElementById("ensemble-cast-track");
+  let baseShift = 0;
+  if (track && track.style.transform) {
+    const m = track.style.transform.match(/translate3d\(\s*([-\d.]+)px/);
+    if (m) baseShift = parseFloat(m[1]) || 0;
+  }
+  stagePanState = {
+    active: true,
+    startX: e ? e.clientX : 0,
+    startY: e ? e.clientY : 0,
+    baseShift,
+    moved: false,
+  };
+};
+
+window.__onStagePanMove = function (e) {
+  if (!stagePanState.active || !e) return;
+  const dx = e.clientX - stagePanState.startX;
+  const dy = e.clientY - stagePanState.startY;
+  if (Math.hypot(dx, dy) > HOLD_DRAG_THRESHOLD_PX) {
+    if (!stagePanState.moved) {
+      stagePanState.moved = true;
+      window.__cancelHoldQuickPlay();
+    }
+    const viewport = document.getElementById("ensemble-stage-viewport");
+    const track = document.getElementById("ensemble-cast-track");
+    if (viewport && track) {
+      const vpWidth = viewport.clientWidth || window.innerWidth;
+      const trackWidth = track.offsetWidth || track.scrollWidth;
+      if (trackWidth > vpWidth + 4) {
+        const minShift = vpWidth - trackWidth - 8;
+        const maxShift = 8;
+        const nextShift = Math.max(minShift, Math.min(maxShift, stagePanState.baseShift + dx));
+        track.style.transition = "none";
+        track.style.transform = `translate3d(${Math.round(nextShift)}px, 0, 0)`;
+      }
+    }
+  }
+};
+
+window.__onStagePanUp = function (e) {
+  if (!stagePanState.active) return;
+  const dx = e ? e.clientX - stagePanState.startX : 0;
+  const wasMoved = stagePanState.moved;
+  stagePanState.active = false;
+  const track = document.getElementById("ensemble-cast-track");
+  if (track) track.style.transition = "";
+  if (wasMoved && Math.abs(dx) > 42) {
+    window.__cycleHero(dx < 0 ? 1 : -1);
+  } else if (wasMoved) {
+    centerEnsembleCastTrack();
+  }
+};
+
+window.__onStagePanCancel = function () {
+  stagePanState.active = false;
+  const track = document.getElementById("ensemble-cast-track");
+  if (track) track.style.transition = "";
+  centerEnsembleCastTrack();
+};
+
 window.__beginHoldPointer = function (e, kind, arg) {
   if (e && e.button && e.button !== 0) return;
   startHoldQuickPlay(kind, arg);
+  holdEngine.startX = e ? e.clientX : 0;
+  holdEngine.startY = e ? e.clientY : 0;
+  holdEngine.dragCancelled = false;
 };
 
-window.__endHoldPointer = function (_e, kind, arg) {
+window.__moveHoldPointer = function (e) {
+  if (!holdEngine.active || !e) return;
+  const dist = Math.hypot(e.clientX - (holdEngine.startX || 0), e.clientY - (holdEngine.startY || 0));
+  if (dist > HOLD_DRAG_THRESHOLD_PX) {
+    holdEngine.dragCancelled = true;
+    window.__cancelHoldQuickPlay();
+  }
+};
+
+window.__endHoldPointer = function (e, kind, arg) {
   const wasCompleted = holdEngine.completed;
   const wasActive = holdEngine.active;
+  const dist = e
+    ? Math.hypot(e.clientX - (holdEngine.startX || 0), e.clientY - (holdEngine.startY || 0))
+    : 0;
+  const dragCancelled = Boolean(holdEngine.dragCancelled) || dist > HOLD_DRAG_THRESHOLD_PX;
   window.__cancelHoldQuickPlay();
-  if (wasCompleted || !wasActive) return;
+  if (wasCompleted || !wasActive || dragCancelled) return;
 
-  // Released before 1200ms -> open normally
+  // Released before 1200ms without dragging -> select / open normally
   if (kind === "cluster") {
     const idx = Number(arg);
     if (idx === state.heroIndex) {

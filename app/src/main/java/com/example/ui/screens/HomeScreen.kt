@@ -718,6 +718,7 @@ private fun StaggeredTwoRowEnsembleStage(
         }
 
         // Single Tightly Bounded Interleaved 10-Character Track
+        // Visual sprite layers are strictly non-interactive; dedicated slim hitboxes sit above them
         Box(
             modifier = Modifier
                 .width(stageTrackWidth)
@@ -763,6 +764,7 @@ private fun StaggeredTwoRowEnsembleStage(
 
                 val bottomMargin = if (isBackRow) frontRowBottomPad + backRowElevation else frontRowBottomPad
 
+                // 1. Visual-only Sprite Layer (NO pointer/tap handlers so transparent margins never steal taps)
                 Box(
                     contentAlignment = Alignment.BottomCenter,
                     modifier = Modifier
@@ -772,17 +774,7 @@ private fun StaggeredTwoRowEnsembleStage(
                         .width(charWidth)
                         .height(charHeight)
                         .zIndex(zLayer)
-                        .testTag("cluster_node_${node.index}")
-                        .holdQuickPlayGesture(
-                            controller = holdController,
-                            onShortClick = {
-                                if (isSelected) onOpenNode(node) else onFocusNode(node.index)
-                            },
-                            onQuickPlay = {
-                                onFocusNode(node.index)
-                                onQuickPlayNode(node)
-                            }
-                        )
+                        .testTag("cluster_visual_${node.index}")
                 ) {
                     SpriteLoop(
                         spriteResId = node.spriteResId,
@@ -797,6 +789,62 @@ private fun StaggeredTwoRowEnsembleStage(
                         offsetXdp = partOffsetX,
                         offsetYdp = stepOffsetY,
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // 2. Slim Silhouette-Fitted Body Hitbox (Front: 42%w x 82%h z30; Back: 42%w x 85%h z25)
+                val effectiveCenterX = centerX + partOffsetX
+                val bodyHitW = charWidth * 0.42f
+                val bodyHitH = charHeight * if (isBackRow) 0.85f else 0.82f
+                val bodyHitZ = if (isBackRow) 25f else 30f
+                val bodyBottom = (bottomMargin - stepOffsetY).coerceAtLeast(0.dp)
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = effectiveCenterX - (bodyHitW / 2f))
+                        .padding(bottom = bodyBottom)
+                        .width(bodyHitW)
+                        .height(bodyHitH)
+                        .zIndex(bodyHitZ)
+                        .testTag("cluster_node_${node.index}")
+                        .holdQuickPlayGesture(
+                            controller = holdController,
+                            onShortClick = {
+                                if (isSelected) onOpenNode(node) else onFocusNode(node.index)
+                            },
+                            onQuickPlay = {
+                                onFocusNode(node.index)
+                                onQuickPlayNode(node)
+                            }
+                        )
+                )
+
+                // 3. Dedicated Back-Row Upper-Head Hitbox (38%w x 35%h at top, z35 > front z30)
+                // Guarantees tapping a back-row character's face/hair is NEVER blocked by front-row neighbors
+                if (isBackRow) {
+                    val headHitW = charWidth * 0.38f
+                    val headHitH = charHeight * 0.35f
+                    val headBottom = bodyBottom + (charHeight * 0.65f)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = effectiveCenterX - (headHitW / 2f))
+                            .padding(bottom = headBottom)
+                            .width(headHitW)
+                            .height(headHitH)
+                            .zIndex(35f)
+                            .testTag("cluster_head_hitbox_${node.index}")
+                            .holdQuickPlayGesture(
+                                controller = holdController,
+                                onShortClick = {
+                                    if (isSelected) onOpenNode(node) else onFocusNode(node.index)
+                                },
+                                onQuickPlay = {
+                                    onFocusNode(node.index)
+                                    onQuickPlayNode(node)
+                                }
+                            )
                     )
                 }
             }

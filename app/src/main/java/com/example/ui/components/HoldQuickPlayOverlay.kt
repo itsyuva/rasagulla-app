@@ -176,15 +176,29 @@ fun Modifier.holdQuickPlayGesture(
         }
         .pointerInput(controller, onShortClick, onQuickPlay) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = false)
                 controller.beginHold(onQuickPlay)
-                val up = waitForUpOrCancellation()
-                if (up != null) {
-                    if (controller.releaseHold()) {
-                        onShortClick()
+                val dragThresholdPx = 10f
+                var cancelledByDrag = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                        ?: event.changes.firstOrNull()
+                    if (change == null) {
+                        controller.cancelHold()
+                        break
                     }
-                } else {
-                    controller.cancelHold()
+                    if (!change.pressed) {
+                        if (!cancelledByDrag && controller.releaseHold()) {
+                            onShortClick()
+                        }
+                        break
+                    }
+                    if ((change.position - down.position).getDistance() > dragThresholdPx) {
+                        cancelledByDrag = true
+                        controller.cancelHold()
+                        break
+                    }
                 }
             }
         }

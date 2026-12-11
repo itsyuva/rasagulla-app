@@ -471,13 +471,59 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 val artwork = repository.lookupTmdbArtwork(showTitle, libraryStore.tmdbCredential.value)
-                if (artwork != null) {
+                if (artwork != null && artwork.found) {
+                    libraryStore.putCachedTmdb(key, artwork)
+                    return@launch
+                }
+
+                // Fallback: pull first valid episode thumbnail from Custom Library or built-in show's scraped episode list
+                val episodeCover = resolveLatestEpisodeCoverFallback(showTitle)
+                if (!episodeCover.isNullOrBlank()) {
+                    libraryStore.putCachedTmdb(
+                        key,
+                        TmdbArtwork(
+                            backdropUrl = episodeCover,
+                            posterUrl = episodeCover,
+                            found = true,
+                            cachedAt = System.currentTimeMillis()
+                        )
+                    )
+                } else if (artwork != null) {
                     libraryStore.putCachedTmdb(key, artwork)
                 }
             } finally {
                 inFlightTmdbKeys.remove(key)
             }
         }
+    }
+
+    private suspend fun resolveLatestEpisodeCoverFallback(showTitle: String): String? {
+        val targetLower = showTitle.trim().lowercase()
+        val normTarget = repository.tmdbCacheKey(showTitle)
+
+        // 1. Check Custom Library shows first (zero network latency)
+        val matchingCustom = customLibrary.value.firstOrNull {
+            it.title.trim().lowercase() == targetLower || repository.tmdbCacheKey(it.title) == normTarget
+        }
+        if (matchingCustom != null) {
+            val existing = matchingCustom.episodes
+                .map { it.thumbnailUrl.trim() }
+                .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+            if (!existing.isNullOrBlank()) return existing
+        }
+
+        // 2. Check built-in shows' scraped episode list (e.g., Second Love)
+        val matchingShow = shows.value.firstOrNull {
+            !it.isLive && (it.title.trim().lowercase() == targetLower || repository.tmdbCacheKey(it.title) == normTarget)
+        } ?: return null
+
+        val page = runCatching {
+            repository.fetchEpisodesPage(matchingShow, matchingShow.seasons.firstOrNull())
+        }.getOrNull() ?: return null
+
+        return page.episodes
+            .map { it.thumbnailUrl.trim() }
+            .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
     }
 
     private fun refreshTodayFreshnessIndicators() {

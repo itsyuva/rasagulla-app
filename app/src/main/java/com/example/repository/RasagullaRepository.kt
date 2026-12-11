@@ -1449,8 +1449,31 @@ class RasagullaRepository {
         return clean.isNotBlank() && !clean.endsWith("_DEFAULT_VALUE")
     }
 
+    fun resolveTmdbQueryAlias(showTitle: String): String {
+        val rawLower = showTitle.trim().lowercase()
+        val normalized = normalizeTmdbShowName(showTitle)
+        val normLower = normalized.lowercase()
+        val aliasMap = mapOf(
+            "saregamapa seniors" to "Sa Re Ga Ma Pa",
+            "sa re ga ma pa seniors" to "Sa Re Ga Ma Pa",
+            "saregamapa" to "Sa Re Ga Ma Pa",
+            "super singer season 12" to "Super Singer",
+            "super singer" to "Super Singer",
+            "tamizha tamizha s3" to "Tamizha Tamizha",
+            "tamizha tamizha" to "Tamizha Tamizha",
+            "bigg boss tamil" to "Bigg Boss Tamil",
+            "cooku with comali" to "Cooku with Comali",
+            "neeya naana" to "Neeya Naana",
+            "tamil idol" to "Tamil Idol"
+        )
+        return aliasMap[rawLower]
+            ?: aliasMap[normLower]
+            ?: aliasMap.entries.firstOrNull { (k, _) -> rawLower.contains(k) || normLower.contains(k) }?.value
+            ?: normalized
+    }
+
     suspend fun lookupTmdbArtwork(showTitle: String, userTokenOrKey: String): TmdbArtwork? = withContext(Dispatchers.IO) {
-        val cleanName = normalizeTmdbShowName(showTitle)
+        val cleanName = resolveTmdbQueryAlias(showTitle)
         if (cleanName.length < 2) return@withContext null
 
         val cred = listOf(
@@ -1461,83 +1484,106 @@ class RasagullaRepository {
 
         val isBearer = cred.contains('.') || cred.length > 48
         val encoded = URLEncoder.encode(cleanName, "UTF-8")
-        val url = buildString {
-            append("https://api.themoviedb.org/3/search/tv?")
-            if (!isBearer) {
-                append("api_key=")
-                append(URLEncoder.encode(cred, "UTF-8"))
-                append("&")
+
+        fun executeSearch(withTamilLang: Boolean, strictIndian: Boolean): TmdbArtwork? {
+            val url = buildString {
+                append("https://api.themoviedb.org/3/search/tv?")
+                if (!isBearer) {
+                    append("api_key=")
+                    append(URLEncoder.encode(cred, "UTF-8"))
+                    append("&")
+                }
+                append("query=")
+                append(encoded)
+                append("&include_adult=false&page=1")
+                if (withTamilLang) {
+                    append("&language=ta-IN")
+                }
             }
-            append("query=")
-            append(encoded)
-            append("&include_adult=false&page=1")
-        }
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", "Rasagulla-Android/${AppMeta.APP_VERSION}")
-        if (isBearer) {
-            reqBuilder.header("Authorization", "Bearer $cred")
-        }
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Rasagulla-Android/${AppMeta.APP_VERSION}")
+            if (isBearer) {
+                reqBuilder.header("Authorization", "Bearer $cred")
+            }
 
-        runCatching {
-            httpClient.newCall(reqBuilder.build()).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@use null
-                }
-                val body = response.body?.string().orEmpty()
-                val root = JSONObject(body)
-                val results = root.optJSONArray("results")
-                if (results == null || results.length() == 0) {
-                    return@use TmdbArtwork(found = false)
-                }
+            return runCatching {
+                httpClient.newCall(reqBuilder.build()).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val body = response.body?.string().orEmpty()
+                    val root = JSONObject(body)
+                    val results = root.optJSONArray("results") ?: return@use null
+                    if (results.length() == 0) return@use null
 
-                var bestScore = Int.MIN_VALUE
-                var bestBackdrop: String? = null
-                var bestPoster: String? = null
-                val queryLower = cleanName.lowercase()
+                    var bestScore = Int.MIN_VALUE
+                    var bestBackdrop: String? = null
+                    var bestPoster: String? = null
+                    val queryLower = cleanName.lowercase()
 
-                for (i in 0 until results.length()) {
-                    val item = results.optJSONObject(i) ?: continue
-                    val backdropPath = item.optString("backdrop_path", "").takeIf { it.startsWith("/") }
-                    val posterPath = item.optString("poster_path", "").takeIf { it.startsWith("/") }
-                    if (backdropPath == null && posterPath == null) continue
+                    for (i in 0 until results.length()) {
+                        val item = results.optJSONObject(i) ?: continue
+                        val backdropPath = item.optString("backdrop_path", "").takeIf { it.startsWith("/") }
+                        val posterPath = item.optString("poster_path", "").takeIf { it.startsWith("/") }
+                        // Accept poster_path fallback whenever backdrop_path is null
+                        if (backdropPath == null && posterPath == null) continue
 
-                    var score = 0
-                    val origLang = item.optString("original_language", "").lowercase()
-                    if (origLang == "ta") score += 100
-                    val countries = item.optJSONArray("origin_country")
-                    if (countries != null) {
-                        for (c in 0 until countries.length()) {
-                            if (countries.optString(c).equals("IN", ignoreCase = true)) {
-                                score += 60
-                                break
+                        val origLang = item.optString("original_language", "").lowercase()
+                        var isIndia = false
+                        val countries = item.optJSONArray("origin_country")
+                        if (countries != null) {
+                            for (c in 0 until countries.length()) {
+                                if (countries.optString(c).equals("IN", ignoreCase = true)) {
+                                    isIndia = true
+                                    break
+                                }
                             }
                         }
-                    }
-                    val name = item.optString("name", "").lowercase()
-                    val origName = item.optString("original_name", "").lowercase()
-                    if (name == queryLower || origName == queryLower) score += 40
-                    else if (name.contains(queryLower) || queryLower.contains(name)) score += 20
-                    if (backdropPath != null) score += 15
-                    if (posterPath != null) score += 10
+                        if (strictIndian && origLang != "ta" && !isIndia) continue
 
-                    if (score > bestScore) {
-                        bestScore = score
-                        bestBackdrop = backdropPath?.let { "https://image.tmdb.org/t/p/w780$it" }
-                        bestPoster = posterPath?.let { "https://image.tmdb.org/t/p/w780$it" }
+                        var score = 0
+                        if (origLang == "ta") score += 100
+                        if (isIndia) score += 60
+                        val name = item.optString("name", "").lowercase()
+                        val origName = item.optString("original_name", "").lowercase()
+                        if (name == queryLower || origName == queryLower) score += 45
+                        else if (name.contains(queryLower) || queryLower.contains(name)) score += 25
+                        if (backdropPath != null) score += 15
+                        if (posterPath != null) score += 10
+                        // Favor top-ranked results slightly when scores tie
+                        score -= i
+
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestBackdrop = backdropPath?.let { "https://image.tmdb.org/t/p/w780$it" }
+                            bestPoster = posterPath?.let { "https://image.tmdb.org/t/p/w780$it" }
+                        }
+                    }
+
+                    if (bestBackdrop != null || bestPoster != null) {
+                        TmdbArtwork(
+                            backdropUrl = bestBackdrop,
+                            posterUrl = bestPoster,
+                            found = true,
+                            cachedAt = System.currentTimeMillis()
+                        )
+                    } else {
+                        null
                     }
                 }
+            }.getOrNull()
+        }
 
-                TmdbArtwork(
-                    backdropUrl = bestBackdrop,
-                    posterUrl = bestPoster,
-                    found = bestBackdrop != null || bestPoster != null,
-                    cachedAt = System.currentTimeMillis()
-                )
-            }
-        }.getOrNull()
+        // Pass 1: Tamil / Indian prioritized search
+        val regional = executeSearch(withTamilLang = true, strictIndian = true)
+        if (regional != null && regional.found) return@withContext regional
+
+        // Pass 2: Relaxed retry without language or IN filter — pick top result with any valid image
+        val relaxed = executeSearch(withTamilLang = false, strictIndian = false)
+        if (relaxed != null && relaxed.found) return@withContext relaxed
+
+        TmdbArtwork(found = false, cachedAt = System.currentTimeMillis())
     }
 
     suspend fun testTmdbConnection(userTokenOrKey: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {

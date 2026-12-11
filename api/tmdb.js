@@ -36,6 +36,16 @@ async function upstashCommand(args) {
   }
 }
 
+const TMDB_SHOW_ALIASES = {
+  "saregamapa seniors": "Sa Re Ga Ma Pa",
+  "super singer season 12": "Super Singer",
+  "tamizha tamizha s3": "Tamizha Tamizha",
+  "bigg boss tamil": "Bigg Boss Tamil",
+  "cooku with comali": "Cooku with Comali",
+  "neeya naana": "Neeya Naana",
+  "tamil idol": "Tamil Idol",
+};
+
 function normalizeTmdbQuery(raw) {
   let clean = String(raw || "").trim();
   if (!clean) return "";
@@ -55,6 +65,18 @@ function normalizeTmdbQuery(raw) {
     .replace(/\s+/g, " ")
     .trim();
   return clean;
+}
+
+function resolveTmdbQueryAlias(raw) {
+  const lowered = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (TMDB_SHOW_ALIASES[lowered]) return TMDB_SHOW_ALIASES[lowered];
+  const normalized = normalizeTmdbQuery(raw);
+  const normLower = normalized.toLowerCase();
+  if (TMDB_SHOW_ALIASES[normLower]) return TMDB_SHOW_ALIASES[normLower];
+  if (normLower.includes("saregamapa") || normLower.includes("sa re ga ma pa")) return "Sa Re Ga Ma Pa";
+  if (normLower.includes("super singer")) return "Super Singer";
+  if (normLower.includes("tamizha tamizha")) return "Tamizha Tamizha";
+  return normalized;
 }
 
 function toCacheSlug(normalized) {
@@ -95,20 +117,46 @@ function resolveTmdbCredential(req) {
   return { bearer: "", apiKey: "" };
 }
 
-function pickBestIndianOrTamilMatch(results) {
+function pickBestIndianOrTamilMatch(results, requireRegional) {
   if (!Array.isArray(results) || results.length === 0) return null;
   const withArt = results.filter((r) => r && (r.backdrop_path || r.poster_path));
-  const pool = withArt.length > 0 ? withArt : results;
+  if (withArt.length === 0) return null;
 
-  const tamilExact = pool.find((r) => r.original_language === "ta");
+  const tamilExact = withArt.find((r) => String(r.original_language || "").toLowerCase() === "ta");
   if (tamilExact) return tamilExact;
 
-  const indianOrigin = pool.find(
+  const indianOrigin = withArt.find(
     (r) => Array.isArray(r.origin_country) && r.origin_country.includes("IN")
   );
   if (indianOrigin) return indianOrigin;
 
-  return pool[0] || null;
+  if (requireRegional) return null;
+  return withArt[0] || null;
+}
+
+async function queryTmdbTv(cleanQuery, { bearer, apiKey }, languageParam) {
+  const params = new URLSearchParams({
+    query: cleanQuery,
+    include_adult: "false",
+    page: "1",
+  });
+  if (languageParam) params.set("language", languageParam);
+  if (!bearer && apiKey) {
+    params.set("api_key", apiKey);
+  }
+  const endpoint = `https://api.themoviedb.org/3/search/tv?${params.toString()}`;
+  const headers = { Accept: "application/json" };
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const resp = await fetch(endpoint, { headers, signal: controller.signal });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, status: resp.status, results: Array.isArray(data?.results) ? data.results : [] };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 module.exports = async function tmdbHandler(req, res) {
@@ -122,13 +170,13 @@ module.exports = async function tmdbHandler(req, res) {
   }
 
   const rawTitle = String(req.query?.title || req.query?.query || "").trim();
-  const cleanQuery = normalizeTmdbQuery(rawTitle);
+  const cleanQuery = resolveTmdbQueryAlias(rawTitle);
   if (!cleanQuery) {
     return res.status(400).json({ ok: false, found: false, error: "Missing title parameter" });
   }
 
   const slug = toCacheSlug(cleanQuery);
-  const cacheKey = `rasagulla:tmdb:v1:${slug}`;
+  const cacheKey = `rasagulla:tmdb:v3:${slug}`;
   const bypassCache = req.query?.refresh === "1";
 
   // 1. Check in-memory cache first
@@ -153,8 +201,8 @@ module.exports = async function tmdbHandler(req, res) {
   }
 
   // 3. Resolve TMDB credentials from env or Settings header
-  const { bearer, apiKey } = resolveTmdbCredential(req);
-  if (!bearer && !apiKey) {
+  const creds = resolveTmdbCredential(req);
+  if (!creds.bearer && !creds.apiKey) {
     return res.status(200).json({
       ok: true,
       found: false,
@@ -166,40 +214,32 @@ module.exports = async function tmdbHandler(req, res) {
   }
 
   try {
-    const params = new URLSearchParams({
-      query: cleanQuery,
-      include_adult: "false",
-      page: "1",
-    });
-    if (!bearer && apiKey) {
-      params.set("api_key", apiKey);
-    }
-
-    const endpoint = `https://api.themoviedb.org/3/search/tv?${params.toString()}`;
-    const headers = { Accept: "application/json" };
-    if (bearer) {
-      headers.Authorization = `Bearer ${bearer}`;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    const resp = await fetch(endpoint, { headers, signal: controller.signal });
-    clearTimeout(timer);
-
-    if (!resp.ok) {
+    // Pass 1: Tamil / Indian prioritized lookup
+    const pass1 = await queryTmdbTv(cleanQuery, creds, "ta-IN");
+    if (!pass1.ok) {
       return res.status(200).json({
         ok: false,
         found: false,
         configured: true,
         query: cleanQuery,
-        status: resp.status,
+        status: pass1.status,
         backdropUrl: null,
         posterUrl: null,
       });
     }
 
-    const data = await resp.json();
-    const match = pickBestIndianOrTamilMatch(data?.results);
+    let match = pickBestIndianOrTamilMatch(pass1.results, true);
+    // Pass 2: Relaxed retry without language/regional filter if Pass 1 had 0 valid image matches
+    if (!match) {
+      const pass2 = await queryTmdbTv(cleanQuery, creds, "");
+      if (pass2.ok) {
+        match = pickBestIndianOrTamilMatch(pass2.results, false);
+      }
+      if (!match) {
+        match = pickBestIndianOrTamilMatch(pass1.results, false);
+      }
+    }
+
     const backdropUrl = match?.backdrop_path ? `${TMDB_IMAGE_BASE}${match.backdrop_path}` : null;
     const posterUrl = match?.poster_path ? `${TMDB_IMAGE_BASE}${match.poster_path}` : null;
 
@@ -212,6 +252,7 @@ module.exports = async function tmdbHandler(req, res) {
       matchedName: match?.name || match?.original_name || null,
       backdropUrl,
       posterUrl,
+      isPosterFallback: !backdropUrl && Boolean(posterUrl),
       cachedAt: Date.now(),
     };
 
