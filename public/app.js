@@ -125,7 +125,21 @@ function loadJsonStorageSafe(key, fallback) {
   }
 }
 
-function normalizeTmdbShowName(raw) {
+function normalizeTmdbMovieName(raw) {
+  return String(raw || "")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, " ")
+    .replace(
+      /\b(?:19|20)\d{2}\b|\b(?:hdrip|web-dl|webrip|bluray|dvdscr|pre-?dvd|hdtc|camrip|1080p|720p|480p|x264|x265|hevc|aac|esub|hq|full|movie|watch|online|free|tamil|telugu|hindi|malayalam|kannada|dubbed)\b/gi,
+      " "
+    )
+    .replace(/[|•–—:()[\]]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeTmdbShowName(raw, isMovie = false) {
+  if (isMovie) return normalizeTmdbMovieName(raw);
   return String(raw || "")
     .replace(/\b\d{1,4}[-/]\d{1,2}[-/]\d{2,4}\b/g, " ")
     .replace(/\b(?:season|series|s)\s*\d+\b/gi, " ")
@@ -139,10 +153,11 @@ function normalizeTmdbShowName(raw) {
     .trim();
 }
 
-function resolveTmdbQueryAlias(raw) {
+function resolveTmdbQueryAlias(raw, isMovie = false) {
+  if (isMovie) return normalizeTmdbMovieName(raw);
   const lowered = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
   if (TMDB_SHOW_ALIASES[lowered]) return TMDB_SHOW_ALIASES[lowered];
-  const normalized = normalizeTmdbShowName(raw);
+  const normalized = normalizeTmdbShowName(raw, false);
   const normLower = normalized.toLowerCase();
   if (TMDB_SHOW_ALIASES[normLower]) return TMDB_SHOW_ALIASES[normLower];
   if (normLower.includes("saregamapa") || normLower.includes("sa re ga ma pa")) return "Sa Re Ga Ma Pa";
@@ -151,15 +166,17 @@ function resolveTmdbQueryAlias(raw) {
   return normalized;
 }
 
-function getTmdbCacheKey(showTitle) {
-  return normalizeTmdbShowName(showTitle)
+function getTmdbCacheKey(showTitle, isMovie = false) {
+  const slug = normalizeTmdbShowName(showTitle, isMovie)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+  if (!slug) return "";
+  return isMovie ? `mov-${slug}` : slug;
 }
 
-function getCachedTmdbArtwork(showTitle) {
-  const key = getTmdbCacheKey(showTitle);
+function getCachedTmdbArtwork(showTitle, isMovie = false) {
+  const key = getTmdbCacheKey(showTitle, isMovie);
   if (!key) return null;
   const entry = tmdbLocalCache[key];
   if (!entry) return null;
@@ -170,8 +187,8 @@ function getCachedTmdbArtwork(showTitle) {
   return entry;
 }
 
-function persistTmdbCacheEntry(showTitle, entry) {
-  const key = getTmdbCacheKey(showTitle);
+function persistTmdbCacheEntry(showTitle, entry, isMovie = false) {
+  const key = getTmdbCacheKey(showTitle, isMovie);
   if (!key) return;
   tmdbLocalCache[key] = { ...entry, cachedAt: Date.now() };
   try {
@@ -179,7 +196,7 @@ function persistTmdbCacheEntry(showTitle, entry) {
   } catch (_) {}
 }
 
-function pickBestTmdbTvMatch(results, cleanName, requireRegional = false) {
+function pickBestTmdbTvMatch(results, cleanName, requireRegional = false, isMovie = false) {
   if (!Array.isArray(results) || !results.length) return null;
   const queryLower = cleanName.toLowerCase();
   let best = null;
@@ -194,8 +211,8 @@ function pickBestTmdbTvMatch(results, cleanName, requireRegional = false) {
     let score = 0;
     if (isTamil) score += 100;
     if (isIndian) score += 60;
-    const name = String(item.name || "").toLowerCase();
-    const orig = String(item.original_name || "").toLowerCase();
+    const name = String((isMovie ? item.title : item.name) || item.title || item.name || "").toLowerCase();
+    const orig = String((isMovie ? item.original_title : item.original_name) || item.original_title || item.original_name || "").toLowerCase();
     if (name === queryLower || orig === queryLower) score += 40;
     else if (name.includes(queryLower) || queryLower.includes(name)) score += 20;
     if (bp) score += 15;
@@ -207,7 +224,7 @@ function pickBestTmdbTvMatch(results, cleanName, requireRegional = false) {
         backdropUrl: bp ? `https://image.tmdb.org/t/p/w780${bp}` : null,
         posterUrl: pp ? `https://image.tmdb.org/t/p/w780${pp}` : null,
         isPosterFallback: !bp && Boolean(pp),
-        matchedName: item.name || cleanName,
+        matchedName: (isMovie ? item.title : item.name) || item.title || item.name || cleanName,
       };
     }
   }
@@ -255,10 +272,13 @@ function resolveEpisodeCoverFallback(showTitle) {
   return null;
 }
 
-async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
-  const queryName = resolveTmdbQueryAlias(rawShowTitle);
-  const userCred = String(state.tmdbCredential || "").trim();
+async function fetchTmdbArtworkDirectOrProxy(rawShowTitle, isMovie = false) {
+  const queryName = resolveTmdbQueryAlias(rawShowTitle, isMovie);
+  const userCred = String(
+    state.tmdbCredential || window.__RASAGULLA_PUBLIC_ENV__?.TMDB_API_KEY || ""
+  ).trim();
   const isBearer = userCred.includes(".") || userCred.length > 48;
+  const searchSegment = isMovie ? "movie" : "tv";
 
   // Direct HTTPS TMDB v3 call on BOTH Web and APK (supports v3 API key OR v4 Bearer token directly; never touches /api/fetch)
   if (userCred) {
@@ -270,7 +290,7 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
       });
       if (withRegion) params.set("language", "ta-IN");
       if (!isBearer) params.set("api_key", userCred);
-      return `https://api.themoviedb.org/3/search/tv?${params.toString()}`;
+      return `https://api.themoviedb.org/3/search/${searchSegment}?${params.toString()}`;
     };
     const fetchOpts = isBearer
       ? { headers: { Authorization: `Bearer ${userCred}`, Accept: "application/json" }, referrerPolicy: "no-referrer" }
@@ -281,7 +301,7 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
     if (!resp1.ok) {
       throw new Error(data1?.status_message || `TMDB HTTP ${resp1.status}`);
     }
-    let match = pickBestTmdbTvMatch(data1?.results, queryName, true);
+    let match = pickBestTmdbTvMatch(data1?.results, queryName, true, isMovie);
     let totalCount = Array.isArray(data1?.results) ? data1.results.length : 0;
 
     if (!match) {
@@ -289,10 +309,10 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
       const data2 = await resp2.json().catch(() => ({}));
       if (resp2.ok) {
         totalCount = Math.max(totalCount, Array.isArray(data2?.results) ? data2.results.length : 0);
-        match = pickBestTmdbTvMatch(data2?.results, queryName, false);
+        match = pickBestTmdbTvMatch(data2?.results, queryName, false, isMovie);
       }
       if (!match) {
-        match = pickBestTmdbTvMatch(data1?.results, queryName, false);
+        match = pickBestTmdbTvMatch(data1?.results, queryName, false, isMovie);
       }
     }
 
@@ -303,7 +323,7 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
       posterUrl: match?.posterUrl || null,
       isPosterFallback: Boolean(match?.isPosterFallback),
       count: totalCount,
-      matchedName: match?.matchedName || data1?.results?.[0]?.name || queryName,
+      matchedName: match?.matchedName || data1?.results?.[0]?.title || data1?.results?.[0]?.name || queryName,
     };
   }
 
@@ -321,7 +341,7 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
   }
 
   // Optional Vercel server-env TMDB helper when server-side TMDB_API_KEY is configured in Vercel
-  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(queryName)}`);
+  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(queryName)}${isMovie ? "&type=movie" : ""}`);
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     throw new Error(data?.error || `TMDB HTTP ${resp.status}`);
@@ -366,11 +386,11 @@ function applyResolvedArtworkToDom(key, entry) {
   });
 }
 
-function requestTmdbArtworkForShow(showTitle, onResolved) {
-  const clean = normalizeTmdbShowName(showTitle);
-  const key = getTmdbCacheKey(clean);
+function requestTmdbArtworkForShow(showTitle, onResolved, isMovie = false) {
+  const clean = normalizeTmdbShowName(showTitle, isMovie);
+  const key = getTmdbCacheKey(showTitle, isMovie);
   if (!clean || !key) return;
-  const cached = getCachedTmdbArtwork(clean);
+  const cached = getCachedTmdbArtwork(showTitle, isMovie);
   if (cached) {
     if (cached.found && onResolved) onResolved(cached);
     return;
@@ -379,7 +399,7 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
     if (onResolved) TMDB_INFLIGHT.get(key).then((res) => res?.found && onResolved(res));
     return;
   }
-  const p = fetchTmdbArtworkDirectOrProxy(showTitle)
+  const p = fetchTmdbArtworkDirectOrProxy(showTitle, isMovie)
     .then((data) => {
       let entry = {
         found: Boolean(data?.found && (data?.backdropUrl || data?.posterUrl)),
@@ -388,14 +408,14 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
         isPosterFallback: Boolean(data?.isPosterFallback),
       };
       // If TMDB has no artwork (regional/new show like Second Love or Custom Library), pull latest episode thumbnail
-      if (!entry.found) {
+      if (!entry.found && !isMovie) {
         const epFallback = resolveEpisodeCoverFallback(showTitle);
         if (epFallback) {
           entry = epFallback;
         }
       }
       if (entry.found || data?.configured !== false) {
-        persistTmdbCacheEntry(clean, entry);
+        persistTmdbCacheEntry(showTitle, entry, isMovie);
       }
       if (entry.found) {
         applyResolvedArtworkToDom(key, entry);
@@ -404,9 +424,9 @@ function requestTmdbArtworkForShow(showTitle, onResolved) {
       return entry;
     })
     .catch(() => {
-      const epFallback = resolveEpisodeCoverFallback(showTitle);
+      const epFallback = !isMovie ? resolveEpisodeCoverFallback(showTitle) : null;
       if (epFallback) {
-        persistTmdbCacheEntry(clean, epFallback);
+        persistTmdbCacheEntry(showTitle, epFallback, false);
         applyResolvedArtworkToDom(key, epFallback);
         if (onResolved) onResolved(epFallback);
         return epFallback;
@@ -445,11 +465,12 @@ function renderTieredThumbnailMarkup({
   channelName = "",
   episodeBadge = "",
   preferPortrait = false,
+  isMovie = false,
 }) {
-  const tmdbKey = getTmdbCacheKey(showTitle);
-  const meta = SHOW_METADATA[showTitle];
+  const tmdbKey = getTmdbCacheKey(showTitle, isMovie);
+  const meta = isMovie ? null : SHOW_METADATA[showTitle];
   const primary = resolveDirectScrapedImageUrl(rawUrl);
-  const cachedTmdb = getCachedTmdbArtwork(showTitle);
+  const cachedTmdb = getCachedTmdbArtwork(showTitle, isMovie);
   const tmdbUrl = cachedTmdb?.found
     ? preferPortrait
       ? cachedTmdb.posterUrl || cachedTmdb.backdropUrl
@@ -462,7 +483,7 @@ function renderTieredThumbnailMarkup({
   const chosenUrl = primary || tmdbUrl || metaPoster;
   if (!primary && !cachedTmdb && tmdbKey) {
     // Trigger background TMDB + episode-cover lookup (updates DOM smoothly when resolved)
-    setTimeout(() => requestTmdbArtworkForShow(showTitle), 10);
+    setTimeout(() => requestTmdbArtworkForShow(showTitle, null, isMovie), 10);
   }
 
   if (chosenUrl) {
@@ -477,8 +498,9 @@ function renderTieredThumbnailMarkup({
         ${isPosterTopCrop ? 'class="tmdb-poster-top-crop"' : ""}
         data-tmdb-key="${escapeAttr(tmdbKey)}"
         data-tmdb-shape="${preferPortrait ? "poster" : "backdrop"}"
+        data-tmdb-type="${isMovie ? "movie" : "tv"}"
         data-ep-badge="${escapeAttr(episodeBadge)}"
-        onerror="window.__onImgErr(this, '${escapeAttr(showTitle)}', '${escapeAttr(channelName)}')"
+        onerror="window.__onImgErr(this, '${escapeAttr(showTitle)}', '${escapeAttr(channelName)}', ${isMovie ? "true" : "false"})"
       />
       ${
         isParentBackdropFallback && episodeBadge
@@ -492,14 +514,15 @@ function renderTieredThumbnailMarkup({
 }
 
 // 3-Tier Thumbnail Error Handler: Tier 1 Scraped -> Tier 2 TMDB Backdrop/Poster / Episode Cover -> Tier 3 Apple TV Editorial Fallback
-window.__onImgErr = function (imgEl, showTitle, channelName) {
+window.__onImgErr = function (imgEl, showTitle, channelName, isMovieArg = false) {
   if (!imgEl) return;
+  const isMovie = Boolean(isMovieArg || imgEl.dataset.tmdbType === "movie");
   const stage = Number(imgEl.dataset.fallbackStage || "0");
   const preferPortrait = imgEl.dataset.tmdbShape === "poster";
   const epBadge = imgEl.dataset.epBadge || "";
   if (stage === 0) {
     imgEl.dataset.fallbackStage = "1";
-    const cached = getCachedTmdbArtwork(showTitle);
+    const cached = getCachedTmdbArtwork(showTitle, isMovie);
     const tmdbUrl = cached?.found
       ? preferPortrait
         ? cached.posterUrl || cached.backdropUrl
@@ -512,7 +535,7 @@ window.__onImgErr = function (imgEl, showTitle, channelName) {
       imgEl.src = tmdbUrl;
       return;
     }
-    const meta = SHOW_METADATA[showTitle];
+    const meta = isMovie ? null : SHOW_METADATA[showTitle];
     if (meta?.poster && !meta.poster.startsWith("/sprites/")) {
       const safeMeta = resolveDirectScrapedImageUrl(meta.poster);
       if (safeMeta && imgEl.src !== safeMeta) {
@@ -520,7 +543,7 @@ window.__onImgErr = function (imgEl, showTitle, channelName) {
         return;
       }
     }
-    requestTmdbArtworkForShow(showTitle);
+    requestTmdbArtworkForShow(showTitle, null, isMovie);
   }
   if (stage >= 2) return;
   imgEl.dataset.fallbackStage = "2";
@@ -910,7 +933,7 @@ const INITIAL_EPISODES = [
     id: "bb-live-24x7-main",
     showName: "Bigg Boss Tamil",
     title: "Watch Live Stream: Bigg Boss Tamil Season 10 24/7",
-    date: "24/7 LIVE • 1080P 60FPS",
+    date: "24/7 LIVE • 1080P HD",
     thumbnailUrl: "https://www.1tamilcrow.net/wp-content/uploads/2026/09/bigg-boss-season-10-live-2026-768x432-1-420x237.jpg",
     episodePageUrl: "https://newcdn.tamils.click/live1channel/index.m3u8",
     seasonNumber: 10,
@@ -1091,6 +1114,7 @@ const state = {
   seasonPagination: null,
   emptySeasonIds: {},
   loadingSeason: false,
+  webInputMode: isNativePlatformRuntime() ? "dpad" : "pointer",
   heroIndex: 7, // Front Row Center: Thalapathy Vijay (Movie Catalog)
   ambientWashLayer: 0,
   tmdbCredential: loadJsonStorage("rasagulla_tmdb_cred_v1", ""),
@@ -1260,7 +1284,10 @@ function resolveDirectScrapedImageUrl(rawUrl) {
     : cleaned.startsWith("/wp-content/")
     ? `https://www.tamildhool.tech${cleaned}`
     : cleaned;
-  if (/tamildhool\.|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\./i.test(normalized)) {
+  if (
+    normalized.startsWith("http://") ||
+    /tamildhool\.|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\.|wp-content/i.test(normalized)
+  ) {
     if (isNativePlatformRuntime()) {
       return `https://wsrv.nl/?url=${encodeURIComponent(normalized)}&w=640&q=82`;
     }
@@ -1268,6 +1295,8 @@ function resolveDirectScrapedImageUrl(rawUrl) {
       ? "https://www.1tamilcrow.net/"
       : /5movierulz/i.test(normalized)
       ? "https://www.5movierulz.dentist/"
+      : /arivumani/i.test(normalized)
+      ? "https://www.arivumani.net/"
       : "https://www.tamildhool.tech/";
     return `/api/image?url=${encodeURIComponent(normalized)}&ref=${encodeURIComponent(refOrigin)}`;
   }
@@ -1515,8 +1544,17 @@ async function fetchLiveCatalog(silent = false, forceRefresh = false) {
 // Explicitly sets both DOM .focus() AND .tv-focused class so every TV browser
 // (JioSphere, TV Bro, Android TV WebView, Tizen, WebOS, Silk) shows the ring.
 // ============================================================================
+function syncWebModeClasses() {
+  const isWeb = isWebPlatformRuntime();
+  document.documentElement.classList.toggle("web-mode", isWeb);
+  document.documentElement.classList.toggle("dpad-active", !isWeb || state.webInputMode === "dpad");
+}
+
 function applyTvFocus(el, shouldScroll = false) {
   if (!el) return;
+  if (isWebPlatformRuntime() && state.webInputMode !== "dpad") {
+    return;
+  }
   document.querySelectorAll(".tv-focused").forEach((node) => {
     if (node !== el) node.classList.remove("tv-focused");
   });
@@ -1677,14 +1715,18 @@ function renderLeftRail() {
           .join("")}
       </nav>
 
-      <div class="rail-footer-hint">
-        Hold OK 1.2s<br/>Quick-Play
-      </div>
+      ${
+        isNativePlatformRuntime() || state.webInputMode === "dpad"
+          ? `<div class="rail-footer-hint">Hold OK 1.2s<br/>Quick-Play</div>`
+          : ""
+      }
     </aside>
   `;
 }
 
 function renderSleekTopBar() {
+  const webMode = isWebPlatformRuntime();
+  const hideAddLinksInMyList = webMode && state.activeTab === "mylist";
   const tabTitles = {
     home: "Pure Tamil TV, Serials & Cinema",
     shows: `All Shows & Seasons • ${state.selectedShow}`,
@@ -1711,20 +1753,24 @@ function renderSleekTopBar() {
       </div>
 
       <div class="tv-top-breadcrumb">
-        <span class="tv-top-kicker">OLED 60FPS</span>
+        <span class="tv-top-kicker">1080P HD</span>
         <span class="tv-top-title">${escapeHtml(tabTitles[state.activeTab] || tabTitles.home)}</span>
       </div>
 
       <div class="top-bar-actions">
-        <button
-          class="pill-action-btn"
+        ${
+          hideAddLinksInMyList
+            ? ""
+            : `<button
+          class="pill-action-btn top-add-links-mobile-hide"
           data-focusable
           data-focus-row="row-top-bar"
           data-focus-id="top-add-links-btn"
           onclick="window.__openAddLinksModal()"
         >
           <span>+ Add Show Links</span>
-        </button>
+        </button>`
+        }
 
         <button
           class="icon-glass-btn"
@@ -1916,6 +1962,8 @@ function renderClusterPortalHero() {
   // Subtle ambient wash capped at ~9% opacity so it never washes out neighboring characters
   const washGrad = `radial-gradient(ellipse 52% 48% at 50% 60%, ${focusedChar.accentHex}17 0%, ${focusedChar.accentHex}06 46%, transparent 74%)`;
   const hasNewEp = hasNewEpisodeForShow(focusedChar.targetShow);
+  const webMode = isWebPlatformRuntime();
+  const showHoldHint = !state.hasCompletedHoldOk && (isNativePlatformRuntime() || state.webInputMode === "dpad");
 
   return `
     <section class="ensemble-stage-section" aria-label="Interleaved 2-Row 10-Character Tamil Ensemble Stage">
@@ -1923,7 +1971,7 @@ function renderClusterPortalHero() {
       <div id="hero-wash-b" class="ensemble-ambient-wash-layer" style="background: ${washGrad};"></div>
 
       ${
-        !state.hasCompletedHoldOk
+        showHoldHint
           ? `
         <div class="ensemble-top-strip" id="hero-hold-hint-strip">
           <span class="cluster-top-pill">
@@ -1931,6 +1979,35 @@ function renderClusterPortalHero() {
             <span>Hold OK 1.2s for Quick-Play</span>
           </span>
         </div>
+      `
+          : ""
+      }
+
+      ${
+        webMode
+          ? `
+        <button
+          class="ensemble-edge-arrow left"
+          aria-label="Previous Character"
+          data-focusable
+          data-focus-row="row-hero"
+          data-focus-id="hero-prev-btn"
+          data-hero-stage="true"
+          onclick="window.__cycleHero(-1)"
+        >
+          ${ICONS.chevronLeft}
+        </button>
+        <button
+          class="ensemble-edge-arrow right"
+          aria-label="Next Character"
+          data-focusable
+          data-focus-row="row-hero"
+          data-focus-id="hero-next-btn"
+          data-hero-stage="true"
+          onclick="window.__cycleHero(1)"
+        >
+          ${ICONS.chevronRight}
+        </button>
       `
           : ""
       }
@@ -1981,7 +2058,9 @@ function renderClusterPortalHero() {
           </div>
 
           <div class="ensemble-hero-actions">
-            <button
+            ${
+              !webMode
+                ? `<button
               class="cluster-arrow-btn"
               aria-label="Previous Character"
               data-focusable
@@ -1991,7 +2070,9 @@ function renderClusterPortalHero() {
               onclick="window.__cycleHero(-1)"
             >
               ${ICONS.chevronLeft}
-            </button>
+            </button>`
+                : ""
+            }
 
             <button
               class="ensemble-primary-cta"
@@ -2020,7 +2101,9 @@ function renderClusterPortalHero() {
               ${focusedChar.targetShow === "Bigg Boss Tamil" ? `<span class="live-dot"></span><span>24/7 Live</span>` : `${ICONS.sparkle}<span>Quick-Play</span>`}
             </button>
 
-            <button
+            ${
+              !webMode
+                ? `<button
               class="cluster-arrow-btn"
               aria-label="Next Character"
               data-focusable
@@ -2030,7 +2113,9 @@ function renderClusterPortalHero() {
               onclick="window.__cycleHero(1)"
             >
               ${ICONS.chevronRight}
-            </button>
+            </button>`
+                : ""
+            }
           </div>
         </div>
       </div>
@@ -2180,7 +2265,7 @@ function renderQuickShelfModal() {
 
   return `
     <div class="shelf-modal-backdrop" onclick="if(event.target===this) window.__closeShelfModal()">
-      <div class="shelf-modal-sheet" role="dialog" aria-modal="true">
+      <div class="shelf-modal-sheet" role="dialog" aria-modal="true" onclick="event.stopPropagation()">
         <div class="section-header" style="margin-bottom:4px;">
           <div>
             <div style="font-size:11px; font-weight:800; color:${meta.accent}; text-transform:uppercase; letter-spacing:1px;">
@@ -2306,28 +2391,33 @@ function renderHomeHubView() {
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .slice(0, 10);
 
+  const webMode = isWebPlatformRuntime();
   return `
     <!-- Show Filter Pill Bar -->
-    <div class="show-pills-bar" role="tablist" aria-label="Show Filter">
-      ${showKeys
-        .map((key, idx) => {
-          const meta = SHOW_METADATA[key];
-          const isActive = state.selectedShow === key;
-          return `
-            <button
-              class="show-pill-btn ${isActive ? "active" : ""}"
-              data-show-key="${escapeAttr(key)}"
-              data-focusable
-              data-focus-row="row-show-pills"
-              data-focus-id="show-pill-${idx}"
-              onclick="window.__selectShowPill('${escapeAttr(key)}')"
-            >
-              ${ICONS.tv}
-              <span>${escapeHtml(meta.shortTitle)}</span>
-            </button>
-          `;
-        })
-        .join("")}
+    <div class="show-pills-wrap">
+      ${webMode ? `<button class="pills-scroll-paddle left" aria-label="Scroll shows left" onclick="window.__scrollRail('home-show-pills-bar', -1)">${ICONS.chevronLeft}</button>` : ""}
+      <div class="show-pills-bar" id="home-show-pills-bar" role="tablist" aria-label="Show Filter">
+        ${showKeys
+          .map((key, idx) => {
+            const meta = SHOW_METADATA[key];
+            const isActive = state.selectedShow === key;
+            return `
+              <button
+                class="show-pill-btn ${isActive ? "active" : ""}"
+                data-show-key="${escapeAttr(key)}"
+                data-focusable
+                data-focus-row="row-show-pills"
+                data-focus-id="show-pill-${idx}"
+                onclick="window.__selectShowPill('${escapeAttr(key)}')"
+              >
+                ${ICONS.tv}
+                <span>${escapeHtml(meta.shortTitle)}</span>
+              </button>
+            `;
+          })
+          .join("")}
+      </div>
+      ${webMode ? `<button class="pills-scroll-paddle right" aria-label="Scroll shows right" onclick="window.__scrollRail('home-show-pills-bar', 1)">${ICONS.chevronRight}</button>` : ""}
     </div>
 
     ${
@@ -2450,23 +2540,28 @@ function renderShowsHubView() {
       </div>
     </div>
 
-    <div class="show-pills-bar">
-      ${showKeys
-        .map(
-          (key, idx) => `
-        <button
-          class="show-pill-btn ${state.selectedShow === key ? "active" : ""}"
-          data-focusable
-          data-focus-row="row-shows-pills"
-          data-focus-id="shows-tab-pill-${idx}"
-          onclick="window.__selectShowPill('${escapeAttr(key)}')"
-        >
-          ${ICONS.tv}
-          <span>${escapeHtml(key)}</span>
-        </button>
-      `
-        )
-        .join("")}
+    <div class="show-pills-wrap">
+      ${isWebPlatformRuntime() ? `<button class="pills-scroll-paddle left" aria-label="Scroll shows left" onclick="window.__scrollRail('shows-show-pills-bar', -1)">${ICONS.chevronLeft}</button>` : ""}
+      <div class="show-pills-bar" id="shows-show-pills-bar" role="tablist" aria-label="All Shows">
+        ${showKeys
+          .map(
+            (key, idx) => `
+          <button
+            class="show-pill-btn ${state.selectedShow === key ? "active" : ""}"
+            data-show-key="${escapeAttr(key)}"
+            data-focusable
+            data-focus-row="row-shows-pills"
+            data-focus-id="shows-tab-pill-${idx}"
+            onclick="window.__selectShowPill('${escapeAttr(key)}')"
+          >
+            ${ICONS.tv}
+            <span>${escapeHtml(SHOW_METADATA[key]?.shortTitle || key)}</span>
+          </button>
+        `
+          )
+          .join("")}
+      </div>
+      ${isWebPlatformRuntime() ? `<button class="pills-scroll-paddle right" aria-label="Scroll shows right" onclick="window.__scrollRail('shows-show-pills-bar', 1)">${ICONS.chevronRight}</button>` : ""}
     </div>
 
     ${
@@ -2575,7 +2670,7 @@ function renderLiveStreamHubView() {
     <div class="section-header">
       <div class="section-title-group">
         <h1 class="section-title" style="font-size:22px;">${ICONS.live}<span>24/7 Live Broadcast Channels</span></h1>
-        <span class="section-badge">Real-Time 60fps HLS Feeds</span>
+        <span class="section-badge">Real-Time 1080p HLS Feeds</span>
       </div>
     </div>
     <div class="movies-grid-4col">
@@ -2854,7 +2949,7 @@ function renderAddShowLinksModal() {
 
   return `
     <div class="juicy-modal-backdrop" onclick="if(event.target===this) window.__closeAddLinksModal()">
-      <div class="juicy-modal-panel" role="dialog" aria-modal="true" aria-label="Add Show and Stream Links">
+      <div class="juicy-modal-panel" role="dialog" aria-modal="true" aria-label="Add Show and Stream Links" onclick="event.stopPropagation()">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
           <div>
             <div style="font-size:11px; font-weight:800; color:#38bdf8; letter-spacing:1px; text-transform:uppercase;">
@@ -3061,7 +3156,7 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
           rawUrl: ep.thumbnailUrl,
           showTitle: showName,
           channelName: channelLabel,
-          episodeBadge: ep.date || `S${ep.seasonNumber || 1}`,
+          episodeBadge: ep.isLiveStream ? "" : ep.date || `S${ep.seasonNumber || 1}`,
         })}
         <span class="media-badge-top ${ep.isLiveStream ? "media-badge-live" : ""}">
           ${escapeHtml(topPillLabel)}
@@ -3080,11 +3175,11 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
       <div class="media-card-body">
         <div class="media-card-title">${escapeHtml(ep.title)}</div>
         <div class="media-card-meta">
-          <span>${escapeHtml(ep.date || "Latest Broadcast")}</span>
+          <span class="media-card-date">${escapeHtml(ep.date || "Latest Broadcast")}</span>
           ${
             watched
               ? `<span class="watched-pill-badge" title="Completed"><span class="watched-emerald-dot"></span>Watched</span>`
-              : `<span style="color:var(--accent-rose); font-weight:600;">Play HD</span>`
+              : `<span class="card-play-hd-cta">Play HD</span>`
           }
         </div>
       </div>
@@ -3094,7 +3189,7 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
 
 function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
   const watched = isEpisodeWatched(mov.id);
-  const tmdbKey = getTmdbCacheKey(mov.title);
+  const tmdbKey = getTmdbCacheKey(mov.title, true);
   return `
     <button
       class="movie-poster-card"
@@ -3106,12 +3201,13 @@ function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
       onmouseenter="window.__prefetchEl(this)"
       onclick="window.__playMovieById('${escapeAttr(mov.id)}', '${escapeAttr(focusId)}')"
     >
-      <div class="movie-poster-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="poster">
+      <div class="movie-poster-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="poster" data-tmdb-type="movie">
         ${renderTieredThumbnailMarkup({
           rawUrl: mov.posterUrl,
           showTitle: mov.title,
           channelName: "Tamil Cinema",
           preferPortrait: true,
+          isMovie: true,
         })}
         <span class="media-badge-top">${escapeHtml(mov.qualityBadge || "1080p HD")}</span>
         <div class="media-play-badge-center">
@@ -3121,8 +3217,8 @@ function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
       <div class="media-card-body">
         <div class="media-card-title">${escapeHtml(mov.title)}</div>
         <div class="media-card-meta">
-          <span>${escapeHtml(mov.languageAndYear || "Tamil • 2026")}</span>
-          ${watched ? `<span class="watched-emerald-dot" title="Watched"></span>` : `<span style="color:var(--accent-cyan); font-weight:600;">Play HD</span>`}
+          <span class="media-card-date">${escapeHtml(mov.languageAndYear || "Tamil • 2026")}</span>
+          ${watched ? `<span class="watched-emerald-dot" title="Watched"></span>` : `<span class="card-play-hd-cta">Play HD</span>`}
         </div>
       </div>
     </button>
@@ -3349,7 +3445,7 @@ function renderSearchResultsMarkup() {
 function renderSearchModal() {
   return `
     <div class="modal-backdrop" onclick="if(event.target===this) window.__closeSearch()">
-      <div class="modal-card" style="max-width:740px; max-height:86dvh; overflow:hidden;">
+      <div class="modal-card" style="max-width:740px; max-height:86dvh; overflow:hidden;" onclick="event.stopPropagation()">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
           <div style="font-size:18px; font-weight:900;">Search Shows, Episodes &amp; Movies</div>
           <button
@@ -3584,7 +3680,7 @@ function renderPlayerHudMarkup() {
             <div style="display:flex; align-items:center; gap:8px;">
               <span class="live-dot"></span>
               <span style="font-size:12px; font-weight:900; letter-spacing:0.6px; color:#fff;">
-                LIVE BROADCAST • 1080P 60FPS REAL-TIME STREAM
+                LIVE BROADCAST • 1080P REAL-TIME STREAM
               </span>
             </div>
             <button
@@ -3897,6 +3993,21 @@ function renderPlayerModal() {
         ${renderPlayerHudMarkup()}
       </div>
 
+      ${
+        isWebPlatformRuntime()
+          ? `<button
+              type="button"
+              class="player-persistent-close"
+              aria-label="Close Player"
+              title="Close Player (Esc)"
+              onclick="window.__confirmClosePlayer()"
+            >
+              ${ICONS.close}
+              <span>Close</span>
+            </button>`
+          : ""
+      }
+
       <div id="rasagulla-upnext-slot">
         ${renderUpNextCardMarkup()}
       </div>
@@ -4100,7 +4211,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
     if (mediaItem.isLiveStream) {
       state.player.sources = [
         {
-          label: "Live Cam 1 • 1080p 60fps",
+          label: "Live Cam 1 • 1080p HD",
           url: "https://newcdn.tamils.click/live1channel/index.m3u8",
           rawUrl: "https://newcdn.tamils.click/live1channel/index.m3u8",
           type: "hls",
@@ -5375,16 +5486,28 @@ function setupSpatialDpadNavigation() {
     }
   });
 
-  // 2. Sync .tv-focused when user hovers with a TV Virtual Cursor / Air-Mouse
-  document.addEventListener("mouseover", (e) => {
-    const focusable = e.target?.closest?.("[data-focusable]");
-    if (focusable) {
-      document.querySelectorAll(".tv-focused").forEach((node) => {
-        if (node !== focusable) node.classList.remove("tv-focused");
-      });
-      focusable.classList.add("tv-focused");
-    }
-  });
+  // 2. Sync pointer vs D-Pad input mode cleanly
+  if (isWebPlatformRuntime()) {
+    const enterPointerMode = () => {
+      if (state.webInputMode !== "pointer") {
+        state.webInputMode = "pointer";
+        document.documentElement.classList.remove("dpad-active");
+        document.querySelectorAll(".tv-focused").forEach((node) => node.classList.remove("tv-focused"));
+      }
+    };
+    document.addEventListener("pointerdown", enterPointerMode, { passive: true });
+    document.addEventListener("mousemove", enterPointerMode, { passive: true });
+  } else {
+    document.addEventListener("mouseover", (e) => {
+      const focusable = e.target?.closest?.("[data-focusable]");
+      if (focusable) {
+        document.querySelectorAll(".tv-focused").forEach((node) => {
+          if (node !== focusable) node.classList.remove("tv-focused");
+        });
+        focusable.classList.add("tv-focused");
+      }
+    });
+  }
 
   // Pause heavy backdrop-filter recalculations briefly while scrolling on Android TV
   let scrollPerfTimer = null;
@@ -5411,6 +5534,12 @@ function setupSpatialDpadNavigation() {
     const isDown = e.key === "ArrowDown" || e.key === "Down" || e.keyCode === 40;
     const isLeft = e.key === "ArrowLeft" || e.key === "Left" || e.keyCode === 37;
     const isRight = e.key === "ArrowRight" || e.key === "Right" || e.keyCode === 39;
+    if (isWebPlatformRuntime() && (isUp || isDown || isLeft || isRight) && tag !== "input" && tag !== "textarea") {
+      if (state.webInputMode !== "dpad") {
+        state.webInputMode = "dpad";
+        document.documentElement.classList.add("dpad-active");
+      }
+    }
     const isEnter =
       e.key === "Enter" ||
       e.key === "NumpadEnter" ||
@@ -6480,11 +6609,11 @@ function renderSettingsDrawer() {
 
   return `
     <div class="settings-drawer-backdrop" onclick="if(event.target===this) window.__closeSettingsDrawer()">
-      <aside class="settings-drawer-panel" role="dialog" aria-modal="true" aria-label="Settings and App Updates">
+      <aside class="settings-drawer-panel" role="dialog" aria-modal="true" aria-label="Settings" onclick="event.stopPropagation()">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
           <div>
             <div style="font-size:11px; font-weight:600; color:#38bdf8; letter-spacing:0.08em; text-transform:uppercase;">
-              Rasagulla OLED • ${webMode ? "Vercel Web PWA" : "Android & TV"}
+              ${webMode ? "Rasagulla" : "Rasagulla • Android & TV"}
             </div>
             <h2 style="font-size:22px; font-weight:700; color:#fff; margin-top:2px;">Settings</h2>
           </div>
@@ -6501,31 +6630,39 @@ function renderSettingsDrawer() {
         </div>
 
         <div class="settings-grid-2col">
-          <!-- Left Column: Platform Runtime Status (Web) OR App Updates OTA (Native APK) -->
+          <!-- Left Column: Consumer Shortcuts & App Experience (Web) OR App Updates OTA (Native APK) -->
           <div class="settings-col">
             ${
               webMode
                 ? `
-              <div class="settings-section-card">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-                  <div style="font-size:15px; font-weight:700; color:#fff;">Platform &amp; Deployment</div>
-                  <span class="settings-version-pill tabular-nums">v${escapeHtml(APP_VERSION)}</span>
+              <div class="settings-section-card settings-card-fill">
+                <div style="font-size:15px; font-weight:700; color:#fff;">Playback Controls &amp; Shortcuts</div>
+
+                <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.55;">
+                  Control playback effortlessly on desktop or mobile. Swipe left/right on the Home stage to browse shows, or tap any character to preview episodes.
                 </div>
 
-                <div
-                  style="display:inline-flex; align-items:center; gap:8px; padding:9px 13px; border-radius:999px; background:rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.48); color:#34d399; font-size:12.5px; font-weight:700; align-self:flex-start;"
-                >
-                  <span style="width:8px; height:8px; border-radius:50%; background:#10b981; box-shadow:0 0 8px #10b981;"></span>
-                  <span>Web App · Auto-Synced via Vercel</span>
+                <div class="settings-shortcuts-list">
+                  <div class="settings-shortcut-row">
+                    <span>Play / Pause</span>
+                    <kbd>Space</kbd>
+                  </div>
+                  <div class="settings-shortcut-row">
+                    <span>Seek ±10 seconds</span>
+                    <kbd>← / →</kbd>
+                  </div>
+                  <div class="settings-shortcut-row">
+                    <span>Fullscreen / Mute</span>
+                    <kbd>F / M</kbd>
+                  </div>
+                  <div class="settings-shortcut-row">
+                    <span>Close Player or Modal</span>
+                    <kbd>Esc</kbd>
+                  </div>
                 </div>
 
-                <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
-                  Every push to GitHub deploys automatically to your Vercel Web &amp; PWA instance with serverless CORS extraction, Smart HLS manifest proxying, and direct TMDB HTTPS artwork.
-                </div>
-
-                <div style="padding:11px 13px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); font-size:11.5px; color:#cbd5e1; line-height:1.55;">
-                  <strong style="color:#fff;">Desktop Shortcuts:</strong> Space/Enter Play-Pause · ←/→ Seek 10s · F Fullscreen · M Mute · Esc Close<br/>
-                  <strong style="color:#fff;">Install PWA:</strong> Use Share → <em>Add to Home Screen</em> on iOS/Android for standalone OLED fullscreen.
+                <div style="padding:12px 14px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); font-size:12px; color:#cbd5e1; line-height:1.5; margin-top:auto;">
+                  <strong style="color:#fff;">Install as App:</strong> Use your browser&apos;s Share or Install menu → <em>Add to Home Screen</em> for a distraction-free fullscreen theater experience.
                 </div>
               </div>
             `
@@ -7258,6 +7395,7 @@ window.__clearThumbnailAndScraperCache = async function () {
 // ============================================================================
 
 document.addEventListener("DOMContentLoaded", () => {
+  syncWebModeClasses();
   preloadAllSprites();
   renderApp();
   setupSpatialDpadNavigation();

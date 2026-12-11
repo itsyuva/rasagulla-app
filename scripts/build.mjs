@@ -100,6 +100,10 @@ if (fs.existsSync(appJsPath)) {
   validateJsSyntax(fs.readFileSync(appJsPath, "utf8"), "public/app.js", false);
 }
 
+const publicTmdbKey = String(
+  process.env.VITE_TMDB_API_KEY || process.env.NEXT_PUBLIC_TMDB_API_KEY || ""
+).trim();
+
 const banner = `// ============================================================================
 // AUTO-GENERATED STATIC BUNDLE — DO NOT EDIT DIRECTLY
 // Built from src/utils/platform.ts, src/services/networkAdapter.ts,
@@ -108,6 +112,9 @@ const banner = `// =============================================================
 // ============================================================================
 (function () {
   "use strict";
+  window.__RASAGULLA_PUBLIC_ENV__ = Object.freeze({
+    TMDB_API_KEY: ${JSON.stringify(publicTmdbKey)},
+  });
 ${bundledSections.join("\n\n")}
 })();
 `;

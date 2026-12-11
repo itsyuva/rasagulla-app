@@ -1,0 +1,290 @@
+// ============================================================================
+// Rasagulla Vercel Serverless Function: /api/proxy
+// Universal HTML / JSON Fetch Proxy for Web Mode (Desktop + Mobile PWA).
+// Bypasses browser CORS for TamilDhool, luplaylu.com, Streamlare, Filelions &
+// Universal Extractor while enforcing strict SSRF protection.
+// ============================================================================
+
+import dns from "node:dns/promises";
+import net from "node:net";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+const DEFAULT_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024; // 5 MB text cap
+
+type VercelReq = IncomingMessage & {
+  query?: Record<string, string | string[] | undefined>;
+  body?: unknown;
+};
+
+type VercelRes = ServerResponse & {
+  status?: (code: number) => VercelRes;
+  json?: (payload: unknown) => VercelRes;
+  send?: (payload: string | Buffer) => VercelRes;
+};
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!clean) return true;
+
+  if (clean.startsWith("::ffff:")) {
+    const v4Part = clean.slice(7);
+    if (net.isIPv4(v4Part)) return isPrivateOrReservedIp(v4Part);
+  }
+
+  if (net.isIPv4(clean)) {
+    const parts = clean.split(".").map((n) => parseInt(n, 10));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+
+  if (net.isIPv6(clean)) {
+    if (clean === "::" || clean === "::1") return true;
+    if (clean.startsWith("fc") || clean.startsWith("fd")) return true;
+    if (/^fe[89ab]/i.test(clean)) return true;
+    if (clean.startsWith("ff")) return true;
+    return false;
+  }
+
+  return true;
+}
+
+async function validatePublicTargetUrl(
+  rawUrl: string
+): Promise<{ ok: boolean; statusCode?: number; parsed?: URL; error?: string }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, statusCode: 400, error: "Invalid URL format" };
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, statusCode: 400, error: "Only http:// and https:// URLs are permitted" };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, statusCode: 400, error: "Credentials in URL are not allowed" };
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata.google.internal"
+  ) {
+    return { ok: false, statusCode: 403, error: "Blocked private or local hostname" };
+  }
+
+  if (
+    host === "api.themoviedb.org" ||
+    host.endsWith(".themoviedb.org") ||
+    host === "image.tmdb.org" ||
+    host.endsWith(".tmdb.org")
+  ) {
+    return { ok: false, statusCode: 403, error: "TMDB requests must use direct HTTPS" };
+  }
+
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      return { ok: false, statusCode: 403, error: "Blocked private or loopback IP address" };
+    }
+    return { ok: true, parsed };
+  }
+
+  try {
+    const records = await dns.lookup(host, { all: true });
+    if (!records || records.length === 0) {
+      return { ok: false, statusCode: 400, error: "Unable to resolve target hostname" };
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        return { ok: false, statusCode: 403, error: "Target hostname resolves to a blocked private IP" };
+      }
+    }
+  } catch {
+    return { ok: false, statusCode: 502, error: "DNS lookup failed for target hostname" };
+  }
+
+  return { ok: true, parsed };
+}
+
+async function parseJsonBody(req: VercelReq): Promise<Record<string, unknown>> {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    return req.body as Record<string, unknown>;
+  }
+  if (typeof req.body === "string") {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk: Buffer | string) => {
+      raw += chunk.toString();
+      if (raw.length > 128 * 1024) raw = raw.slice(0, 128 * 1024);
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        resolve({});
+      }
+    });
+    req.on("error", () => resolve({}));
+  });
+}
+
+function sendJson(res: VercelRes, statusCode: number, payload: unknown): void {
+  res.statusCode = statusCode;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(payload));
+}
+
+export default async function handler(req: VercelReq, res: VercelRes): Promise<void> {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept, X-Requested-With");
+  res.setHeader("Access-Control-Expose-Headers", "X-Final-Url, X-Upstream-Status, Content-Type");
+
+  if (req.method === "OPTIONS") {
+    res.statusCode = 200;
+    res.end();
+    return;
+  }
+
+  if (req.method !== "POST" && req.method !== "GET") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed" });
+    return;
+  }
+
+  const body = req.method === "POST" ? await parseJsonBody(req) : {};
+  const queryUrl = Array.isArray(req.query?.url) ? req.query?.url[0] : req.query?.url;
+  const queryReferer = Array.isArray(req.query?.referer) ? req.query?.referer[0] : req.query?.referer;
+  const targetUrl = String(body.url || queryUrl || "").trim();
+
+  if (!targetUrl) {
+    sendJson(res, 400, { ok: false, error: "Missing required `url` parameter" });
+    return;
+  }
+
+  const check = await validatePublicTargetUrl(targetUrl);
+  if (!check.ok || !check.parsed) {
+    sendJson(res, check.statusCode || 400, { ok: false, error: check.error || "Invalid target URL" });
+    return;
+  }
+
+  const incomingHeaders =
+    body.headers && typeof body.headers === "object" ? (body.headers as Record<string, unknown>) : {};
+
+  const pickHeader = (name: string): string => {
+    const lower = name.toLowerCase();
+    for (const [k, v] of Object.entries(incomingHeaders)) {
+      if (k.toLowerCase() === lower && typeof v === "string") return v.trim();
+    }
+    return "";
+  };
+
+  const referer = pickHeader("referer") || String(queryReferer || "").trim() || `${check.parsed.origin}/`;
+  const origin =
+    pickHeader("origin") ||
+    (referer
+      ? (() => {
+          try {
+            return new URL(referer).origin;
+          } catch {
+            return check.parsed.origin;
+          }
+        })()
+      : check.parsed.origin);
+
+  const outboundHeaders: Record<string, string> = {
+    "User-Agent": pickHeader("user-agent") || DEFAULT_USER_AGENT,
+    Accept:
+      pickHeader("accept") ||
+      "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8",
+    "Accept-Language": pickHeader("accept-language") || "en-US,en;q=0.9",
+  };
+  if (referer) outboundHeaders.Referer = referer;
+  if (origin) outboundHeaders.Origin = origin;
+
+  const timeoutMs = Math.max(2000, Math.min(12000, Number(body.timeoutMs || 8500)));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    let currentUrl = check.parsed.toString();
+    let upstream: Response | null = null;
+    for (let hop = 0; hop < 5; hop += 1) {
+      const hopCheck = await validatePublicTargetUrl(currentUrl);
+      if (!hopCheck.ok || !hopCheck.parsed) {
+        sendJson(res, hopCheck.statusCode || 403, { ok: false, error: hopCheck.error || "Blocked redirect target" });
+        return;
+      }
+      upstream = await fetch(hopCheck.parsed.toString(), {
+        method: "GET",
+        headers: outboundHeaders,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const location = upstream.headers.get("location");
+        if (!location) break;
+        currentUrl = new URL(location, hopCheck.parsed.toString()).toString();
+        continue;
+      }
+      break;
+    }
+    if (!upstream) {
+      sendJson(res, 502, { ok: false, error: "No upstream response received" });
+      return;
+    }
+
+    const reader = upstream.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_RESPONSE_BYTES) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          chunks.push(value);
+        }
+      }
+    }
+
+    const buffer = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+    const contentType = upstream.headers.get("content-type") || "text/plain; charset=utf-8";
+
+    res.statusCode = upstream.status;
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("X-Final-Url", upstream.url || check.parsed.toString());
+    res.setHeader("X-Upstream-Status", String(upstream.status));
+    res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=180");
+    res.end(buffer);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Upstream fetch failed";
+    sendJson(res, 502, { ok: false, error: msg });
+  } finally {
+    clearTimeout(timer);
+  }
+}

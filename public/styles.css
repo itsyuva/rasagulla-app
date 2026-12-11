@@ -2836,3 +2836,472 @@ html, body {
   transition: width 0.2s ease;
 }
 
+/* ==========================================================================
+   VERCEL WEB & PWA SCOPED POLISH (.web-mode ONLY — ZERO APK IMPACT)
+   Protects Android Phone & Android TV APK pixel-for-pixel when !web-mode.
+   ========================================================================== */
+
+/* 1. Pointer vs D-Pad Focus Suppression (No permanently glowing Card #1 on Web) */
+html.web-mode:not(.dpad-active) [data-focusable]:focus:not(:focus-visible),
+html.web-mode:not(.dpad-active) [data-focusable].tv-focused {
+  transform: none !important;
+  box-shadow: none !important;
+  z-index: auto !important;
+}
+
+html.web-mode:not(.dpad-active) .media-card.tv-focused,
+html.web-mode:not(.dpad-active) .movie-poster-card.tv-focused {
+  border-color: var(--border-subtle) !important;
+}
+
+html.web-mode:not(.dpad-active) .media-card:hover {
+  border-color: var(--border-bright) !important;
+  transform: translateY(-2px);
+}
+
+html.web-mode:not(.dpad-active) .movie-poster-card:hover {
+  border-color: var(--border-bright) !important;
+  transform: translateY(-2px);
+}
+
+html.web-mode:not(.dpad-active) .pill-action-btn.tv-focused:not(.live-pill),
+html.web-mode:not(.dpad-active) .icon-glass-btn.tv-focused,
+html.web-mode:not(.dpad-active) .section-link-btn.tv-focused,
+html.web-mode:not(.dpad-active) .show-pill-btn.tv-focused:not(.active),
+html.web-mode:not(.dpad-active) .rail-nav-btn.tv-focused:not(.active) {
+  border-color: var(--border-subtle) !important;
+}
+
+html.web-mode:not(.dpad-active) .ensemble-primary-cta.tv-focused,
+html.web-mode:not(.dpad-active) .cluster-secondary-btn.tv-focused {
+  border-color: rgba(255, 255, 255, 0.26) !important;
+}
+
+/* Subtle OLED Dark Scrollbar on Web */
+html.web-mode .main-stage::-webkit-scrollbar,
+html.web-mode .settings-drawer-panel::-webkit-scrollbar,
+html.web-mode .juicy-modal-panel::-webkit-scrollbar,
+html.web-mode .modal-card::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html.web-mode .main-stage::-webkit-scrollbar-track,
+html.web-mode .settings-drawer-panel::-webkit-scrollbar-track,
+html.web-mode .juicy-modal-panel::-webkit-scrollbar-track,
+html.web-mode .modal-card::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html.web-mode .main-stage::-webkit-scrollbar-thumb,
+html.web-mode .settings-drawer-panel::-webkit-scrollbar-thumb,
+html.web-mode .juicy-modal-panel::-webkit-scrollbar-thumb,
+html.web-mode .modal-card::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+
+html.web-mode .main-stage::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.38);
+}
+
+/* 2. Desktop / Tablet Web Shell (>= 768px) */
+@media (min-width: 768px) {
+  html.web-mode,
+  html.web-mode body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  html.web-mode .app-shell {
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+  }
+
+  html.web-mode .tv-left-rail {
+    display: flex;
+    height: 100dvh;
+    overflow-y: auto;
+    padding: 18px 8px;
+  }
+
+  html.web-mode .brand-header {
+    padding: 10px 6px;
+    margin-bottom: 16px;
+  }
+
+  html.web-mode .tv-top-breadcrumb {
+    display: flex;
+  }
+
+  html.web-mode .mobile-brand,
+  html.web-mode .mobile-bottom-nav {
+    display: none;
+  }
+
+  html.web-mode .main-stage {
+    flex: 1;
+    height: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-bottom: 44px;
+  }
+
+  html.web-mode .sleek-top-bar {
+    flex-shrink: 0;
+  }
+}
+
+/* 3. Mobile Web Shell (< 768px, e.g., 390x844) */
+@media (max-width: 767px) {
+  html.web-mode,
+  html.web-mode body {
+    overflow-x: hidden;
+  }
+
+  html.web-mode .app-shell {
+    overflow-x: hidden;
+  }
+
+  html.web-mode .main-stage {
+    overflow-x: hidden;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html.web-mode .tv-left-rail,
+  html.web-mode .tv-top-breadcrumb,
+  html.web-mode .top-add-links-mobile-hide,
+  html.web-mode [data-focus-id="top-refresh-btn"],
+  html.web-mode [data-focus-id="top-live-btn"] {
+    display: none !important;
+  }
+
+  html.web-mode .mobile-brand {
+    display: flex;
+  }
+
+  html.web-mode .icon-glass-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  html.web-mode .mobile-bottom-nav {
+    display: flex;
+    height: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding: 0 8px env(safe-area-inset-bottom, 0px);
+  }
+
+  html.web-mode .mobile-nav-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+
+  html.web-mode .ensemble-edge-arrow,
+  html.web-mode .pills-scroll-paddle {
+    display: none !important;
+  }
+
+  html.web-mode .settings-drawer-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  html.web-mode .settings-drawer-panel {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    padding: 18px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 4. Hero Edge Navigation Arrows on Desktop Web */
+html.web-mode .ensemble-edge-arrow {
+  position: absolute;
+  top: 44%;
+  transform: translateY(-50%);
+  z-index: 42;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 10, 16, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.18s ease, background-color 0.18s ease;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+}
+
+html.web-mode .ensemble-edge-arrow.left {
+  left: 18px;
+}
+
+html.web-mode .ensemble-edge-arrow.right {
+  right: 18px;
+}
+
+html.web-mode .ensemble-stage-section:hover .ensemble-edge-arrow,
+html.web-mode .ensemble-edge-arrow:focus-visible {
+  opacity: 1;
+}
+
+html.web-mode .ensemble-edge-arrow:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: translateY(-50%) scale(1.06);
+}
+
+html.web-mode .ensemble-edge-arrow svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 5. Category Filter Pills Scroll Wrapper, Gradient Fade & Paddles */
+html.web-mode .show-pills-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+html.web-mode .show-pills-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  background: linear-gradient(90deg, rgba(5, 6, 10, 0) 0%, #05060a 92%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+html.web-mode .show-pills-wrap .show-pills-bar {
+  flex: 1;
+  min-width: 0;
+  padding-right: 48px;
+}
+
+html.web-mode .pills-scroll-paddle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 16, 26, 0.85);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  z-index: 3;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+html.web-mode .pills-scroll-paddle.left {
+  margin-right: 8px;
+}
+
+html.web-mode .pills-scroll-paddle.right {
+  margin-left: 6px;
+}
+
+html.web-mode .pills-scroll-paddle:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+html.web-mode .pills-scroll-paddle svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 6. Responsive Card Grid & Uniform Card Proportions */
+html.web-mode .movies-grid-4col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+@media (min-width: 640px) {
+  html.web-mode .movies-grid-4col {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (min-width: 1024px) {
+  html.web-mode .movies-grid-4col {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+
+html.web-mode .movies-grid-4col .media-card,
+html.web-mode .movies-grid-4col .movie-poster-card {
+  width: 100%;
+  height: 100%;
+}
+
+html.web-mode .media-card-meta {
+  gap: 8px;
+}
+
+html.web-mode .media-card-date {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.web-mode .card-play-hd-cta {
+  color: var(--accent-cyan);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* 7. Settings Shortcuts & Matched Card Heights */
+@media (min-width: 840px) {
+  html.web-mode .settings-grid-2col {
+    align-items: stretch;
+  }
+
+  html.web-mode .settings-col {
+    height: 100%;
+  }
+
+  html.web-mode .settings-card-fill {
+    flex: 1;
+  }
+}
+
+.settings-shortcuts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settings-shortcut-row:last-child {
+  border-bottom: none;
+}
+
+.settings-shortcut-row kbd {
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 8. Player Web Persistent Close Button & Mobile 390px Top Bar Protection */
+html.web-mode .player-persistent-close {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  right: 16px;
+  z-index: 150;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(10, 12, 20, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
+  transition: background-color 0.18s ease, transform 0.15s ease;
+}
+
+html.web-mode .player-persistent-close:hover {
+  background: rgba(229, 9, 20, 0.88);
+  transform: scale(1.03);
+}
+
+html.web-mode .player-persistent-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+html.web-mode .player-top-bar {
+  padding-right: 108px;
+}
+
+@media (max-width: 767px) {
+  html.web-mode .player-persistent-close span {
+    display: none;
+  }
+
+  html.web-mode .player-persistent-close {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    right: 12px;
+    top: max(12px, env(safe-area-inset-top, 0px));
+  }
+
+  html.web-mode .player-top-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-right: 54px;
+  }
+
+  html.web-mode .player-top-left {
+    width: 100%;
+    min-width: 0;
+  }
+
+  html.web-mode .player-top-right {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    justify-content: flex-start;
+    padding-bottom: 2px;
+  }
+
+  html.web-mode .player-top-right::-webkit-scrollbar {
+    display: none;
+  }
+
+  html.web-mode .player-icon-btn,
+  html.web-mode .player-aspect-pill {
+    min-height: 44px;
+  }
+
+  html.web-mode .player-icon-btn {
+    min-width: 44px;
+  }
+}
+
+

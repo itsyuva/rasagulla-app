@@ -33,6 +33,7 @@ function loadTsHandler(relPath) {
 }
 
 const catalogHandler = require("./api/catalog");
+const proxyHandler = loadTsHandler("./api/proxy.ts");
 const fetchHandler = loadTsHandler("./api/fetch.ts");
 const streamHandler = loadTsHandler("./api/stream.ts");
 const imageHandler = require("./api/image");
@@ -82,6 +83,9 @@ const server = http.createServer(async (req, res) => {
   req.query = parsed.query || {};
   const vRes = createVercelRes(res);
 
+  if (parsed.pathname === "/api/proxy") {
+    return proxyHandler(req, vRes);
+  }
   if (parsed.pathname === "/api/fetch") {
     return fetchHandler(req, vRes);
   }

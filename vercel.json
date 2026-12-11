@@ -32,6 +32,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/proxy", "destination": "/api/proxy.ts" },
     { "source": "/api/fetch", "destination": "/api/fetch.ts" },
     { "source": "/api/stream", "destination": "/api/stream.ts" },
     { "source": "/api/cutout", "destination": "/api/cutout.js" },

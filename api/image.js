@@ -1,5 +1,98 @@
+const dns = require("node:dns").promises;
+const net = require("node:net");
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+
+function isPrivateOrReservedIp(ip) {
+  if (!ip) return true;
+  const cleaned = String(ip).trim().toLowerCase();
+  if (cleaned === "::1" || cleaned === "::") return true;
+  if (cleaned.startsWith("::ffff:")) {
+    return isPrivateOrReservedIp(cleaned.slice(7));
+  }
+  const ipType = net.isIP(cleaned);
+  if (ipType === 4) {
+    const parts = cleaned.split(".").map((n) => parseInt(n, 10));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (ipType === 6) {
+    if (cleaned.startsWith("fc") || cleaned.startsWith("fd") || cleaned.startsWith("fe80")) return true;
+    return false;
+  }
+  return true;
+}
+
+async function assertPublicImageUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Unsupported protocol");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata.google.internal"
+  ) {
+    throw new Error("Blocked internal hostname");
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) throw new Error("Blocked private IP");
+    return parsed;
+  }
+  const lookups = await dns.lookup(host, { all: true, verbatim: true }).catch(() => []);
+  if (!lookups.length) throw new Error("DNS resolution failed");
+  for (const record of lookups) {
+    if (isPrivateOrReservedIp(record.address)) {
+      throw new Error("Blocked private DNS target");
+    }
+  }
+  return parsed;
+}
+
+async function fetchPublicImage(urlStr, headers, timeoutMs) {
+  let current = urlStr;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    await assertPublicImageUrl(current);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(current, {
+        headers,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get("location");
+        if (!location) return resp;
+        current = new URL(location, current).toString();
+        continue;
+      }
+      return resp;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error("Too many redirects");
+}
 
 function generateJuicyGlassTileSvg(title = "Rasagulla", subtitle = "TAMIL HD") {
   const safeTitle = String(title || "Rasagulla")
@@ -25,7 +118,6 @@ function generateJuicyGlassTileSvg(title = "Rasagulla", subtitle = "TAMIL HD") {
     <rect width="640" height="360" fill="url(#glow)"/>
     <rect x="28" y="28" width="168" height="30" rx="15" fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.20)"/>
     <text x="112" y="48" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" font-weight="600" text-anchor="middle" letter-spacing="0.8">${safeSub}</text>
-    <text x="32" y="280" fill="rgba(255,255,255,0.58)" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="13" font-weight="500" letter-spacing="1.2">RASAGULLA STREAMING</text>
     <text x="32" y="316" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="25" font-weight="700">${safeTitle}</text>
   </svg>`;
 }
@@ -47,67 +139,106 @@ function resolveReferer(rawUrl, explicitRef) {
   }
 }
 
+function sendFailure(res, { allowSvgFallback, title, show, status = 404, error = "Image unavailable" }) {
+  if (allowSvgFallback) {
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.status(200).send(generateJuicyGlassTileSvg(title, show));
+  }
+  res.setHeader("Cache-Control", "public, max-age=300");
+  return res.status(status).json({ ok: false, error });
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  const rawUrl = String(req.query.url || "").trim();
-  const explicitRef = String(req.query.ref || "").trim();
-  const title = req.query.title || "Rasagulla";
-  const show = req.query.show || "1080P HD";
+  const rawUrl = String(req.query?.url || "").trim();
+  const explicitRef = String(req.query?.ref || "").trim();
+  const title = req.query?.title || "Rasagulla";
+  const show = req.query?.show || "1080P HD";
+  const allowSvgFallback = String(req.query?.fallback || "").toLowerCase() === "svg";
 
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    return res.status(200).send(generateJuicyGlassTileSvg(title, show));
+    return sendFailure(res, { allowSvgFallback, title, show, status: 400, error: "Invalid image URL" });
+  }
+
+  try {
+    await assertPublicImageUrl(rawUrl);
+  } catch (err) {
+    return sendFailure(res, {
+      allowSvgFallback,
+      title,
+      show,
+      status: 403,
+      error: String(err?.message || "Blocked image URL"),
+    });
   }
 
   const referer = resolveReferer(rawUrl, explicitRef);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5500);
+  const httpsAttemptUrl = rawUrl.startsWith("http://") ? rawUrl.replace(/^http:\/\//i, "https://") : rawUrl;
+  const candidateUrls = httpsAttemptUrl !== rawUrl ? [httpsAttemptUrl, rawUrl] : [rawUrl];
 
   try {
-    // Attempt 1: Direct upstream fetch with accurate Referer + modern Chrome User-Agent
-    let upstream = await fetch(rawUrl, {
-      headers: {
-        "User-Agent": USER_AGENT,
-        Referer: referer,
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-      },
-      redirect: "follow",
-      signal: controller.signal,
-    }).catch(() => null);
+    let upstream = null;
+    for (const candidate of candidateUrls) {
+      // Attempt 1: Direct upstream with site Referer
+      upstream = await fetchPublicImage(
+        candidate,
+        {
+          "User-Agent": USER_AGENT,
+          Referer: referer,
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        },
+        4500
+      ).catch(() => null);
 
-    const directCt = upstream?.headers?.get("content-type") || "";
-    if (!upstream || !upstream.ok || !directCt.startsWith("image/")) {
-      // Attempt 2: wsrv.nl edge image relay
-      upstream = await fetch(`https://wsrv.nl/?url=${encodeURIComponent(rawUrl)}&w=640&q=82`, {
-        headers: { "User-Agent": USER_AGENT },
-        redirect: "follow",
-        signal: controller.signal,
-      }).catch(() => null);
+      const ct1 = (upstream?.headers?.get("content-type") || "").toLowerCase();
+      if (upstream && upstream.ok && ct1.startsWith("image/")) break;
+
+      // Attempt 2: Retry without Referer for strict origin/hotlink checks
+      upstream = await fetchPublicImage(
+        candidate,
+        {
+          "User-Agent": USER_AGENT,
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        },
+        4000
+      ).catch(() => null);
+
+      const ct2 = (upstream?.headers?.get("content-type") || "").toLowerCase();
+      if (upstream && upstream.ok && ct2.startsWith("image/")) break;
+      upstream = null;
     }
 
-    const contentType = upstream?.headers?.get("content-type") || "";
+    if (!upstream) {
+      // Attempt 3: wsrv.nl edge image relay
+      const wsrvResp = await fetchPublicImage(
+        `https://wsrv.nl/?url=${encodeURIComponent(rawUrl)}&w=640&q=82`,
+        {
+          "User-Agent": USER_AGENT,
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        },
+        4500
+      ).catch(() => null);
+      const wsrvCt = (wsrvResp?.headers?.get("content-type") || "").toLowerCase();
+      if (wsrvResp && wsrvResp.ok && wsrvCt.startsWith("image/")) {
+        upstream = wsrvResp;
+      }
+    }
+
+    const contentType = (upstream?.headers?.get("content-type") || "").toLowerCase();
     if (!upstream || !upstream.ok || !contentType.startsWith("image/")) {
-      res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
-      res.setHeader("Cache-Control", "public, max-age=3600");
-      return res.status(200).send(generateJuicyGlassTileSvg(title, show));
+      return sendFailure(res, { allowSvgFallback, title, show, status: 404, error: "Upstream image unavailable" });
     }
 
     const arrayBuffer = await upstream.arrayBuffer();
-    if (!arrayBuffer || arrayBuffer.byteLength < 64) {
-      res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
-      res.setHeader("Cache-Control", "public, max-age=3600");
-      return res.status(200).send(generateJuicyGlassTileSvg(title, show));
+    if (!arrayBuffer || arrayBuffer.byteLength < 64 || arrayBuffer.byteLength > MAX_IMAGE_BYTES) {
+      return sendFailure(res, { allowSvgFallback, title, show, status: 404, error: "Invalid image payload size" });
     }
 
     res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400");
     return res.status(200).send(Buffer.from(arrayBuffer));
   } catch {
-    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    return res.status(200).send(generateJuicyGlassTileSvg(title, show));
-  } finally {
-    clearTimeout(timer);
+    return sendFailure(res, { allowSvgFallback, title, show, status: 404, error: "Image proxy fetch failed" });
   }
 };

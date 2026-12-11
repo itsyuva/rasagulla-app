@@ -939,7 +939,7 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
         type: "iframe",
         hostPortal: getHostLabel(cleanUrl),
         playerRole: "backup",
-        playerEngine: "Sandboxed Embed",
+        playerEngine: "Web Embed",
         extractionStage: "stage-5-iframe-fallback",
       })
     );
@@ -1122,12 +1122,12 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
   if (!hasDirect && sources.length === 0) {
     pushUnique(
       buildSourceObject({
-        name: `${getHostLabel(cleanUrl)} • Sandboxed Player`,
+        name: `${getHostLabel(cleanUrl)} • Web Embed`,
         url: cleanUrl,
         type: "iframe",
         hostPortal: getHostLabel(cleanUrl),
         playerRole: "backup",
-        playerEngine: "Sandboxed Embed",
+        playerEngine: "Web Embed",
         extractionStage: "stage-5-iframe-fallback",
       })
     );

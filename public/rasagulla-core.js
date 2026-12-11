@@ -6,6 +6,9 @@
 // ============================================================================
 (function () {
   "use strict";
+  window.__RASAGULLA_PUBLIC_ENV__ = Object.freeze({
+    TMDB_API_KEY: "",
+  });
   // --- src/utils/platform.ts ---
 // ============================================================================
 // Rasagulla Platform Detection Layer (Dual-Target: Vercel Web PWA + Capacitor APK)
@@ -293,22 +296,33 @@ async function networkFetchText(
     }
   }
 
-  // 3. Vercel Web Mode: Route through POST /api/fetch serverless proxy
+  // 3. Vercel Web Mode: Route through POST /api/proxy serverless proxy (fallback /api/fetch)
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs + 1500);
+  const postPayload = JSON.stringify({
+    url: cleanUrl,
+    headers: mergedHeaders,
+    timeoutMs,
+  });
   try {
-    const resp = await fetch("/api/fetch", {
+    let resp = await fetch("/api/proxy", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        url: cleanUrl,
-        headers: mergedHeaders,
-        timeoutMs,
-      }),
+      body: postPayload,
       signal: controller.signal,
     });
+    if (resp.status === 404 || resp.status === 405) {
+      resp = await fetch("/api/fetch", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: postPayload,
+        signal: controller.signal,
+      });
+    }
     const finalUrl = resp.headers.get("x-final-url") || cleanUrl;
     const upstreamStatus = Number(resp.headers.get("x-upstream-status") || resp.status || 0);
     const contentType = resp.headers.get("content-type") || "";
@@ -1389,7 +1403,7 @@ async function resolveUniversalStreams(
         type: "iframe",
         hostPortal: getHostLabel(cleanUrl),
         playerRole: "backup",
-        playerEngine: "Sandboxed Embed",
+        playerEngine: "Web Embed",
         extractionStage: "stage-5-iframe-fallback",
       })
     );
@@ -1585,12 +1599,12 @@ async function resolveUniversalStreams(
   if (!hasDirect && sources.length === 0) {
     pushUnique(
       buildSourceObject({
-        name: `${getHostLabel(cleanUrl)} • Sandboxed Player`,
+        name: `${getHostLabel(cleanUrl)} • Web Embed`,
         url: cleanUrl,
         type: "iframe",
         hostPortal: getHostLabel(cleanUrl),
         playerRole: "backup",
-        playerEngine: "Sandboxed Embed",
+        playerEngine: "Web Embed",
         extractionStage: "stage-5-iframe-fallback",
       })
     );

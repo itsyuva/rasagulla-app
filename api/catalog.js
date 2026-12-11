@@ -14,11 +14,11 @@ const POSTERS = {
     "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F05%2Fssj11.jpg&w=540&q=82",
   neeyaNaana:
     "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2025%2F07%2Fnn.jpg&w=540&q=82",
-  secondLove: "/sprites/secondlove.webp",
-  danceJodi: "/sprites/supersinger.webp",
-  saregama: "/sprites/saregama.webp",
-  tamizha: "/sprites/tamizha.webp",
-  tamilIdol: "/sprites/tamilidol.webp",
+  secondLove: "",
+  danceJodi: "",
+  saregama: "",
+  tamizha: "",
+  tamilIdol: "",
 };
 
 const CATALOG_CACHE = new Map();
@@ -239,7 +239,7 @@ function pickHighestResFromSrcset(srcset = "", baseUrl = "") {
   return candidates[0]?.url || "";
 }
 
-function extractBestThumbnailFromBlock(block = "", baseUrl = "", pageOgImage = "", defaultPoster = POSTERS.biggBoss) {
+function extractBestThumbnailFromBlock(block = "", baseUrl = "", pageOgImage = "", defaultPoster = "") {
   const imgTags = block.match(/<img\b[^>]*>/gi) || [];
   for (const tag of imgTags) {
     const getAttr = (name) => {
@@ -266,16 +266,19 @@ function extractBestThumbnailFromBlock(block = "", baseUrl = "", pageOgImage = "
   return defaultPoster;
 }
 
-function sanitizeImageUrl(rawImg = "", defaultPoster = POSTERS.biggBoss, sourcePageUrl = "") {
+function sanitizeImageUrl(rawImg = "", defaultPoster = "", sourcePageUrl = "") {
   const trimmed = String(rawImg || "").replace(/[\r\n]+/g, "").trim();
   if (!trimmed || isPlaceholderImageUrl(trimmed)) return defaultPoster;
   if (trimmed.startsWith("/api/image") || trimmed.startsWith("/sprites/") || trimmed.startsWith("/assets/")) {
     return trimmed;
   }
-  if (trimmed.startsWith("https://wsrv.nl/")) return trimmed;
+  if (trimmed.startsWith("https://wsrv.nl/") || trimmed.startsWith("https://image.tmdb.org/")) return trimmed;
   const abs = normalizeAbsoluteImageUrl(trimmed, sourcePageUrl);
   if (!abs) return defaultPoster;
-  if (/tamildhool\.tech|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\./i.test(abs)) {
+  if (
+    abs.startsWith("http://") ||
+    /tamildhool\.|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\.|wp-content/i.test(abs)
+  ) {
     const refParam = sourcePageUrl ? `&ref=${encodeURIComponent(sourcePageUrl)}` : "";
     return `/api/image?url=${encodeURIComponent(abs)}${refParam}`;
   }
@@ -637,7 +640,7 @@ function getInitialEpisodesForUrl(showUrl = "") {
     {
       title: "Watch Live Stream: Bigg Boss Tamil Season 10 24/7",
       url: "https://newcdn.tamils.click/live1channel/index.m3u8",
-      dateStr: "24/7 LIVE • 1080P 60FPS",
+      dateStr: "24/7 LIVE • 1080P HD",
       thumbnailUrl: POSTERS.biggBossLive,
       isLiveStream: true,
       season: "10",
@@ -770,7 +773,7 @@ function parseMoviesFromHtml(html, baseUrl) {
     const rawTitle = decodeHtmlEntities(titleAttr || pText || "");
     if (!rawTitle) continue;
 
-    const imgUrl = extractBestThumbnailFromBlock(block, baseUrl, "", POSTERS.biggBoss);
+    const imgUrl = extractBestThumbnailFromBlock(block, baseUrl, "", "");
 
     const year = (rawTitle.match(/\b(202\d|201\d)\b/) || [])[1] || "2026";
     const quality = /hdrip/i.test(rawTitle)
@@ -883,7 +886,7 @@ function inferShowMetaFromUrl(targetUrl = "") {
   return {
     showTitle: prettyTitle,
     channel: detectChannelFromUrlOrTitle(targetUrl, prettyTitle),
-    defaultPoster: POSTERS.biggBoss,
+    defaultPoster: "",
   };
 }
 
@@ -977,7 +980,7 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
         {
           title: "Watch Live Stream: Bigg Boss Tamil 24/7",
           url: liveUrl1,
-          dateStr: "24/7 LIVE • 1080P 60FPS",
+          dateStr: "24/7 LIVE • 1080P HD",
           thumbnailUrl: POSTERS.biggBossLive,
           isLiveStream: true,
           season: "10",
