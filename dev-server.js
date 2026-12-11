@@ -2,10 +2,39 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const url = require("url");
+const Module = require("module");
+const vm = require("vm");
+
+function loadTsHandler(relPath) {
+  const absPath = path.join(__dirname, relPath);
+  const tsSource = fs.readFileSync(absPath, "utf8");
+  const stripped = Module.stripTypeScriptTypes(tsSource, {
+    mode: "strip",
+    sourceUrl: absPath,
+  });
+  // Convert ESM import/export syntax for lightweight local CommonJS execution
+  const cjsCode = stripped
+    .replace(
+      /^\s*import\s+([A-Za-z0-9_$]+)\s+from\s+["']([^"']+)["'];?\s*$/gm,
+      'const $1 = require("$2");'
+    )
+    .replace(
+      /^\s*import\s+\{([^}]+)\}\s+from\s+["']([^"']+)["'];?\s*$/gm,
+      'const {$1} = require("$2");'
+    )
+    .replace(/^\s*export\s+default\s+/gm, "module.exports = ")
+    .replace(/^\s*export\s+(async\s+function|function|const|let|var)\s+/gm, "$1 ");
+
+  const mod = { exports: {} };
+  const wrapper = Module.wrap(cjsCode);
+  const compiled = vm.runInThisContext(wrapper, { filename: absPath });
+  compiled(mod.exports, require, mod, absPath, path.dirname(absPath));
+  return typeof mod.exports === "function" ? mod.exports : mod.exports.default;
+}
 
 const catalogHandler = require("./api/catalog");
-const streamHandler = require("./api/stream");
-const proxyHandler = require("./api/proxy");
+const fetchHandler = loadTsHandler("./api/fetch.ts");
+const streamHandler = loadTsHandler("./api/stream.ts");
 const imageHandler = require("./api/image");
 const cutoutHandler = require("./api/cutout");
 const customLibraryHandler = require("./api/custom-library");
@@ -53,14 +82,14 @@ const server = http.createServer(async (req, res) => {
   req.query = parsed.query || {};
   const vRes = createVercelRes(res);
 
-  if (parsed.pathname === "/api/catalog") {
-    return catalogHandler(req, vRes);
+  if (parsed.pathname === "/api/fetch") {
+    return fetchHandler(req, vRes);
   }
   if (parsed.pathname === "/api/stream") {
     return streamHandler(req, vRes);
   }
-  if (parsed.pathname === "/api/proxy") {
-    return proxyHandler(req, vRes);
+  if (parsed.pathname === "/api/catalog") {
+    return catalogHandler(req, vRes);
   }
   if (parsed.pathname === "/api/image") {
     return imageHandler(req, vRes);
@@ -83,7 +112,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   let filePath = path.join(PUBLIC_DIR, parsed.pathname === "/" ? "index.html" : parsed.pathname);
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep) && filePath !== path.join(PUBLIC_DIR, "index.html")) {
     res.statusCode = 403;
     return res.end("Forbidden");
   }

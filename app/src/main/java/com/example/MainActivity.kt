@@ -166,6 +166,22 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
     val isTestingTmdb by viewModel.isTestingTmdb.collectAsStateWithLifecycle()
     val tmdbTestResult by viewModel.tmdbTestResult.collectAsStateWithLifecycle()
 
+    val exportBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportLibraryBackupToUri(context, uri)
+        }
+    }
+
+    val importBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLibraryBackupFromUri(context, uri)
+        }
+    }
+
     // Preload all 10 transparent 2x6 anime sprite sheets at app boot so TV focus never flickers
     LaunchedEffect(Unit) {
         SpriteSheetCache.preloadAll(
@@ -474,7 +490,9 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 statuses = extractionStatuses,
                 isExtracting = isExtractingLinks,
                 onDismiss = { viewModel.closeAddLinksDialog() },
-                onExtract = { rawText -> viewModel.extractCustomShowUrls(rawText) }
+                onExtract = { rawText -> viewModel.extractCustomShowUrls(rawText) },
+                onUpdateItemTitle = { url, title -> viewModel.updateExtractionItemTitle(url, title) },
+                onCommitLinks = { group, title -> viewModel.commitExtractedLinks(group, title) }
             )
         }
 
@@ -499,7 +517,15 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 onCycleDefaultAspect = { viewModel.cycleDefaultAspectMode() },
                 onToggleAutoNext = { viewModel.toggleAutoNext() },
                 onTmdbCredentialChange = { viewModel.updateTmdbCredential(it) },
-                onTestTmdbConnection = { viewModel.testTmdbConnection(it) }
+                onTestTmdbConnection = { viewModel.testTmdbConnection(it) },
+                onExportBackup = {
+                    val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US)
+                        .format(java.util.Date())
+                    exportBackupLauncher.launch("Rasagulla_Library_Backup_$stamp.json")
+                },
+                onImportBackup = {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
             )
         }
     }

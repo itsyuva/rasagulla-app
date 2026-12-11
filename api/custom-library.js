@@ -1,4 +1,5 @@
 const catalogHandler = require("./catalog");
+const { extractUniversalLibraryItem } = require("./universalExtractor");
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || "";
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || "";
@@ -45,14 +46,6 @@ async function saveCloudCustomShows(shows) {
   }
 }
 
-function makeShowId(url) {
-  let hash = 0;
-  for (let i = 0; i < url.length; i++) {
-    hash = ((hash << 5) - hash + url.charCodeAt(i)) | 0;
-  }
-  return `custom_${Math.abs(hash).toString(36)}`;
-}
-
 async function parseRequestBody(req) {
   if (req.body && typeof req.body === "object") return req.body;
   if (typeof req.body === "string") {
@@ -89,25 +82,20 @@ module.exports = async function handler(req, res) {
 
   const action = (req.query?.action || "").trim();
 
-  // Extract a single show URL dynamically (returns title, channel, cover, episodes, pagination)
+  // Extract a URL dynamically via Universal 5-Stage Extractor
   if (action === "extract") {
     const body = req.method === "POST" ? await parseRequestBody(req) : {};
     const targetUrl = String(body.url || req.query?.url || "").trim();
+    const fallbackIndex = Number(body.fallbackIndex || body.index || req.query?.index || 1) || 1;
     if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-      return res.status(400).json({ ok: false, error: "Please provide a valid http(s) show URL." });
+      return res.status(400).json({ ok: false, error: "Please provide a valid http(s) URL." });
     }
     try {
-      const scraped = await catalogHandler.scrapeDynamicShow(targetUrl);
-      const customShow = {
-        id: makeShowId(targetUrl),
-        title: scraped.title,
-        channel: scraped.channel,
-        coverArtwork: scraped.coverArtwork,
-        sourceUrl: targetUrl,
-        episodes: scraped.episodes,
-        pagination: scraped.pagination,
-        updatedAt: Date.now(),
-      };
+      const customShow = await extractUniversalLibraryItem(
+        targetUrl,
+        fallbackIndex,
+        (u) => catalogHandler.scrapeDynamicShow(u)
+      );
       return res.status(200).json({ ok: true, show: customShow });
     } catch (err) {
       return res.status(500).json({ ok: false, error: String(err?.message || "Extraction failed") });

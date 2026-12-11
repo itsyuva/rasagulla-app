@@ -96,7 +96,9 @@ data class StreamSource(
     val isDirectVideo: Boolean = true,
     val requestHeaders: Map<String, String> = emptyMap(),
     val role: PlayerEngineRole = PlayerEngineRole.MIRROR,
-    val engineLabel: String = "Direct"
+    val engineLabel: String = "Direct",
+    val isLive: Boolean = false,
+    val extractionStage: String = ""
 )
 
 @Serializable
@@ -145,22 +147,35 @@ data class CustomLibraryShow(
     val nextPageUrl: String? = null,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
-    fun toShow(): Show = Show(
-        id = id,
-        title = title,
-        subtitle = "$channel • ${episodes.size} extracted episodes",
-        channel = channel,
-        posterUrl = coverArtwork,
-        categoryUrl = sourceUrl,
-        badge = "CUSTOM",
-        isCustom = true,
-        seasons = listOf(ShowSeason("${id}_main", "Extracted Feed", sourceUrl, channel))
-    )
+    fun toShow(): Show {
+        val hasLive = episodes.any { it.isLive }
+        val countLabel = if (hasLive && episodes.size > 1) {
+            "${episodes.size} live channels"
+        } else if (hasLive) {
+            "Live Stream"
+        } else {
+            "${episodes.size} extracted ${if (episodes.size == 1) "video" else "episodes"}"
+        }
+        return Show(
+            id = id,
+            title = title,
+            subtitle = "$channel • $countLabel",
+            channel = channel,
+            posterUrl = coverArtwork,
+            categoryUrl = sourceUrl,
+            badge = if (hasLive) "LIVE" else "CUSTOM",
+            isLive = hasLive && episodes.size == 1,
+            isCustom = true,
+            directStreams = if (episodes.size == 1) episodes.first().directStreams else emptyList(),
+            seasons = listOf(ShowSeason("${id}_main", "Extracted Feed", sourceUrl, channel))
+        )
+    }
 }
 
 enum class ExtractionPhase {
     FETCHING,
     PARSING,
+    READY,
     ADDED,
     ERROR
 }
@@ -170,7 +185,13 @@ data class ExtractionStatusItem(
     val title: String,
     val phase: ExtractionPhase,
     val episodeCount: Int = 0,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val statusBadge: String = "",
+    val needsUserTitle: Boolean = false,
+    val thumbnailUrl: String = "",
+    val isLive: Boolean = false,
+    val editableTitle: String = title,
+    val extractedShow: CustomLibraryShow? = null
 )
 
 @Serializable

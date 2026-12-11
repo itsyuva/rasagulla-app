@@ -1,0 +1,1299 @@
+package com.example.repository
+
+import android.util.Base64
+import com.example.model.CustomLibraryShow
+import com.example.model.Episode
+import com.example.model.PlayerEngineRole
+import com.example.model.StreamExtractionStage
+import com.example.model.StreamSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import java.net.URI
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
+
+/**
+ * Rasagulla Universal 5-Stage Show & Stream Extractor (Android / OkHttp).
+ *
+ * Deterministic 5-stage pipeline:
+ *  - Stage 1: Direct Media (.m3u8, .mpd, .mp4, .webm, .mkv) & IPTV .m3u/.m3u8 playlists
+ *  - Stage 2: Known Embed Hosts (luplaylu.com, lulustream, streamwish, filemoon, vidhide,
+ *             doodstream, voe, streamtape, mixdrop, ok.ru, vk, dailymotion, vimeo,
+ *             streamlare/vcdnlare, namtamil/spirituallifewell) with pure-Kotlin Dean Edwards
+ *             P.A.C.K.E.R. unpacker (zero unsafe eval) and host-matched Referer/Origin headers
+ *  - Stage 3: Generic Webpage & Multi-Episode Show Scraper (BunnyCDN, VibrantPulseLab,
+ *             TeamsToday, og:video, JSON-LD VideoObject, recursive <iframe> up to depth 2)
+ *  - Stage 4: Live Stream & IPTV Auto-Detection (live HLS without #EXT-X-ENDLIST, DASH,
+ *             YouTube/Twitch/Kick live, multi-channel M3U packs)
+ *  - Stage 5: Clean Ad-Blocked Sandboxed Embed Fallback after 8s watchdog or anti-bot/DRM
+ */
+class UniversalExtractor(
+    private val httpClient: OkHttpClient
+) {
+    companion object {
+        const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        const val EXTRACTION_WATCHDOG_MS = 8_000L
+
+        private val KNOWN_EMBED_HOST_PATTERNS = listOf(
+            Regex("""luplaylu\.com""", RegexOption.IGNORE_CASE),
+            Regex("""lulustream\.""", RegexOption.IGNORE_CASE),
+            Regex("""luluvdo\.""", RegexOption.IGNORE_CASE),
+            Regex("""streamwish\.""", RegexOption.IGNORE_CASE),
+            Regex("""swishsrv\.""", RegexOption.IGNORE_CASE),
+            Regex("""hglink\.to""", RegexOption.IGNORE_CASE),
+            Regex("""filemoon\.""", RegexOption.IGNORE_CASE),
+            Regex("""vidhide""", RegexOption.IGNORE_CASE),
+            Regex("""minochinos\.com""", RegexOption.IGNORE_CASE),
+            Regex("""filelions\.""", RegexOption.IGNORE_CASE),
+            Regex("""morencius\.com""", RegexOption.IGNORE_CASE),
+            Regex("""dood(?:stream)?\.|d000d\.|ds2play\.|dood\.""", RegexOption.IGNORE_CASE),
+            Regex("""voe\.sx|voeunblock""", RegexOption.IGNORE_CASE),
+            Regex("""streamtape\.""", RegexOption.IGNORE_CASE),
+            Regex("""mixdrop\.""", RegexOption.IGNORE_CASE),
+            Regex("""ok\.ru""", RegexOption.IGNORE_CASE),
+            Regex("""vk\.com|vkvideo\.ru""", RegexOption.IGNORE_CASE),
+            Regex("""dailymotion\.com|dai\.ly""", RegexOption.IGNORE_CASE),
+            Regex("""vimeo\.com""", RegexOption.IGNORE_CASE),
+            Regex("""vcdnlare\.com|streamlare\.""", RegexOption.IGNORE_CASE),
+            Regex("""spirituallifewell\.com|namtamil\.com""", RegexOption.IGNORE_CASE),
+            Regex("""vibrantpulselab\.com""", RegexOption.IGNORE_CASE)
+        )
+
+        private val GENERIC_TITLES = setOf(
+            "", "loading", "loading...", "untitled", "video", "watch", "embed",
+            "player", "stream", "luplaylu", "lulustream", "streamwish", "filemoon",
+            "vidhide", "doodstream", "voe", "streamtape", "mixdrop", "ok.ru", "vk",
+            "dailymotion", "vimeo", "tamildhool", "tamil dhool", "1tamilcrow",
+            "tamilcrow", "5movierulz", "movierulz", "home", "index", "404",
+            "just a moment", "just a moment...", "attention required",
+            "vijay tv", "zee tamil", "sun tv", "sony vizha", "colors tamil",
+            "tamil tv", "tamil tv shows"
+        )
+    }
+
+    data class UniversalStreamResult(
+        val sources: List<StreamSource>,
+        val stage: String,
+        val isLive: Boolean = false,
+        val title: String = "",
+        val needsUserTitle: Boolean = false,
+        val thumbnailUrl: String = "",
+        val iptvChannels: List<Episode> = emptyList()
+    )
+
+    data class UniversalLibraryExtraction(
+        val show: CustomLibraryShow,
+        val statusBadge: String,
+        val needsUserTitle: Boolean,
+        val isLive: Boolean,
+        val extractionStage: String
+    )
+
+    data class PageMetadata(
+        val title: String,
+        val needsUserTitle: Boolean,
+        val thumbnailUrl: String
+    )
+
+    private val fastClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    fun isDirectMediaUrl(url: String): Boolean =
+        Regex("""\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
+
+    fun isIptvPlaylistUrl(url: String): Boolean =
+        Regex("""\.m3u8?(?:$|[?#&])""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
+
+    fun isLivePlatformUrl(url: String): Boolean =
+        Regex("""(?:youtube\.com/(?:live/|watch\?.*live|@[^/]+/live)|youtu\.be/|twitch\.tv/[a-zA-Z0-9_]+|kick\.com/[a-zA-Z0-9_-]+|live\d*channel|watch-live-stream)""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(url.trim())
+
+    fun isKnownEmbedHost(url: String): Boolean =
+        KNOWN_EMBED_HOST_PATTERNS.any { it.containsMatchIn(url) }
+
+    fun getOriginSafe(targetUrl: String): String = runCatching {
+        val uri = URI(targetUrl)
+        val scheme = uri.scheme ?: return@runCatching ""
+        val host = uri.host ?: return@runCatching ""
+        val port = if (uri.port > 0) ":${uri.port}" else ""
+        "$scheme://$host$port"
+    }.getOrDefault("")
+
+    fun getHostLabel(targetUrl: String): String = runCatching {
+        URI(targetUrl).host?.removePrefix("www.") ?: "Web"
+    }.getOrDefault("Web")
+
+    private fun looksLikeHashOrId(text: String): Boolean {
+        val clean = text.trim()
+        if (clean.length <= 2) return true
+        if (Regex("""^[a-z0-9_-]{6,40}$""", RegexOption.IGNORE_CASE).matches(clean) && !clean.contains(' ')) {
+            val hasDigit = clean.any { it.isDigit() }
+            val hasLetter = clean.any { it.isLetter() }
+            val looksUuid = Regex("""^[0-9a-f-]{16,}$""", RegexOption.IGNORE_CASE).matches(clean)
+            if (looksUuid || (hasDigit && hasLetter && !Regex("""^[A-Z][a-z]+\d+$""").matches(clean))) {
+                return true
+            }
+            if (!clean.contains('-') && !clean.contains('_') && clean.length >= 9 &&
+                !Regex("""[aeiou]{1,2}[bcdfghjklmnpqrstvwxyz]{1,2}[aeiou]""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun stripTitleSuffixes(raw: String): String {
+        return raw
+            .replace(Regex("""<[^>]+>"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .replace(
+                Regex(
+                    """\s*[-|–—:]\s*(?:Watch\s+Online.*|Full\s+(?:Episode|Movie|Video).*|Luplaylu.*|LuluStream.*|StreamWish.*|FileMoon.*|VidHide.*|DoodStream.*|StreamTape.*|MixDrop.*|TamilDhool.*|1TamilCrow.*|5MovieRulz.*|OK\.RU.*|Dailymotion.*|Vimeo.*)$""",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
+            .replace(Regex("""^(?:Watch|Stream|Download|Embed|Category|Tag|Archives?|Show)\s*:?\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\b(?:Archives?|Watch\s+Online|Full\s+Episodes?)\b.*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    fun isReadableTitle(candidate: String): Boolean {
+        val clean = stripTitleSuffixes(candidate)
+        if (clean.length < 3 || clean.length > 140) return false
+        val lower = clean.lowercase()
+        if (lower in GENERIC_TITLES) return false
+        if (Regex("""^loading\.{0,3}$""", RegexOption.IGNORE_CASE).matches(lower)) return false
+        if (Regex("""^(?:error|403|404|502|503|access denied|cloudflare)\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
+            return false
+        }
+        if (Regex("""(?:disable\s+console|devtools|adblock|enable\s+javascript|please\s+wait|checking\s+your\s+browser|browser\s+not\s+supported)""", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
+            return false
+        }
+        if (looksLikeHashOrId(clean)) return false
+        return true
+    }
+
+    fun deriveFallbackTitle(targetUrl: String, fallbackIndex: Int = 1): Pair<String, Boolean> {
+        runCatching {
+            val path = URI(targetUrl).rawPath.orEmpty()
+            val segments = path.split('/')
+                .map { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it).trim() }
+                .filter {
+                    it.isNotBlank() &&
+                        !Regex("""^(?:e|v|d|f|embed|watch|video|videos|play|player|live|hls|page|\d+)$""", RegexOption.IGNORE_CASE)
+                            .matches(it)
+                }
+            for (segRaw in segments.asReversed()) {
+                val seg = segRaw.replace(Regex("""\.(?:html?|php|m3u8?|mpd|mp4|webm|mkv)$""", RegexOption.IGNORE_CASE), "")
+                if (seg.isBlank() || looksLikeHashOrId(seg)) continue
+                val pretty = seg.split('-', '_')
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ") { part ->
+                        if (Regex("""^s\d+$""", RegexOption.IGNORE_CASE).matches(part)) {
+                            "Season ${part.drop(1)}"
+                        } else {
+                            part.replaceFirstChar { c -> c.uppercase() }
+                        }
+                    }
+                if (isReadableTitle(pretty)) {
+                    return pretty to false
+                }
+            }
+        }
+        return "Custom Video $fallbackIndex" to true
+    }
+
+    fun extractPageMetadata(
+        html: String,
+        targetUrl: String,
+        unpackedText: String = "",
+        fallbackIndex: Int = 1
+    ): PageMetadata {
+        val doc = Jsoup.parse(html, targetUrl)
+        val combined = "$html\n$unpackedText"
+
+        // Priority 1: og:title / twitter:title / meta[name=title]
+        val ogTitle = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim().orEmpty()
+        val metaTitle = doc.selectFirst("meta[name=title], meta[name=twitter:title]")?.attr("content")?.trim().orEmpty()
+
+        // Priority 2: semantic h1 -> any h1 -> JSON-LD VideoObject name -> <title>
+        val semanticSelectors = listOf(
+            "h1.page-title", "h1.entry-title", "h1.archive-title",
+            "h1.td-page-title", "h1.jeg_cat_title", "h1.video-title", "main h1", "article h1"
+        )
+        val semanticH1 = semanticSelectors.asSequence()
+            .mapNotNull { doc.selectFirst(it)?.text()?.trim() }
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+        val allH1s = doc.select("h1").map { it.text().trim() }
+        val jsonLdName = Regex(""""@type"\s*:\s*"VideoObject"[\s\S]{0,600}?"name"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1).orEmpty()
+        val titleTag = doc.title().trim()
+
+        val candidates = buildList {
+            add(ogTitle)
+            add(metaTitle)
+            add(semanticH1)
+            addAll(allH1s)
+            add(jsonLdName)
+            add(titleTag)
+        }
+
+        var chosenTitle = ""
+        var needsUserTitle = false
+        for (cand in candidates) {
+            val cleaned = stripTitleSuffixes(cand)
+            if (isReadableTitle(cleaned)) {
+                chosenTitle = cleaned
+                break
+            }
+        }
+
+        if (chosenTitle.isBlank()) {
+            val (fallback, needsInput) = deriveFallbackTitle(targetUrl, fallbackIndex)
+            chosenTitle = fallback
+            needsUserTitle = needsInput
+        }
+
+        // Thumbnail priority: og:image -> twitter:image -> JWPlayer image:"..." -> <video poster>
+        val rawThumbs = listOf(
+            doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty(),
+            doc.selectFirst("meta[name=twitter:image]")?.attr("content").orEmpty(),
+            Regex("""["']?image["']?\s*[:=]\s*["'](https?://[^"'\s\\]+\.(?:jpg|jpeg|png|webp)[^"'\s\\]*)["']""", RegexOption.IGNORE_CASE)
+                .find(combined)?.groupValues?.get(1).orEmpty(),
+            doc.selectFirst("video[poster]")?.absUrl("poster").orEmpty(),
+            Regex("""poster\s*[:=]\s*["'](https?://[^"'\s\\]+)["']""", RegexOption.IGNORE_CASE)
+                .find(combined)?.groupValues?.get(1).orEmpty()
+        )
+        val thumbnail = rawThumbs.firstNotNullOfOrNull { raw ->
+            normalizeUrl(raw.replace("\\/", "/"), targetUrl).takeIf { isValidPosterUrl(it) }
+        }.orEmpty()
+
+        return PageMetadata(
+            title = chosenTitle,
+            needsUserTitle = needsUserTitle,
+            thumbnailUrl = thumbnail
+        )
+    }
+
+    private fun isValidPosterUrl(url: String): Boolean {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        val lower = url.lowercase()
+        return !lower.contains("blank.gif") &&
+            !lower.contains("1x1") &&
+            !lower.contains("spacer") &&
+            !lower.contains("placeholder")
+    }
+
+    private fun normalizeUrl(raw: String, baseUrl: String): String {
+        val clean = raw.trim()
+        if (clean.isBlank()) return ""
+        return when {
+            clean.startsWith("http://") || clean.startsWith("https://") -> clean
+            clean.startsWith("//") -> "https:$clean"
+            else -> runCatching { URI(baseUrl).resolve(clean).toString() }.getOrDefault("")
+        }
+    }
+
+    /**
+     * Pure-Kotlin Dean Edwards P.A.C.K.E.R. unpacker — ZERO unsafe eval().
+     * Decodes all eval(function(p,a,c,k,e,d){...}('payload', radix, count, 'sym|tab'.split('|'))) blocks.
+     */
+    fun unpackAllPackerBlocks(html: String): String {
+        if (!html.contains("eval(function(p,a,c,k,e,")) return ""
+        val sb = StringBuilder()
+        var searchIdx = 0
+
+        while (true) {
+            val markerIdx = html.indexOf("eval(function(p,a,c,k,e,", searchIdx)
+            if (markerIdx == -1) break
+            val bodyStart = html.indexOf("return p}", markerIdx)
+            if (bodyStart == -1) {
+                searchIdx = markerIdx + 24
+                continue
+            }
+            val openArgsIdx = html.indexOf("(", bodyStart + 9)
+            if (openArgsIdx == -1) {
+                searchIdx = bodyStart + 9
+                continue
+            }
+
+            val quoteChar = html.getOrNull(openArgsIdx + 1)
+            if (quoteChar != '\'' && quoteChar != '"') {
+                searchIdx = openArgsIdx + 1
+                continue
+            }
+
+            // Parse escaped payload string
+            var i = openArgsIdx + 2
+            val payloadBuilder = StringBuilder()
+            while (i < html.length) {
+                val ch = html[i]
+                if (ch == '\\' && i + 1 < html.length) {
+                    val next = html[i + 1]
+                    when (next) {
+                        '\'', '"', '\\' -> payloadBuilder.append(next)
+                        'n' -> payloadBuilder.append('\n')
+                        'r' -> payloadBuilder.append('\r')
+                        't' -> payloadBuilder.append('\t')
+                        else -> payloadBuilder.append(next)
+                    }
+                    i += 2
+                    continue
+                }
+                if (ch == quoteChar) {
+                    i += 1
+                    break
+                }
+                payloadBuilder.append(ch)
+                i += 1
+            }
+
+            val rest = html.substring(i, minOf(html.length, i + 200_000))
+            val tailMatch = Regex(
+                """^\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])((?:\\.|(?!\3).)*)\3\.split\(\s*['"]\|['"]\s*\)""",
+                setOf(RegexOption.DOT_MATCHES_ALL)
+            ).find(rest)
+
+            if (tailMatch == null) {
+                searchIdx = i
+                continue
+            }
+
+            val radix = tailMatch.groupValues[1].toIntOrNull() ?: 36
+            val count = tailMatch.groupValues[2].toIntOrNull() ?: 0
+            val symtab = tailMatch.groupValues[4].split('|')
+            val payload = payloadBuilder.toString()
+
+            val unpacked = Regex("""\b\w+\b""").replace(payload) { wordMatch ->
+                val token = wordMatch.value
+                val idx = decodePackerBase(token, radix)
+                if (idx in 0 until count && idx < symtab.size && symtab[idx].isNotEmpty()) {
+                    symtab[idx]
+                } else {
+                    token
+                }
+            }
+            sb.append(unpacked).append('\n')
+            searchIdx = i + tailMatch.range.last + 1
+        }
+
+        return sb.toString()
+    }
+
+    private fun decodePackerBase(token: String, radix: Int): Int {
+        val alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        var value = 0
+        for (ch in token) {
+            val digit = alphabet.indexOf(ch)
+            if (digit < 0 || digit >= radix) return -1
+            value = value * radix + digit
+        }
+        return value
+    }
+
+    /**
+     * Extract direct playable media URLs from raw HTML + unpacked JWPlayer/Clappr/VideoJS scripts
+     * and inline atob("...") base64 payloads.
+     */
+    fun extractStreamUrlsFromText(
+        text: String,
+        embedReferer: String,
+        labelPrefix: String,
+        stageName: String
+    ): List<StreamSource> {
+        val normalized = text
+            .replace("\\/", "/")
+            .replace("\\u0026", "&")
+            .replace("&amp;", "&")
+
+        val origin = getOriginSafe(embedReferer)
+        val headers = buildMap {
+            put("User-Agent", DESKTOP_USER_AGENT)
+            if (embedReferer.startsWith("http")) put("Referer", embedReferer)
+            if (origin.startsWith("http")) put("Origin", origin)
+        }
+
+        val candidates = linkedSetOf<String>()
+
+        fun addCandidate(rawUrl: String) {
+            val clean = rawUrl.trim().trimEnd(',', ';', ')', ']', '"', '\'')
+            if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
+            val lower = clean.lowercase()
+            if (Regex("""\.(?:jpg|jpeg|png|webp|gif|svg|css|js|vtt|srt|ico|woff2?|ttf)(?:$|[?#])""").containsMatchIn(lower)) {
+                return
+            }
+            if (lower.contains("thumb") && !isDirectMediaUrl(lower)) return
+            candidates.add(clean)
+        }
+
+        // 1. Structured player configs: file:"...", src:"...", hlsManifestUrl:"..."
+        val structuredPatterns = listOf(
+            Regex("""["']?(?:file|src|source|hls|streamUrl|hlsManifestUrl|manifestUrl|video_url|url)["']?\s*[:=]\s*["'](https?://[^"'\s<>\\]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^"'\s<>\\]*)?)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<source[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<video[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE)
+        )
+        for (rx in structuredPatterns) {
+            rx.findAll(normalized).forEach { addCandidate(it.groupValues[1]) }
+        }
+
+        // 2. Direct media regex scan
+        Regex("""https?://[^\s"'<>\\`]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^\s"'<>\\`]*)?""", RegexOption.IGNORE_CASE)
+            .findAll(normalized)
+            .forEach { addCandidate(it.value) }
+
+        // 3. Safe base64 atob("...") decoding
+        Regex("""atob\(\s*["']([A-Za-z0-9+/=]{16,})["']\s*\)""").findAll(normalized).forEach { match ->
+            runCatching {
+                val decoded = String(Base64.decode(match.groupValues[1], Base64.DEFAULT), Charsets.UTF_8)
+                if (decoded.startsWith("http://") || decoded.startsWith("https://")) {
+                    if (isDirectMediaUrl(decoded)) addCandidate(decoded)
+                }
+            }
+        }
+
+        return candidates.mapIndexed { idx, url ->
+            val lower = url.lowercase()
+            val extLabel = when {
+                lower.contains(".m3u8") -> "HLS HD"
+                lower.contains(".mpd") -> "DASH HD"
+                lower.contains(".webm") -> "WEBM HD"
+                lower.contains(".mkv") -> "MKV HD"
+                else -> "MP4 HD"
+            }
+            StreamSource(
+                label = if (idx == 0) "$labelPrefix ($extLabel)" else "$labelPrefix ${idx + 1} ($extLabel)",
+                url = url,
+                quality = extLabel,
+                isDirectVideo = true,
+                requestHeaders = headers,
+                role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                engineLabel = labelPrefix,
+                isLive = false,
+                extractionStage = stageName
+            )
+        }
+    }
+
+    /**
+     * Parses multi-channel IPTV .m3u / .m3u8 playlists (#EXTINF + tvg-logo) OR detects live HLS media playlists.
+     */
+    fun parseM3uPlaylist(
+        body: String,
+        sourceUrl: String
+    ): Triple<List<Episode>, Boolean, Boolean> {
+        val trimmed = body.trim()
+        if (!trimmed.startsWith("#EXTM3U")) {
+            return Triple(emptyList(), false, false)
+        }
+
+        val isHlsMediaPlaylist = trimmed.contains("#EXT-X-TARGETDURATION") ||
+            trimmed.contains("#EXT-X-STREAM-INF")
+        if (isHlsMediaPlaylist) {
+            val isLiveHls = trimmed.contains("#EXT-X-TARGETDURATION") &&
+                !trimmed.contains("#EXT-X-ENDLIST")
+            return Triple(emptyList(), true, isLiveHls)
+        }
+
+        val channels = mutableListOf<Episode>()
+        val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        var pendingTitle = ""
+        var pendingLogo = ""
+        var pendingGroup = "Live TV"
+        val headers = mapOf("User-Agent" to DESKTOP_USER_AGENT)
+
+        for (line in lines) {
+            if (line.startsWith("#EXTINF", ignoreCase = true)) {
+                pendingLogo = Regex("""tvg-logo=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                    .find(line)?.groupValues?.get(1).orEmpty()
+                pendingGroup = Regex("""group-title=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                    .find(line)?.groupValues?.get(1).orEmpty().ifBlank { "Live TV" }
+                pendingTitle = line.substringAfterLast(',', "").trim()
+            } else if (!line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://"))) {
+                val title = pendingTitle.ifBlank { "Live Channel ${channels.size + 1}" }
+                channels.add(
+                    Episode(
+                        id = "iptv_${line.hashCode()}",
+                        title = title,
+                        url = line,
+                        dateLabel = "LIVE",
+                        thumbnailUrl = pendingLogo,
+                        showTitle = pendingGroup,
+                        channelBadge = pendingGroup,
+                        isLive = true,
+                        directStreams = listOf(
+                            StreamSource(
+                                label = "$title (Live IPTV)",
+                                url = line,
+                                quality = "LIVE HD",
+                                isDirectVideo = true,
+                                requestHeaders = headers,
+                                role = PlayerEngineRole.PRIMARY_JW,
+                                engineLabel = "Live IPTV",
+                                isLive = true,
+                                extractionStage = "stage-4-iptv"
+                            )
+                        )
+                    )
+                )
+                pendingTitle = ""
+                pendingLogo = ""
+                if (channels.size >= 120) break
+            }
+        }
+
+        return Triple(channels, false, channels.isNotEmpty())
+    }
+
+    private fun fetchText(
+        url: String,
+        referer: String? = null,
+        origin: String? = null
+    ): String? {
+        return runCatching {
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+            if (!referer.isNullOrBlank()) reqBuilder.header("Referer", referer)
+            if (!origin.isNullOrBlank()) reqBuilder.header("Origin", origin)
+
+            fastClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                resp.body?.string()
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Full 5-stage deterministic stream resolution with 8-second watchdog.
+     */
+    suspend fun resolveUniversalStreams(
+        targetUrl: String,
+        presetStreams: List<StreamSource> = emptyList(),
+        onStage: ((StreamExtractionStage) -> Unit)? = null
+    ): UniversalStreamResult = withContext(Dispatchers.IO) {
+        val cleanUrl = targetUrl.trim()
+        val found = mutableListOf<StreamSource>()
+        val seenUrls = mutableSetOf<String>()
+        var detectedLive = isLivePlatformUrl(cleanUrl)
+        var detectedTitle = ""
+        var needsUserTitle = false
+        var detectedThumb = ""
+        var detectedStage = "stage-1-direct"
+        var iptvChannels: List<Episode> = emptyList()
+
+        fun addSource(source: StreamSource) {
+            val u = source.url.trim()
+            if ((u.startsWith("http://") || u.startsWith("https://")) && seenUrls.add(u)) {
+                found.add(source.copy(url = u))
+            }
+        }
+
+        presetStreams.forEach { addSource(it) }
+
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            return@withContext UniversalStreamResult(
+                sources = found,
+                stage = "invalid-url"
+            )
+        }
+
+        // ── STAGE 1: Direct Media & IPTV Playlists (.m3u8 / .mpd / .mp4 / .webm / .mkv / .m3u) ──
+        if (isDirectMediaUrl(cleanUrl) || Regex("""\.m3u(?:$|[?#])""", RegexOption.IGNORE_CASE).containsMatchIn(cleanUrl)) {
+            onStage?.invoke(StreamExtractionStage.RESOLVING_PRIMARY)
+            if (isIptvPlaylistUrl(cleanUrl)) {
+                val manifestText = withTimeoutOrNull(4_500L) { fetchText(cleanUrl) }
+                if (!manifestText.isNullOrBlank()) {
+                    val (channels, isHlsMedia, isLiveManifest) = parseM3uPlaylist(manifestText, cleanUrl)
+                    if (channels.size >= 2) {
+                        iptvChannels = channels
+                        detectedLive = true
+                        detectedStage = "stage-4-iptv"
+                        channels.firstOrNull()?.directStreams?.forEach { addSource(it) }
+                        return@withContext UniversalStreamResult(
+                            sources = found,
+                            stage = detectedStage,
+                            isLive = true,
+                            title = "Live Channels Pack",
+                            needsUserTitle = false,
+                            thumbnailUrl = channels.firstOrNull { it.thumbnailUrl.isNotBlank() }?.thumbnailUrl.orEmpty(),
+                            iptvChannels = iptvChannels
+                        )
+                    } else if (isHlsMedia && isLiveManifest) {
+                        detectedLive = true
+                        detectedStage = "stage-4-live-hls"
+                    }
+                }
+            }
+
+            val lower = cleanUrl.lowercase()
+            val quality = when {
+                detectedLive -> "LIVE HD"
+                lower.contains(".m3u8") -> "HLS HD"
+                lower.contains(".mpd") -> "DASH HD"
+                lower.contains(".webm") -> "WEBM HD"
+                lower.contains(".mkv") -> "MKV HD"
+                else -> "MP4 HD"
+            }
+            val origin = getOriginSafe(cleanUrl)
+            addSource(
+                StreamSource(
+                    label = if (detectedLive) "Live Direct Stream" else "Primary Direct Stream",
+                    url = cleanUrl,
+                    quality = quality,
+                    isDirectVideo = true,
+                    requestHeaders = buildMap {
+                        put("User-Agent", DESKTOP_USER_AGENT)
+                        if (origin.isNotBlank()) {
+                            put("Referer", "$origin/")
+                            put("Origin", origin)
+                        }
+                    },
+                    role = PlayerEngineRole.PRIMARY_JW,
+                    engineLabel = if (detectedLive) "Live HLS" else "Direct Media",
+                    isLive = detectedLive,
+                    extractionStage = detectedStage
+                )
+            )
+            val (fallbackTitle, needsInput) = deriveFallbackTitle(cleanUrl, 1)
+            return@withContext UniversalStreamResult(
+                sources = found,
+                stage = detectedStage,
+                isLive = detectedLive,
+                title = fallbackTitle,
+                needsUserTitle = needsInput
+            )
+        }
+
+        // ── STAGE 4 FAST-PATH: Live Platforms (YouTube Live / Twitch / Kick) ──
+        if (Regex("""(?:youtube\.com/(?:live/|watch)|youtu\.be/|twitch\.tv/|kick\.com/)""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(cleanUrl)
+        ) {
+            val embedUrl = convertLivePlatformToEmbed(cleanUrl)
+            addSource(
+                StreamSource(
+                    label = "Live Stream Player (${getHostLabel(cleanUrl)})",
+                    url = embedUrl,
+                    quality = "LIVE",
+                    isDirectVideo = false,
+                    role = PlayerEngineRole.PRIMARY_JW,
+                    engineLabel = "Sandboxed Embed",
+                    isLive = true,
+                    extractionStage = "stage-4-live-platform"
+                )
+            )
+            val (fallbackTitle, needsInput) = deriveFallbackTitle(cleanUrl, 1)
+            return@withContext UniversalStreamResult(
+                sources = found,
+                stage = "stage-4-live-platform",
+                isLive = true,
+                title = fallbackTitle,
+                needsUserTitle = needsInput
+            )
+        }
+
+        // ── STAGES 2 & 3 with 8-SECOND WATCHDOG ──
+        onStage?.invoke(StreamExtractionStage.FETCHING_PAGE)
+        withTimeoutOrNull(EXTRACTION_WATCHDOG_MS) {
+            if (isKnownEmbedHost(cleanUrl)) {
+                onStage?.invoke(StreamExtractionStage.RESOLVING_PRIMARY)
+                val embedRes = extractFromKnownEmbedHost(cleanUrl, referer = getOriginSafe(cleanUrl) + "/")
+                embedRes.sources.forEach { addSource(it) }
+                if (embedRes.title.isNotBlank()) {
+                    detectedTitle = embedRes.title
+                    needsUserTitle = embedRes.needsUserTitle
+                }
+                if (embedRes.thumbnailUrl.isNotBlank()) detectedThumb = embedRes.thumbnailUrl
+                if (embedRes.isLive) detectedLive = true
+                if (embedRes.sources.any { it.isDirectVideo }) {
+                    detectedStage = "stage-2-embed-host"
+                }
+            } else {
+                val pageHtml = fetchText(cleanUrl, referer = getOriginSafe(cleanUrl) + "/")
+                if (!pageHtml.isNullOrBlank()) {
+                    onStage?.invoke(StreamExtractionStage.RESOLVING_PRIMARY)
+                    val unpacked = unpackAllPackerBlocks(pageHtml)
+                    val meta = extractPageMetadata(pageHtml, cleanUrl, unpacked)
+                    detectedTitle = meta.title
+                    needsUserTitle = meta.needsUserTitle
+                    detectedThumb = meta.thumbnailUrl
+
+                    val stage3Sources = extractFromGenericWebpage(pageHtml, unpacked, cleanUrl, depth = 0)
+                    stage3Sources.forEach { addSource(it) }
+                    if (stage3Sources.any { it.isDirectVideo }) {
+                        detectedStage = "stage-3-webpage"
+                    }
+                }
+            }
+        }
+
+        // ── STAGE 5: Clean Ad-Blocked Sandboxed Embed Fallback ──
+        if (found.none { it.isDirectVideo }) {
+            onStage?.invoke(StreamExtractionStage.SWITCHING_BACKUP)
+            detectedStage = "stage-5-sandboxed-embed"
+        }
+
+        addSource(
+            StreamSource(
+                label = "Sandboxed Embed (${getHostLabel(cleanUrl)})",
+                url = cleanUrl,
+                quality = if (detectedLive) "LIVE WEB" else "EMBED",
+                isDirectVideo = false,
+                requestHeaders = mapOf("User-Agent" to DESKTOP_USER_AGENT),
+                role = PlayerEngineRole.MIRROR,
+                engineLabel = "Sandboxed Embed",
+                isLive = detectedLive,
+                extractionStage = "stage-5-sandboxed-embed"
+            )
+        )
+
+        val ordered = found.sortedWith(
+            compareByDescending<StreamSource> { it.isDirectVideo }
+                .thenBy {
+                    when (it.role) {
+                        PlayerEngineRole.PRIMARY_JW -> 0
+                        PlayerEngineRole.BACKUP_PLYR -> 1
+                        PlayerEngineRole.MIRROR -> 2
+                    }
+                }
+        )
+
+        UniversalStreamResult(
+            sources = ordered,
+            stage = detectedStage,
+            isLive = detectedLive || ordered.firstOrNull()?.isLive == true,
+            title = detectedTitle,
+            needsUserTitle = needsUserTitle,
+            thumbnailUrl = detectedThumb,
+            iptvChannels = iptvChannels
+        )
+    }
+
+    private fun extractFromKnownEmbedHost(embedUrl: String, referer: String): UniversalStreamResult {
+        val lower = embedUrl.lowercase()
+        val hostOrigin = getOriginSafe(embedUrl)
+        val effectiveReferer = if (hostOrigin.isNotBlank()) "$hostOrigin/" else referer
+        val hostLabel = getHostLabel(embedUrl)
+        val found = mutableListOf<StreamSource>()
+
+        // Dailymotion public metadata API
+        if (lower.contains("dailymotion.com") || lower.contains("dai.ly")) {
+            val dmId = Regex("""(?:video/|video=|dai\.ly/)([a-zA-Z0-9]+)""").find(embedUrl)?.groupValues?.get(1)
+            if (!dmId.isNullOrBlank()) {
+                val metaJson = fetchText("https://www.dailymotion.com/player/metadata/video/$dmId", referer = embedUrl)
+                if (!metaJson.isNullOrBlank()) {
+                    val m3u8 = Regex("""https?:\\?/\\?/[^"'\s]+\.m3u8[^"'\s]*""").find(metaJson)?.value
+                        ?.replace("\\/", "/")
+                    if (!m3u8.isNullOrBlank()) {
+                        found.add(
+                            StreamSource(
+                                label = "Dailymotion HD",
+                                url = m3u8,
+                                quality = "HLS HD",
+                                isDirectVideo = true,
+                                requestHeaders = mapOf(
+                                    "Referer" to "https://www.dailymotion.com/",
+                                    "Origin" to "https://www.dailymotion.com",
+                                    "User-Agent" to DESKTOP_USER_AGENT
+                                ),
+                                role = PlayerEngineRole.PRIMARY_JW,
+                                engineLabel = "Dailymotion",
+                                extractionStage = "stage-2-embed-host"
+                            )
+                        )
+                        return UniversalStreamResult(found, "stage-2-embed-host")
+                    }
+                }
+            }
+        }
+
+        // NamTamil / SpiritualLifeWell playback resolve endpoint
+        if (lower.contains("spirituallifewell.com") || lower.contains("namtamil.com")) {
+            val vidId = Regex("""/videos/([a-f0-9\-]+)""").find(embedUrl)?.groupValues?.get(1)
+            if (!vidId.isNullOrBlank() && hostOrigin.isNotBlank()) {
+                val resolveJson = fetchText("$hostOrigin/api/playback/resolve?videoId=$vidId", referer = embedUrl, origin = hostOrigin)
+                if (!resolveJson.isNullOrBlank()) {
+                    extractStreamUrlsFromText(resolveJson, embedUrl, "Live Mirror", "stage-2-embed-host")
+                        .forEach { found.add(it) }
+                }
+            }
+        }
+
+        // Fetch embed HTML with host-matched Referer + desktop User-Agent
+        val embedHtml = fetchText(embedUrl, referer = effectiveReferer, origin = hostOrigin)
+            ?: return UniversalStreamResult(found, "stage-2-embed-host")
+
+        // Pure-Kotlin Dean Edwards P.A.C.K.E.R. unpacking (handles luplaylu.com, lulustream, streamwish, filemoon, vidhide)
+        val unpacked = unpackAllPackerBlocks(embedHtml)
+        val meta = extractPageMetadata(embedHtml, embedUrl, unpacked)
+
+        // Vimeo HLS/MP4
+        if (lower.contains("vimeo.com")) {
+            Regex("""https?:\\?/\\?/[^"'\s\\]+(?:playlist\.m3u8|avc_url[^"'\s\\]*)[^"'\s\\]*""")
+                .findAll(embedHtml)
+                .map { it.value.replace("\\/", "/").replace("sf=fmp4", "sf=ts") }
+                .distinct()
+                .forEachIndexed { idx, u ->
+                    if (u.contains(".m3u8") || u.contains(".mp4")) {
+                        found.add(
+                            StreamSource(
+                                label = "Vimeo HD ${idx + 1}",
+                                url = u,
+                                quality = "1080p",
+                                isDirectVideo = true,
+                                requestHeaders = mapOf(
+                                    "Referer" to "https://player.vimeo.com/",
+                                    "Origin" to "https://player.vimeo.com",
+                                    "User-Agent" to DESKTOP_USER_AGENT
+                                ),
+                                role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                                engineLabel = "Vimeo",
+                                extractionStage = "stage-2-embed-host"
+                            )
+                        )
+                    }
+                }
+        }
+
+        // OK.ru HLS
+        if (lower.contains("ok.ru")) {
+            val unescaped = embedHtml
+                .replace("&quot;", "\"")
+                .replace("\\u0026", "&")
+                .replace("\\/", "/")
+                .replace("\\\\", "\\")
+            Regex("""hlsManifestUrl\\?"?:\\?"?(https?://[^"'\s\\]+)""").find(unescaped)?.let { m ->
+                found.add(
+                    StreamSource(
+                        label = "OK.ru Direct HLS",
+                        url = m.groupValues[1],
+                        quality = "HLS HD",
+                        isDirectVideo = true,
+                        requestHeaders = mapOf(
+                            "Referer" to "https://ok.ru/",
+                            "Origin" to "https://ok.ru",
+                            "User-Agent" to DESKTOP_USER_AGENT
+                        ),
+                        role = PlayerEngineRole.PRIMARY_JW,
+                        engineLabel = "OK.ru",
+                        extractionStage = "stage-2-embed-host"
+                    )
+                )
+            }
+        }
+
+        // Streamtape token builder
+        if (lower.contains("streamtape.")) {
+            val tokenMatch = Regex("""getElementById\(['"](?:robotlink|ideoolink)['"]\)\.innerHTML\s*=\s*['"]([^'"]+)['"]\s*\+\s*\(?['"]([^'"]+)['"]\)?\.substring\((\d+)\)""")
+                .find(embedHtml)
+            if (tokenMatch != null) {
+                val part1 = tokenMatch.groupValues[1]
+                val part2 = tokenMatch.groupValues[2]
+                val cut = tokenMatch.groupValues[3].toIntOrNull() ?: 0
+                val built = "https:${part1}${part2.drop(cut)}&stream=1"
+                found.add(
+                    StreamSource(
+                        label = "Streamtape HD",
+                        url = built,
+                        quality = "MP4 HD",
+                        isDirectVideo = true,
+                        requestHeaders = mapOf(
+                            "Referer" to effectiveReferer,
+                            "Origin" to hostOrigin,
+                            "User-Agent" to DESKTOP_USER_AGENT
+                        ),
+                        role = PlayerEngineRole.PRIMARY_JW,
+                        engineLabel = "Streamtape",
+                        extractionStage = "stage-2-embed-host"
+                    )
+                )
+            }
+        }
+
+        // Unpacked P.A.C.K.E.R. stream extraction (primary for luplaylu.com / lulustream / streamwish / filemoon / vidhide)
+        if (unpacked.isNotBlank()) {
+            extractStreamUrlsFromText(unpacked, effectiveReferer, hostLabel, "stage-2-embed-host")
+                .forEach { src -> if (found.none { it.url == src.url }) found.add(src) }
+        }
+
+        // Raw embed HTML fallback extraction
+        extractStreamUrlsFromText(embedHtml, effectiveReferer, hostLabel, "stage-2-embed-host")
+            .forEach { src -> if (found.none { it.url == src.url }) found.add(src) }
+
+        // Probe first HLS stream to detect live manifests (without #EXT-X-ENDLIST)
+        var isLive = false
+        val firstHls = found.firstOrNull { it.isDirectVideo && it.url.contains(".m3u8", ignoreCase = true) }
+        if (firstHls != null && Regex("""live|channel|stream""", RegexOption.IGNORE_CASE).containsMatchIn(embedUrl)) {
+            val m3u = fetchText(firstHls.url, referer = effectiveReferer, origin = hostOrigin)
+            if (!m3u.isNullOrBlank()) {
+                val (_, isHlsMedia, isLiveHls) = parseM3uPlaylist(m3u, firstHls.url)
+                if (isHlsMedia && isLiveHls) isLive = true
+            }
+        }
+
+        return UniversalStreamResult(
+            sources = found.map { if (isLive) it.copy(isLive = true, quality = "LIVE HD") else it },
+            stage = "stage-2-embed-host",
+            isLive = isLive,
+            title = meta.title,
+            needsUserTitle = meta.needsUserTitle,
+            thumbnailUrl = meta.thumbnailUrl
+        )
+    }
+
+    private fun extractFromGenericWebpage(
+        html: String,
+        unpacked: String,
+        baseUrl: String,
+        depth: Int
+    ): List<StreamSource> {
+        val streams = mutableListOf<StreamSource>()
+        val seen = mutableSetOf<String>()
+        val doc = Jsoup.parse(html, baseUrl)
+        val origin = getOriginSafe(baseUrl)
+
+        fun push(source: StreamSource) {
+            if (source.url.startsWith("http") && seen.add(source.url)) {
+                streams.add(source)
+            }
+        }
+
+        // 1. TamilDhool BunnyCDN primary HLS
+        Regex("""https?://(vz-[a-zA-Z0-9\-]+\.b-cdn\.net)/([a-f0-9\-]{8,})/""").findAll(html).forEachIndexed { idx, match ->
+            val host = match.groupValues[1]
+            val uuid = match.groupValues[2]
+            push(
+                StreamSource(
+                    label = if (idx == 0) "Recommended Player (JW HLS)" else "Alternative Player ${idx + 1} (Plyr HLS)",
+                    url = "https://$host/$uuid/playlist.m3u8",
+                    quality = "1080p HLS",
+                    isDirectVideo = true,
+                    role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                    engineLabel = if (idx == 0) "JW Player" else "Plyr Player",
+                    requestHeaders = mapOf(
+                        "Referer" to "https://www.tamildhool.tech/",
+                        "Origin" to "https://www.tamildhool.tech",
+                        "User-Agent" to DESKTOP_USER_AGENT
+                    ),
+                    extractionStage = "stage-3-webpage"
+                )
+            )
+        }
+
+        // 2. VibrantPulseLab & TeamsToday
+        Regex("""media\.vibrantpulselab\.com/thumbs/([a-zA-Z0-9_\-]+)\.(?:webp|jpg|png)""").findAll(html).forEach { match ->
+            val vid = match.groupValues[1]
+            push(
+                StreamSource(
+                    label = "Alternative Player (Plyr HLS)",
+                    url = "https://media.vibrantpulselab.com/videos/$vid/playlist.m3u8",
+                    quality = "1080p HLS",
+                    isDirectVideo = true,
+                    role = if (streams.none { it.role == PlayerEngineRole.PRIMARY_JW }) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                    engineLabel = "Plyr Player",
+                    requestHeaders = mapOf("Referer" to baseUrl, "Origin" to origin, "User-Agent" to DESKTOP_USER_AGENT),
+                    extractionStage = "stage-3-webpage"
+                )
+            )
+        }
+        Regex("""teamstoday\.com/\?video=([a-zA-Z0-9_\-]+)""").findAll(html).forEach { match ->
+            val vid = match.groupValues[1]
+            push(
+                StreamSource(
+                    label = "Alternative Player (TeamsToday HLS)",
+                    url = "https://media.vibrantpulselab.com/videos/$vid/playlist.m3u8",
+                    quality = "720p HLS",
+                    isDirectVideo = true,
+                    role = PlayerEngineRole.BACKUP_PLYR,
+                    engineLabel = "Plyr Player",
+                    requestHeaders = mapOf("Referer" to "https://teamstoday.com/", "User-Agent" to DESKTOP_USER_AGENT),
+                    extractionStage = "stage-3-webpage"
+                )
+            )
+        }
+
+        // 3. og:video & JSON-LD VideoObject contentUrl/embedUrl
+        doc.select("meta[property=og:video], meta[property=og:video:url], meta[property=og:video:secure_url]")
+            .forEach { meta ->
+                val vUrl = normalizeUrl(meta.attr("content"), baseUrl)
+                if (isDirectMediaUrl(vUrl)) {
+                    push(
+                        StreamSource(
+                            label = "Page Video Stream",
+                            url = vUrl,
+                            quality = "HD",
+                            isDirectVideo = true,
+                            requestHeaders = mapOf("Referer" to baseUrl, "User-Agent" to DESKTOP_USER_AGENT),
+                            role = if (streams.none { it.role == PlayerEngineRole.PRIMARY_JW }) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                            engineLabel = "Direct Media",
+                            extractionStage = "stage-3-webpage"
+                        )
+                    )
+                }
+            }
+        Regex(""""contentUrl"\s*:\s*"(https?://[^"]+)"""", RegexOption.IGNORE_CASE).findAll(html).forEach { m ->
+            val u = m.groupValues[1].replace("\\/", "/")
+            if (isDirectMediaUrl(u)) {
+                push(
+                    StreamSource(
+                        label = "VideoObject Stream",
+                        url = u,
+                        quality = "HD",
+                        isDirectVideo = true,
+                        requestHeaders = mapOf("Referer" to baseUrl, "User-Agent" to DESKTOP_USER_AGENT),
+                        role = PlayerEngineRole.BACKUP_PLYR,
+                        engineLabel = "Direct Media",
+                        extractionStage = "stage-3-webpage"
+                    )
+                )
+            }
+        }
+
+        // 4. Direct media in unpacked scripts & raw HTML
+        if (unpacked.isNotBlank()) {
+            extractStreamUrlsFromText(unpacked, baseUrl, "Direct Stream", "stage-3-webpage").forEach { push(it) }
+        }
+        extractStreamUrlsFromText(html, baseUrl, "Direct Stream", "stage-3-webpage").forEach { push(it) }
+
+        // 5. Recursive <iframe> inspection (up to depth 2) feeding back into Stage 2
+        if (depth < 2) {
+            val embedUrls = linkedSetOf<String>()
+            doc.select("iframe[src], iframe[data-src], iframe[data-lazy-src]").forEach { iframe ->
+                val src = iframe.absUrl("src")
+                    .ifBlank { iframe.absUrl("data-src") }
+                    .ifBlank { iframe.absUrl("data-lazy-src") }
+                if (src.startsWith("http") && !src.contains("googletagmanager") && !src.contains("doubleclick")) {
+                    embedUrls.add(src)
+                }
+            }
+            doc.select("a[href]").forEach { a ->
+                val href = a.absUrl("href")
+                if (isKnownEmbedHost(href)) embedUrls.add(href)
+            }
+
+            embedUrls.take(6).forEachIndexed { idx, embedUrl ->
+                val subResult = if (isKnownEmbedHost(embedUrl)) {
+                    extractFromKnownEmbedHost(embedUrl, baseUrl)
+                } else {
+                    val subHtml = fetchText(embedUrl, referer = baseUrl)
+                    if (!subHtml.isNullOrBlank()) {
+                        val subUnpacked = unpackAllPackerBlocks(subHtml)
+                        val subStreams = extractFromGenericWebpage(subHtml, subUnpacked, embedUrl, depth + 1)
+                        UniversalStreamResult(subStreams, "stage-3-webpage")
+                    } else {
+                        UniversalStreamResult(emptyList(), "stage-3-webpage")
+                    }
+                }
+                subResult.sources.forEach { src ->
+                    val role = when {
+                        idx == 0 && streams.none { it.role == PlayerEngineRole.PRIMARY_JW } -> PlayerEngineRole.PRIMARY_JW
+                        streams.none { it.role == PlayerEngineRole.BACKUP_PLYR } -> PlayerEngineRole.BACKUP_PLYR
+                        else -> PlayerEngineRole.MIRROR
+                    }
+                    push(src.copy(role = role))
+                }
+            }
+        }
+
+        return streams
+    }
+
+    private fun convertLivePlatformToEmbed(url: String): String {
+        val ytMatch = Regex("""(?:youtube\.com/(?:watch\?v=|live/)|youtu\.be/)([a-zA-Z0-9_-]{6,})""").find(url)
+        if (ytMatch != null) {
+            return "https://www.youtube-nocookie.com/embed/${ytMatch.groupValues[1]}?autoplay=1"
+        }
+        val twitchMatch = Regex("""twitch\.tv/([a-zA-Z0-9_]+)""", RegexOption.IGNORE_CASE).find(url)
+        if (twitchMatch != null) {
+            return "https://player.twitch.tv/?channel=${twitchMatch.groupValues[1]}&parent=localhost&autoplay=true"
+        }
+        val kickMatch = Regex("""kick\.com/([a-zA-Z0-9_-]+)""", RegexOption.IGNORE_CASE).find(url)
+        if (kickMatch != null) {
+            return "https://player.kick.com/${kickMatch.groupValues[1]}"
+        }
+        return url
+    }
+
+    /**
+     * Universal library-item extractor used by "+ Add Show Links" on Android.
+     * Supports direct media, IPTV .m3u/.m3u8 packs, luplaylu.com & embed hosts,
+     * live platforms, and multi-episode TamilDhool show pages.
+     */
+    suspend fun extractLibraryItem(
+        rawUrl: String,
+        fallbackIndex: Int = 1,
+        scrapeMultiEpisodePage: (suspend (Document, String, String, String) -> Pair<List<Episode>, String?>)? = null,
+        onPhase: ((String) -> Unit)? = null
+    ): UniversalLibraryExtraction = withContext(Dispatchers.IO) {
+        val cleanUrl = rawUrl.trim()
+        require(cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+            "Invalid URL format"
+        }
+
+        val slugId = "custom_" + cleanUrl.lowercase()
+            .replace(Regex("""https?://(www\.)?"""), "")
+            .replace(Regex("""[^a-z0-9]+"""), "_")
+            .trim('_')
+            .take(44) + "_" + (cleanUrl.hashCode().toUInt().toString(16).take(6))
+
+        // Fast path: direct media, IPTV playlist, live platform, or known embed host (e.g. luplaylu.com/e/...)
+        if (isDirectMediaUrl(cleanUrl) ||
+            Regex("""\.m3u(?:$|[?#])""", RegexOption.IGNORE_CASE).containsMatchIn(cleanUrl) ||
+            isLivePlatformUrl(cleanUrl) ||
+            isKnownEmbedHost(cleanUrl)
+        ) {
+            onPhase?.invoke("fetching")
+            val resolved = resolveUniversalStreams(cleanUrl)
+            onPhase?.invoke("parsing")
+
+            // Multi-channel IPTV .m3u pack
+            if (resolved.iptvChannels.size >= 2) {
+                val (derivedTitle, needsInput) = deriveFallbackTitle(cleanUrl, fallbackIndex)
+                val packTitle = if (needsInput) "Live Channels Pack" else derivedTitle
+                val show = CustomLibraryShow(
+                    id = slugId,
+                    title = packTitle,
+                    channel = "Live TV",
+                    coverArtwork = resolved.thumbnailUrl,
+                    sourceUrl = cleanUrl,
+                    episodes = resolved.iptvChannels,
+                    nextPageUrl = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+                return@withContext UniversalLibraryExtraction(
+                    show = show,
+                    statusBadge = "Live Stream",
+                    needsUserTitle = false,
+                    isLive = true,
+                    extractionStage = resolved.stage
+                )
+            }
+
+            val (fallbackTitle, fallbackNeedsTitle) = deriveFallbackTitle(cleanUrl, fallbackIndex)
+            val hasReadable = resolved.title.isNotBlank() && isReadableTitle(resolved.title)
+            val finalTitle = if (hasReadable) resolved.title else fallbackTitle
+            val needsTitle = !hasReadable && fallbackNeedsTitle
+            val hasDirect = resolved.sources.any { it.isDirectVideo }
+            val badge = when {
+                resolved.isLive -> "Live Stream"
+                hasDirect -> "Direct HD"
+                else -> "Embed Fallback"
+            }
+            val hostChannel = if (resolved.isLive) "Live TV" else getHostLabel(cleanUrl)
+
+            val episode = Episode(
+                id = "ep_${cleanUrl.hashCode()}",
+                title = finalTitle,
+                url = cleanUrl,
+                dateLabel = if (resolved.isLive) "LIVE" else badge,
+                thumbnailUrl = resolved.thumbnailUrl,
+                showTitle = finalTitle,
+                channelBadge = hostChannel,
+                isLive = resolved.isLive,
+                directStreams = resolved.sources
+            )
+            val show = CustomLibraryShow(
+                id = slugId,
+                title = finalTitle,
+                channel = hostChannel,
+                coverArtwork = resolved.thumbnailUrl,
+                sourceUrl = cleanUrl,
+                episodes = listOf(episode),
+                nextPageUrl = null,
+                updatedAt = System.currentTimeMillis()
+            )
+            return@withContext UniversalLibraryExtraction(
+                show = show,
+                statusBadge = badge,
+                needsUserTitle = needsTitle,
+                isLive = resolved.isLive,
+                extractionStage = resolved.stage
+            )
+        }
+
+        // Standard webpage / multi-episode show page (TamilDhool / blogs)
+        onPhase?.invoke("fetching")
+        val html = fetchText(cleanUrl, referer = getOriginSafe(cleanUrl) + "/")
+            ?: throw IllegalStateException("Could not fetch page")
+        onPhase?.invoke("parsing")
+
+        val unpacked = unpackAllPackerBlocks(html)
+        val meta = extractPageMetadata(html, cleanUrl, unpacked, fallbackIndex)
+        val doc = Jsoup.parse(html, cleanUrl)
+
+        val multiResult = scrapeMultiEpisodePage?.invoke(doc, meta.title, getHostLabel(cleanUrl), meta.thumbnailUrl)
+        if (multiResult != null && multiResult.first.size >= 2) {
+            val eps = multiResult.first
+            val cover = meta.thumbnailUrl.ifBlank { eps.firstOrNull { it.thumbnailUrl.isNotBlank() }?.thumbnailUrl.orEmpty() }
+            val show = CustomLibraryShow(
+                id = slugId,
+                title = meta.title,
+                channel = eps.firstOrNull()?.channelBadge?.ifBlank { getHostLabel(cleanUrl) } ?: getHostLabel(cleanUrl),
+                coverArtwork = cover,
+                sourceUrl = cleanUrl,
+                episodes = eps,
+                nextPageUrl = multiResult.second,
+                updatedAt = System.currentTimeMillis()
+            )
+            return@withContext UniversalLibraryExtraction(
+                show = show,
+                statusBadge = "Direct HD",
+                needsUserTitle = meta.needsUserTitle,
+                isLive = false,
+                extractionStage = "stage-3-webpage"
+            )
+        }
+
+        // Single-video webpage
+        val resolved = resolveUniversalStreams(cleanUrl)
+        val hasDirect = resolved.sources.any { it.isDirectVideo }
+        val badge = when {
+            resolved.isLive -> "Live Stream"
+            hasDirect -> "Direct HD"
+            else -> "Embed Fallback"
+        }
+        val cover = meta.thumbnailUrl.ifBlank { resolved.thumbnailUrl }
+        val ep = Episode(
+            id = "ep_${cleanUrl.hashCode()}",
+            title = meta.title,
+            url = cleanUrl,
+            dateLabel = if (resolved.isLive) "LIVE" else badge,
+            thumbnailUrl = cover,
+            showTitle = meta.title,
+            channelBadge = if (resolved.isLive) "Live TV" else getHostLabel(cleanUrl),
+            isLive = resolved.isLive,
+            directStreams = resolved.sources
+        )
+        val show = CustomLibraryShow(
+            id = slugId,
+            title = meta.title,
+            channel = if (resolved.isLive) "Live TV" else getHostLabel(cleanUrl),
+            coverArtwork = cover,
+            sourceUrl = cleanUrl,
+            episodes = listOf(ep),
+            nextPageUrl = null,
+            updatedAt = System.currentTimeMillis()
+        )
+        UniversalLibraryExtraction(
+            show = show,
+            statusBadge = badge,
+            needsUserTitle = meta.needsUserTitle,
+            isLive = resolved.isLive,
+            extractionStage = resolved.stage
+        )
+    }
+}

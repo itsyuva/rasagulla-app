@@ -44,6 +44,8 @@ class RasagullaRepository {
         .followSslRedirects(true)
         .build()
 
+    val universalExtractor: UniversalExtractor = UniversalExtractor(httpClient)
+
     private data class CachedPage(val html: String, val timestamp: Long)
     private val htmlCache = ConcurrentHashMap<String, CachedPage>()
 
@@ -305,70 +307,28 @@ class RasagullaRepository {
         EpisodePageResult(emptyList(), null)
     }
 
+    suspend fun extractUniversalLink(
+        rawUrl: String,
+        fallbackIndex: Int = 1,
+        onPhase: ((String) -> Unit)? = null
+    ): UniversalExtractor.UniversalLibraryExtraction {
+        return universalExtractor.extractLibraryItem(
+            rawUrl = rawUrl,
+            fallbackIndex = fallbackIndex,
+            scrapeMultiEpisodePage = { doc, pageTitle, defaultChannel, ogImage ->
+                val detectedChan = detectChannel(rawUrl, pageTitle).takeIf { it != "Tamil TV" } ?: defaultChannel
+                val eps = parseEpisodesFromDocument(doc, pageTitle, detectedChan, ogImage)
+                val next = extractNextPageUrl(doc, rawUrl)
+                eps to next
+            },
+            onPhase = onPhase
+        )
+    }
+
     suspend fun extractCustomShow(
         rawUrl: String,
         onPhase: ((String) -> Unit)? = null
-    ): CustomLibraryShow = withContext(Dispatchers.IO) {
-        val cleanUrl = rawUrl.trim()
-        require(cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
-            "Invalid URL format"
-        }
-
-        onPhase?.invoke("fetching")
-        val html = fetchHtml(cleanUrl, forceRefresh = true)
-            ?: throw IllegalStateException("Could not fetch page")
-
-        onPhase?.invoke("parsing")
-        val doc = Jsoup.parse(html, cleanUrl)
-
-        val pageTitle = extractReliableShowTitle(doc, cleanUrl)
-
-        val channel = detectChannel(cleanUrl, pageTitle)
-        val ogImage = normalizeImageUrl(
-            doc.selectFirst("meta[property=og:image]")?.attr("content")?.trim().orEmpty(),
-            cleanUrl
-        )
-        val episodes = parseEpisodesFromDocument(doc, pageTitle, channel, ogImage)
-
-        val finalEpisodes = if (episodes.isNotEmpty()) {
-            episodes
-        } else {
-            // Treat single episode page as a 1-episode custom show
-            listOf(
-                Episode(
-                    id = cleanUrl.hashCode().toString(),
-                    title = cleanTitle(pageTitle),
-                    url = cleanUrl,
-                    dateLabel = extractDateFromTitle(pageTitle).ifBlank { "Latest" },
-                    thumbnailUrl = ogImage,
-                    showTitle = pageTitle,
-                    channelBadge = channel
-                )
-            )
-        }
-
-        val coverArtwork = ogImage.ifBlank {
-            finalEpisodes.firstOrNull { it.thumbnailUrl.isNotBlank() }?.thumbnailUrl.orEmpty()
-        }
-        val nextPage = extractNextPageUrl(doc, cleanUrl)
-
-        val slugId = "custom_" + cleanUrl.lowercase()
-            .replace(Regex("""https?://(www\.)?"""), "")
-            .replace(Regex("""[^a-z0-9]+"""), "_")
-            .trim('_')
-            .take(44)
-
-        CustomLibraryShow(
-            id = slugId,
-            title = pageTitle,
-            channel = channel,
-            coverArtwork = coverArtwork,
-            sourceUrl = cleanUrl,
-            episodes = finalEpisodes,
-            nextPageUrl = nextPage,
-            updatedAt = System.currentTimeMillis()
-        )
-    }
+    ): CustomLibraryShow = extractUniversalLink(rawUrl, 1, onPhase).show
 
     private fun parseEpisodesFromDocument(
         doc: Document,
@@ -670,64 +630,24 @@ class RasagullaRepository {
         presetStreams: List<StreamSource> = emptyList(),
         onStage: ((StreamExtractionStage) -> Unit)? = null
     ): List<StreamSource> = withContext(Dispatchers.IO) {
-        val found = mutableListOf<StreamSource>()
-        val seenUrls = mutableSetOf<String>()
+        val result = universalExtractor.resolveUniversalStreams(
+            targetUrl = pageUrl,
+            presetStreams = presetStreams,
+            onStage = onStage
+        )
+        val found = result.sources.toMutableList()
 
-        fun addStream(source: StreamSource) {
-            val clean = source.url.trim()
-            if (clean.startsWith("http") && seenUrls.add(clean)) {
-                found.add(source.copy(url = clean))
+        if (found.none { it.isDirectVideo } && episodeTitle.isNotBlank() && !universalExtractor.isKnownEmbedHost(pageUrl)) {
+            onStage?.invoke(StreamExtractionStage.SWITCHING_BACKUP)
+            val altStreams = probeAlternatePortals(episodeTitle)
+            if (altStreams.isNotEmpty()) {
+                val seen = found.map { it.url }.toMutableSet()
+                altStreams.forEach { src ->
+                    if (seen.add(src.url)) found.add(src)
+                }
             }
         }
 
-        presetStreams.forEach { addStream(it) }
-
-        if (pageUrl.contains(".m3u8", ignoreCase = true) || pageUrl.contains(".mp4", ignoreCase = true)) {
-            onStage?.invoke(StreamExtractionStage.RESOLVING_PRIMARY)
-            addStream(
-                StreamSource(
-                    label = "Primary Direct Stream",
-                    url = pageUrl,
-                    quality = "1080p",
-                    isDirectVideo = true,
-                    role = PlayerEngineRole.PRIMARY_JW,
-                    engineLabel = "JW Primary",
-                    requestHeaders = mapOf("User-Agent" to USER_AGENT)
-                )
-            )
-            return@withContext found
-        }
-
-        onStage?.invoke(StreamExtractionStage.FETCHING_PAGE)
-        val pageHtml = fetchHtml(pageUrl, forceRefresh = true)
-        if (!pageHtml.isNullOrBlank()) {
-            onStage?.invoke(StreamExtractionStage.RESOLVING_PRIMARY)
-            extractStreamsFromPageHtml(pageHtml, pageUrl).forEach { addStream(it) }
-        }
-
-        if (found.none { it.isDirectVideo } && episodeTitle.isNotBlank()) {
-            onStage?.invoke(StreamExtractionStage.SWITCHING_BACKUP)
-            probeAlternatePortals(episodeTitle).forEach { addStream(it) }
-        }
-
-        if (found.none { it.isDirectVideo }) {
-            onStage?.invoke(StreamExtractionStage.SWITCHING_BACKUP)
-        }
-
-        if (pageUrl.startsWith("http")) {
-            addStream(
-                StreamSource(
-                    label = "Backup Web Player",
-                    url = pageUrl,
-                    quality = "WEB",
-                    isDirectVideo = false,
-                    role = PlayerEngineRole.MIRROR,
-                    engineLabel = "Web Fallback"
-                )
-            )
-        }
-
-        // Order: PRIMARY_JW direct -> BACKUP_PLYR direct -> other direct -> web embeds
         found.sortedWith(
             compareByDescending<StreamSource> { it.isDirectVideo }
                 .thenBy {
@@ -740,272 +660,7 @@ class RasagullaRepository {
         )
     }
 
-    private fun extractStreamsFromPageHtml(html: String, baseUrl: String): List<StreamSource> {
-        val streams = mutableListOf<StreamSource>()
-        val seen = mutableSetOf<String>()
-        val doc = Jsoup.parse(html, baseUrl)
-
-        fun push(source: StreamSource) {
-            if (source.url.startsWith("http") && seen.add(source.url)) {
-                streams.add(source)
-            }
-        }
-
-        // 1. Recommended Player (JW Player / TamilDhool BunnyCDN primary HLS)
-        val bunnyRegex = Regex("""https?://(vz-[a-zA-Z0-9\-]+\.b-cdn\.net)/([a-f0-9\-]{8,})/""")
-        bunnyRegex.findAll(html).forEachIndexed { idx, match ->
-            val host = match.groupValues[1]
-            val uuid = match.groupValues[2]
-            push(
-                StreamSource(
-                    label = if (idx == 0) "Recommended Player (JW HLS)" else "Alternative Player ${idx + 1} (Plyr HLS)",
-                    url = "https://$host/$uuid/playlist.m3u8",
-                    quality = "1080p HLS",
-                    isDirectVideo = true,
-                    role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
-                    engineLabel = if (idx == 0) "JW Player" else "Plyr Player",
-                    requestHeaders = mapOf(
-                        "Referer" to "https://www.tamildhool.tech/",
-                        "Origin" to "https://www.tamildhool.tech",
-                        "User-Agent" to USER_AGENT
-                    )
-                )
-            )
-        }
-
-        // 2. Alternative Player / VibrantPulseLab & TeamsToday
-        val vplThumbRegex = Regex("""media\.vibrantpulselab\.com/thumbs/([a-zA-Z0-9_\-]+)\.(?:webp|jpg|png)""")
-        vplThumbRegex.findAll(html).forEach { match ->
-            val vid = match.groupValues[1]
-            push(
-                StreamSource(
-                    label = "Alternative Player (Plyr HLS)",
-                    url = "https://media.vibrantpulselab.com/videos/$vid/playlist.m3u8",
-                    quality = "1080p HLS",
-                    isDirectVideo = true,
-                    role = if (streams.none { it.role == PlayerEngineRole.PRIMARY_JW }) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
-                    engineLabel = "Plyr Player",
-                    requestHeaders = mapOf(
-                        "Referer" to baseUrl,
-                        "User-Agent" to USER_AGENT
-                    )
-                )
-            )
-        }
-        val teamsTodayRegex = Regex("""teamstoday\.com/\?video=([a-zA-Z0-9_\-]+)""")
-        teamsTodayRegex.findAll(html).forEach { match ->
-            val vid = match.groupValues[1]
-            push(
-                StreamSource(
-                    label = "Alternative Player (TeamsToday HLS)",
-                    url = "https://media.vibrantpulselab.com/videos/$vid/playlist.m3u8",
-                    quality = "720p HLS",
-                    isDirectVideo = true,
-                    role = PlayerEngineRole.BACKUP_PLYR,
-                    engineLabel = "Plyr Player",
-                    requestHeaders = mapOf(
-                        "Referer" to "https://teamstoday.com/",
-                        "User-Agent" to USER_AGENT
-                    )
-                )
-            )
-        }
-
-        // 3. Direct <video> / <source> tags & JWPlayer/Plyr script configs
-        doc.select("video source[src], video[src]").forEachIndexed { idx, el ->
-            val src = el.absUrl("src").ifBlank { el.attr("src") }
-            if (src.startsWith("http")) {
-                val isPrimary = idx == 0 && streams.none { it.role == PlayerEngineRole.PRIMARY_JW }
-                push(
-                    StreamSource(
-                        label = if (isPrimary) "Recommended Player (JW)" else "Alternative Player (Plyr)",
-                        url = src,
-                        quality = if (src.contains(".m3u8")) "1080p HLS" else "HD MP4",
-                        isDirectVideo = true,
-                        role = if (isPrimary) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
-                        engineLabel = if (isPrimary) "JW Player" else "Plyr Player",
-                        requestHeaders = mapOf("Referer" to baseUrl, "User-Agent" to USER_AGENT)
-                    )
-                )
-            }
-        }
-        extractDirectMediaUrls(html, baseUrl, "Direct Stream").forEachIndexed { idx, src ->
-            val role = when {
-                idx == 0 && streams.none { it.role == PlayerEngineRole.PRIMARY_JW } -> PlayerEngineRole.PRIMARY_JW
-                streams.none { it.role == PlayerEngineRole.BACKUP_PLYR } -> PlayerEngineRole.BACKUP_PLYR
-                else -> PlayerEngineRole.MIRROR
-            }
-            push(src.copy(role = role, engineLabel = if (role == PlayerEngineRole.PRIMARY_JW) "JW Player" else "Plyr Player"))
-        }
-
-        // 4. Inspect iframes & alternate player tabs (JW Player / Plyr Player / Vimeo / OK.ru / Dailymotion / Streamlare / Streamwish)
-        val embedUrls = linkedSetOf<String>()
-        doc.select("iframe[src], iframe[data-src], iframe[data-lazy-src]").forEach { iframe ->
-            val src = iframe.absUrl("src")
-                .ifBlank { iframe.absUrl("data-src") }
-                .ifBlank { iframe.absUrl("data-lazy-src") }
-            if (src.startsWith("http")) embedUrls.add(src)
-        }
-        doc.select("a[href]").forEach { a ->
-            val href = a.absUrl("href")
-            if (isKnownVideoHost(href)) {
-                embedUrls.add(href)
-            }
-        }
-
-        embedUrls.take(8).forEachIndexed { idx, embedUrl ->
-            extractFromEmbed(embedUrl, baseUrl).forEach { src ->
-                val assignedRole = when {
-                    idx == 0 && streams.none { it.role == PlayerEngineRole.PRIMARY_JW } -> PlayerEngineRole.PRIMARY_JW
-                    streams.none { it.role == PlayerEngineRole.BACKUP_PLYR } -> PlayerEngineRole.BACKUP_PLYR
-                    else -> PlayerEngineRole.MIRROR
-                }
-                val engine = if (assignedRole == PlayerEngineRole.PRIMARY_JW) "JW Player" else "Plyr Player"
-                push(src.copy(role = assignedRole, engineLabel = engine))
-            }
-        }
-
-        return streams
-    }
-
-    private fun isKnownVideoHost(url: String): Boolean {
-        val lower = url.lowercase()
-        return listOf(
-            "vcdnlare.com", "streamlare", "hglink.to", "minochinos.com", "filelions",
-            "streamwish", "vidhide", "morencius", "player.vimeo.com", "ok.ru/videoembed",
-            "dailymotion.com/embed", "geo.dailymotion.com", "namtamil.com", "spirituallifewell.com",
-            "teamstoday.com", "tamildhool", "jwplayer", "plyr"
-        ).any { lower.contains(it) }
-    }
-
-    private fun extractFromEmbed(embedUrl: String, referer: String): List<StreamSource> {
-        val lower = embedUrl.lowercase()
-        val found = mutableListOf<StreamSource>()
-
-        if (lower.contains("dailymotion.com")) {
-            val dmId = Regex("""(?:video/|video=)([a-zA-Z0-9]+)""").find(embedUrl)?.groupValues?.get(1)
-            if (!dmId.isNullOrBlank()) {
-                val meta = fetchHtml("https://www.dailymotion.com/player/metadata/video/$dmId", referer = embedUrl)
-                if (!meta.isNullOrBlank()) {
-                    val m3u8 = Regex("""https?:\\?/\\?/[^"'\s]+\.m3u8[^"'\s]*""").find(meta)?.value
-                        ?.replace("\\/", "/")
-                    if (!m3u8.isNullOrBlank()) {
-                        found.add(
-                            StreamSource(
-                                label = "Dailymotion HD",
-                                url = m3u8,
-                                quality = "HD HLS",
-                                isDirectVideo = true,
-                                requestHeaders = mapOf("Referer" to "https://www.dailymotion.com/", "User-Agent" to USER_AGENT)
-                            )
-                        )
-                        return found
-                    }
-                }
-            }
-        }
-
-        if (lower.contains("spirituallifewell.com") || lower.contains("namtamil.com")) {
-            val vidId = Regex("""/videos/([a-f0-9\-]+)""").find(embedUrl)?.groupValues?.get(1)
-            if (!vidId.isNullOrBlank()) {
-                val host = Regex("""https?://[^/]+""").find(embedUrl)?.value.orEmpty()
-                val resolveJson = fetchHtml("$host/api/playback/resolve?videoId=$vidId", referer = embedUrl)
-                if (!resolveJson.isNullOrBlank()) {
-                    extractDirectMediaUrls(resolveJson.replace("\\/", "/"), embedUrl, "Live Mirror HLS")
-                        .forEach { found.add(it) }
-                }
-            }
-        }
-
-        val embedHtml = fetchHtml(embedUrl, referer = referer) ?: return found
-
-        if (lower.contains("vimeo.com")) {
-            val vimeoUrls = Regex("""https?:\\?/\\?/[^"'\s\\]+(?:playlist\.m3u8|avc_url[^"'\s\\]*)[^"'\s\\]*""")
-                .findAll(embedHtml)
-                .map { it.value.replace("\\/", "/").replace("sf=fmp4", "sf=ts") }
-                .distinct()
-                .toList()
-            vimeoUrls.forEachIndexed { idx, u ->
-                if (u.contains(".m3u8") || u.contains(".mp4")) {
-                    found.add(
-                        StreamSource(
-                            label = "Vimeo HD ${idx + 1}",
-                            url = u,
-                            quality = "1080p",
-                            isDirectVideo = true,
-                            requestHeaders = mapOf("Referer" to "https://player.vimeo.com/", "User-Agent" to USER_AGENT)
-                        )
-                    )
-                }
-            }
-            if (found.isNotEmpty()) return found
-        }
-
-        if (lower.contains("ok.ru")) {
-            val unescaped = embedHtml
-                .replace("&quot;", "\"")
-                .replace("\\u0026", "&")
-                .replace("\\/", "/")
-                .replace("\\\\", "\\")
-            Regex("""hlsManifestUrl\\?"?:\\?"?(https?://[^"'\s\\]+)""").find(unescaped)?.let { m ->
-                found.add(
-                    StreamSource(
-                        label = "OK.ru Direct HLS",
-                        url = m.groupValues[1],
-                        quality = "HD HLS",
-                        isDirectVideo = true,
-                        requestHeaders = mapOf("Referer" to "https://ok.ru/", "User-Agent" to USER_AGENT)
-                    )
-                )
-            }
-            if (found.isNotEmpty()) return found
-        }
-
-        if (lower.contains("vcdnlare.com") || lower.contains("streamlare")) {
-            val doc = Jsoup.parse(embedHtml, embedUrl)
-            doc.select("source[src]").forEach { srcEl ->
-                val url = srcEl.absUrl("src").ifBlank { srcEl.attr("src") }
-                if (url.startsWith("http")) {
-                    found.add(
-                        StreamSource(
-                            label = "Streamlare HD",
-                            url = url,
-                            quality = "1080p",
-                            isDirectVideo = true,
-                            requestHeaders = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT)
-                        )
-                    )
-                }
-            }
-        }
-
-        if (embedHtml.contains("eval(function(p,a,c,k,e,d)")) {
-            val unpacked = unpackDeanEdwards(embedHtml)
-            if (unpacked.isNotBlank()) {
-                extractDirectMediaUrls(unpacked, embedUrl, "HD Mirror Server").forEach { found.add(it) }
-            }
-        }
-
-        extractDirectMediaUrls(embedHtml.replace("\\/", "/"), embedUrl, "Embedded HD Stream")
-            .forEach { src ->
-                if (found.none { it.url == src.url }) found.add(src)
-            }
-
-        if (found.isEmpty() && isKnownVideoHost(embedUrl)) {
-            found.add(
-                StreamSource(
-                    label = "Web Embed (${hostName(embedUrl)})",
-                    url = embedUrl,
-                    quality = "WEB",
-                    isDirectVideo = false
-                )
-            )
-        }
-
-        return found
-    }
-
-    private fun probeAlternatePortals(episodeTitle: String): List<StreamSource> {
+    private suspend fun probeAlternatePortals(episodeTitle: String): List<StreamSource> {
         val query = episodeTitle
             .replace(Regex("""\b(Watch Online|Full Episode|Tamil Show|HD|Free)\b""", RegexOption.IGNORE_CASE), "")
             .trim()
@@ -1027,80 +682,13 @@ class RasagullaRepository {
                 ?.absUrl("href")
                 ?.takeIf { it.startsWith("http") } ?: continue
 
-            val postHtml = fetchHtml(firstPostUrl, referer = searchUrl) ?: continue
-            val streams = extractStreamsFromPageHtml(postHtml, firstPostUrl)
-            if (streams.any { it.isDirectVideo }) {
-                return streams.map { it.copy(label = "${it.label} (${hostName(firstPostUrl)})") }
+            val subResult = universalExtractor.resolveUniversalStreams(firstPostUrl)
+            val direct = subResult.sources.filter { it.isDirectVideo }
+            if (direct.isNotEmpty()) {
+                return direct.map { it.copy(label = "${it.label} (${hostName(firstPostUrl)})") }
             }
         }
         return emptyList()
-    }
-
-    private fun extractDirectMediaUrls(text: String, referer: String, labelPrefix: String): List<StreamSource> {
-        val results = mutableListOf<StreamSource>()
-        val seen = mutableSetOf<String>()
-        val mediaRegex = Regex("""https?://[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
-
-        mediaRegex.findAll(text).forEach { match ->
-            val url = match.value.trimEnd(',', ';', ')', ']')
-            val lower = url.lowercase()
-            if (lower.contains(".jpg") || lower.contains(".png") || lower.contains("thumb") || lower.contains("preview")) {
-                return@forEach
-            }
-            if (seen.add(url)) {
-                val isHls = lower.contains(".m3u8")
-                results.add(
-                    StreamSource(
-                        label = "$labelPrefix ${results.size + 1}",
-                        url = url,
-                        quality = if (isHls) "HD HLS" else "HD MP4",
-                        isDirectVideo = true,
-                        requestHeaders = mapOf(
-                            "Referer" to referer,
-                            "User-Agent" to USER_AGENT
-                        )
-                    )
-                )
-            }
-        }
-        return results
-    }
-
-    private fun unpackDeanEdwards(html: String): String {
-        val regex = Regex(
-            """eval\(function\(p,a,c,k,e,[dr]\)\{.*?\}\('((?:\\'|[^'])*)',\s*(\d+),\s*(\d+),\s*'((?:\\'|[^'])*)'\.split\('\|'\)""",
-            setOf(RegexOption.DOT_MATCHES_ALL)
-        )
-        val sb = StringBuilder()
-        regex.findAll(html).forEach { match ->
-            val payload = match.groupValues[1].replace("\\'", "'").replace("\\\\", "\\")
-            val radix = match.groupValues[2].toIntOrNull() ?: return@forEach
-            val count = match.groupValues[3].toIntOrNull() ?: return@forEach
-            val symtab = match.groupValues[4].split("|")
-
-            val unpacked = Regex("""\b\w+\b""").replace(payload) { wordMatch ->
-                val token = wordMatch.value
-                val idx = decodeBase(token, radix)
-                if (idx in 0 until count && idx < symtab.size && symtab[idx].isNotEmpty()) {
-                    symtab[idx]
-                } else {
-                    token
-                }
-            }
-            sb.append(unpacked).append('\n')
-        }
-        return sb.toString()
-    }
-
-    private fun decodeBase(token: String, radix: Int): Int {
-        val alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        var value = 0
-        for (ch in token) {
-            val digit = alphabet.indexOf(ch)
-            if (digit < 0 || digit >= radix) return -1
-            value = value * radix + digit
-        }
-        return value
     }
 
     private fun fetchHtml(url: String, referer: String? = null, forceRefresh: Boolean = false): String? {

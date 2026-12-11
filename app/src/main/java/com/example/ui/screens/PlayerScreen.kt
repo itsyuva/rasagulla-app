@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -7,7 +8,14 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import java.io.ByteArrayInputStream
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -100,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -185,9 +194,14 @@ fun PlayerScreen(
     var activeExoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     val rootFocusRequester = remember { FocusRequester() }
 
+    val streams: List<StreamSource> = (resolveState as? StreamResolveState.Ready)?.streams.orEmpty()
+    val currentSource = streams.getOrNull(selectedIndex)
+    var exoDetectedLive by remember(episodeUrl, selectedIndex) { mutableStateOf(false) }
+    val effectiveIsLive = isLive || currentSource?.isLive == true || exoDetectedLive
+
     // Auto-Next Binge Engine + Silent 2-Minute Pre-Fetch state
-    val nextEpisode = remember(episodeUrl, showTitle) {
-        if (isLive) null else viewModel.findNextSequentialEpisode(episodeUrl, showTitle)
+    val nextEpisode = remember(episodeUrl, showTitle, effectiveIsLive) {
+        if (effectiveIsLive) null else viewModel.findNextSequentialEpisode(episodeUrl, showTitle)
     }
     val nextCameoNode = remember(nextEpisode, showTitle) {
         viewModel.findClusterNodeForShow(nextEpisode?.showTitle?.ifBlank { showTitle } ?: showTitle)
@@ -199,9 +213,15 @@ fun PlayerScreen(
     var upNextCountdown by remember(episodeUrl) { mutableIntStateOf(10) }
     var prefetchedNextUrl by remember(episodeUrl) { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(effectiveIsLive) {
+        if (effectiveIsLive && sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
+            sleepTimerMode = SleepTimerMode.OFF
+        }
+    }
+
     val sleepSuppressesUpNext = sleepTimerMode == SleepTimerMode.END_OF_EPISODE
     val showUpNextCard = autoNextEnabled &&
-        !isLive &&
+        !effectiveIsLive &&
         !sleepSuppressesUpNext &&
         nextEpisode != null &&
         !upNextDismissed &&
@@ -297,9 +317,6 @@ fun PlayerScreen(
         }
     }
 
-    val streams: List<StreamSource> = (resolveState as? StreamResolveState.Ready)?.streams.orEmpty()
-    val currentSource = streams.getOrNull(selectedIndex)
-
     val openExternal: (String) -> Unit = { targetUrl ->
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
@@ -318,7 +335,7 @@ fun PlayerScreen(
                 val player = activeExoPlayer
                 when (keyEvent.key) {
                     Key.DirectionLeft -> {
-                        if (player != null && !isLive) {
+                        if (player != null && !effectiveIsLive) {
                             val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
                             player.seekTo(target)
                             gestureFeedbackText = "⏪ -10s"
@@ -327,7 +344,7 @@ fun PlayerScreen(
                         } else false
                     }
                     Key.DirectionRight -> {
-                        if (player != null && !isLive) {
+                        if (player != null && !effectiveIsLive) {
                             val dur = player.duration.coerceAtLeast(0L)
                             val target = (player.currentPosition + 10_000L)
                                 .let { if (dur > 0L) it.coerceAtMost(dur) else it }
@@ -425,13 +442,16 @@ fun PlayerScreen(
                         DirectExoPlayerSurface(
                             source = currentSource,
                             aspectMode = aspectMode,
-                            playbackSpeed = if (isLive) 1f else playbackSpeed,
-                            resumePositionMs = if (isLive) 0L else resumePositionMs,
+                            playbackSpeed = if (effectiveIsLive) 1f else playbackSpeed,
+                            resumePositionMs = if (effectiveIsLive) 0L else resumePositionMs,
                             httpClient = viewModel.repository.httpClient,
                             onPlayerReady = { activeExoPlayer = it },
                             onPlayingChanged = { playing ->
                                 isActivelyPlaying = playing
                                 if (playing) bumpHudActivity(reveal = false)
+                            },
+                            onLiveDetected = { detected ->
+                                if (detected) exoDetectedLive = true
                             },
                             onPositionTick = { pos, dur ->
                                 currentPosMs = pos
@@ -439,7 +459,7 @@ fun PlayerScreen(
                                 // Silent Up Next pre-fetch during the final 2 minutes for zero-wait launch
                                 val upcoming = nextEpisode
                                 if (
-                                    !isLive &&
+                                    !effectiveIsLive &&
                                     upcoming != null &&
                                     dur > 120_000L &&
                                     (dur - pos) in 1L..120_000L &&
@@ -450,7 +470,7 @@ fun PlayerScreen(
                                 }
                             },
                             onProgressSnapshot = { pos, dur ->
-                                if (!isLive && pos > 2_000L) {
+                                if (!effectiveIsLive && pos > 2_000L) {
                                     viewModel.saveWatchProgress(
                                         title = title,
                                         episodeUrl = episodeUrl,
@@ -465,11 +485,11 @@ fun PlayerScreen(
                                 playbackEnded = true
                                 isActivelyPlaying = false
                                 hudVisible = true
-                                if (sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
+                                if (!effectiveIsLive && sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
                                     sleepTimerMode = SleepTimerMode.OFF
                                     gestureFeedbackText = "🌙 Paused at end of episode"
                                 }
-                                if (!isLive && dur > 0L) {
+                                if (!effectiveIsLive && dur > 0L) {
                                     viewModel.saveWatchProgress(
                                         title = title,
                                         episodeUrl = episodeUrl,
@@ -489,9 +509,16 @@ fun PlayerScreen(
                                 val nextDirectIdx = streams.indices.firstOrNull { idx ->
                                     idx > selectedIndex && streams[idx].isDirectVideo
                                 }
+                                val nextEmbedIdx = streams.indices.firstOrNull { idx ->
+                                    idx > selectedIndex && !streams[idx].isDirectVideo
+                                }
                                 if (nextDirectIdx != null) {
                                     failoverState = FailoverTelemetryState.SWITCHING
                                     selectedIndex = nextDirectIdx
+                                } else if (nextEmbedIdx != null) {
+                                    // Stage 5: seamless failover into in-app sandboxed embed player
+                                    failoverState = FailoverTelemetryState.SWITCHING
+                                    selectedIndex = nextEmbedIdx
                                 } else {
                                     failoverState = FailoverTelemetryState.HIDDEN
                                     playbackError = errMsg
@@ -504,7 +531,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(top = 72.dp, bottom = 84.dp)
-                                .pointerInput(activeExoPlayer, isLive) {
+                                .pointerInput(activeExoPlayer, effectiveIsLive) {
                                     detectTapGestures(
                                         onTap = {
                                             if (hudVisible) {
@@ -515,7 +542,7 @@ fun PlayerScreen(
                                         },
                                         onDoubleTap = { offset ->
                                             val player = activeExoPlayer ?: return@detectTapGestures
-                                            if (isLive) return@detectTapGestures
+                                            if (effectiveIsLive) return@detectTapGestures
                                             val width = size.width.toFloat().coerceAtLeast(1f)
                                             if (offset.x < width * 0.42f) {
                                                 val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
@@ -586,36 +613,13 @@ fun PlayerScreen(
                         )
                     }
                 } else if (currentSource != null) {
-                    Column(
+                    // Stage 5: In-app ad-blocked & popup-blocked full-screen sandboxed WebView embed fallback
+                    SandboxedEmbedWebView(
+                        embedUrl = currentSource.url,
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "This mirror uses an external web player",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = currentSource.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.75f),
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = { openExternal(currentSource.url) },
-                            modifier = Modifier
-                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
-                                .testTag("player_open_web_mirror_button")
-                        ) {
-                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.open_in_browser))
-                        }
-                    }
+                            .fillMaxSize()
+                            .testTag("player_sandboxed_embed_webview")
+                    )
                 }
 
                 if (playbackError != null) {
@@ -697,7 +701,7 @@ fun PlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (isLive) {
+                        if (effectiveIsLive) {
                             LivePulseBadge(label = "LIVE")
                         }
                         Text(
@@ -718,8 +722,39 @@ fun PlayerScreen(
                     )
                 }
 
+                // Jump to Live Pill (Live Mode only)
+                if (effectiveIsLive && currentSource?.isDirectVideo == true) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xCCEF4444),
+                        border = BorderStroke(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                            .focusable()
+                            .clickable {
+                                activeExoPlayer?.seekToDefaultPosition()
+                                activeExoPlayer?.play()
+                                gestureFeedbackText = "● Jumped to Live"
+                                bumpHudActivity(reveal = true)
+                            }
+                            .testTag("player_jump_to_live_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                text = "Jump to Live",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
                 // Playback Speed Pill (1x / 1.25x / 1.5x)
-                if (currentSource?.isDirectVideo == true && !isLive) {
+                if (currentSource?.isDirectVideo == true && !effectiveIsLive) {
                     val speedLabel = when (playbackSpeed) {
                         1.25f -> "1.25x"
                         1.5f -> "1.5x"
@@ -792,7 +827,7 @@ fun PlayerScreen(
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .focusable()
                             .clickable {
-                                val nextMode = if (isLive && sleepTimerMode == SleepTimerMode.MIN_60) {
+                                val nextMode = if (effectiveIsLive && sleepTimerMode == SleepTimerMode.MIN_60) {
                                     SleepTimerMode.OFF
                                 } else {
                                     sleepTimerMode.next()
@@ -1001,12 +1036,8 @@ fun PlayerScreen(
                                 showServerSheet = false
                                 playbackError = null
                                 bumpHudActivity(reveal = true)
-                                if (source.isDirectVideo) {
-                                    failoverState = FailoverTelemetryState.SWITCHING
-                                    selectedIndex = index
-                                } else {
-                                    openExternal(source.url)
-                                }
+                                failoverState = FailoverTelemetryState.SWITCHING
+                                selectedIndex = index
                             },
                             modifier = Modifier.testTag("stream_option_$index")
                         )
@@ -1358,6 +1389,7 @@ private fun DirectExoPlayerSurface(
     httpClient: okhttp3.OkHttpClient,
     onPlayerReady: (ExoPlayer?) -> Unit,
     onPlayingChanged: (Boolean) -> Unit,
+    onLiveDetected: (Boolean) -> Unit,
     onPositionTick: (positionMs: Long, durationMs: Long) -> Unit,
     onProgressSnapshot: (positionMs: Long, durationMs: Long) -> Unit,
     onPlaybackEnded: (durationMs: Long) -> Unit,
@@ -1399,17 +1431,20 @@ private fun DirectExoPlayerSurface(
         exoPlayer.setPlaybackSpeed(playbackSpeed)
     }
 
-    // Periodic 1s ticker for Up Next detection + 10s periodic progress persistence
+    // Periodic 1s ticker for Live detection + Up Next + 10s periodic progress persistence
     LaunchedEffect(exoPlayer) {
         onPlayerReady(exoPlayer)
         var ticks = 0
         while (true) {
             delay(1000L)
+            val isMediaLive = exoPlayer.isCurrentMediaItemLive ||
+                (exoPlayer.isPlaying && exoPlayer.duration == C.TIME_UNSET)
+            if (isMediaLive) onLiveDetected(true)
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration.coerceAtLeast(0L)
             onPositionTick(pos, dur)
             ticks += 1
-            if (ticks >= 10 && exoPlayer.isPlaying) {
+            if (ticks >= 10 && exoPlayer.isPlaying && !isMediaLive) {
                 ticks = 0
                 onProgressSnapshot(pos, dur)
             }
@@ -1424,8 +1459,9 @@ private fun DirectExoPlayerSurface(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && exoPlayer.playWhenReady) {
-                    onPlaybackLocked()
+                if (playbackState == Player.STATE_READY) {
+                    if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
+                    if (exoPlayer.playWhenReady) onPlaybackLocked()
                 } else if (playbackState == Player.STATE_ENDED) {
                     onPlayingChanged(false)
                     onPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
@@ -1435,6 +1471,7 @@ private fun DirectExoPlayerSurface(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 onPlayingChanged(isPlaying)
                 if (isPlaying) {
+                    if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
                     onPlaybackLocked()
                 } else {
                     onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
@@ -1477,5 +1514,96 @@ private fun DirectExoPlayerSurface(
         modifier = Modifier
             .fillMaxSize()
             .testTag("exoplayer_view")
+    )
+}
+
+/**
+ * Stage 5: In-app ad-blocked & popup-blocked full-screen Sandboxed Embed WebView.
+ * Blocks popups (setSupportMultipleWindows(false)), off-origin ad redirects, and ad network hosts.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SandboxedEmbedWebView(
+    embedUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val allowedHost = remember(embedUrl) {
+        runCatching { Uri.parse(embedUrl).host.orEmpty().lowercase() }.getOrDefault("")
+    }
+    val adHostKeywords = remember {
+        listOf(
+            "doubleclick", "googlesyndication", "adservice", "popads", "popcash",
+            "propellerads", "exoclick", "juicyads", "clickadu", "adsterra",
+            "hilltopads", "trafficjunky", "monetag", "adnxs", "taboola", "outbrain",
+            "mgid", "revcontent", "tsyndicate", "acscdn", "onclickalgo"
+        )
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    javaScriptCanOpenWindowsAutomatically = false
+                    setSupportMultipleWindows(false)
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    userAgentString = com.example.repository.UniversalExtractor.DESKTOP_USER_AGENT
+                }
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val target = request?.url ?: return true
+                        val scheme = target.scheme?.lowercase().orEmpty()
+                        if (scheme != "http" && scheme != "https") return true
+                        val targetHost = target.host?.lowercase().orEmpty()
+                        if (adHostKeywords.any { targetHost.contains(it) }) return true
+                        // Block pop-under top-frame redirects away from the embed origin
+                        if (request.isForMainFrame && allowedHost.isNotBlank() &&
+                            !targetHost.endsWith(allowedHost) && !allowedHost.endsWith(targetHost)
+                        ) {
+                            return true
+                        }
+                        return false
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val host = request?.url?.host?.lowercase().orEmpty()
+                        if (adHostKeywords.any { host.contains(it) }) {
+                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+                }
+                loadUrl(embedUrl)
+            }
+        },
+        update = { webView ->
+            if (webView.url != embedUrl && embedUrl.startsWith("http")) {
+                webView.loadUrl(embedUrl)
+            }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        },
+        modifier = modifier
     )
 }

@@ -1,0 +1,1920 @@
+// ============================================================================
+// AUTO-GENERATED STATIC BUNDLE — DO NOT EDIT DIRECTLY
+// Built from src/utils/platform.ts, src/services/networkAdapter.ts,
+// and src/services/universalExtractor.ts via scripts/build.mjs.
+// 100% Static Browser & Capacitor Android/TV APK Compatible (Zero Node Imports).
+// ============================================================================
+(function () {
+  "use strict";
+  // --- src/utils/platform.ts ---
+// ============================================================================
+// Rasagulla Platform Detection Layer (Dual-Target: Vercel Web PWA + Capacitor APK)
+// Zero Node.js or Vercel serverless imports — 100% browser & WebView safe.
+// ============================================================================
+
+                                        
+                
+                 
+                                  
+               
+ 
+
+                                      
+                
+                
+                                     
+                            
+                         
+                                                            
+                                     
+ 
+
+                                  
+                                   
+                             
+             
+                                        
+                           
+    
+ 
+
+                
+                    
+                                
+                     
+                           
+                                                                       
+                             
+      
+   
+ 
+
+/**
+ * Returns true inside the compiled Capacitor Android / Android TV APK
+ * (or native Android WebView bridge), false in any standard web browser.
+ */
+function isNativeApp()          {
+  if (typeof window === "undefined") return false;
+  try {
+    if (typeof window.Capacitor?.isNativePlatform === "function") {
+      return Boolean(window.Capacitor.isNativePlatform());
+    }
+    if (window.AndroidBridge && typeof window.AndroidBridge === "object") {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Returns true when running in a Desktop, Mobile, or Smart TV Web Browser (Vercel / PWA).
+ */
+function isWebApp()          {
+  return !isNativeApp();
+}
+
+/**
+ * Returns true on touch-capable phones and tablets.
+ */
+function isTouchDevice()          {
+  if (typeof window === "undefined") return false;
+  try {
+    if ("ontouchstart" in window) return true;
+    if (typeof navigator !== "undefined" && (navigator.maxTouchPoints || 0) > 0) return true;
+    if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Returns true on Android TV, Fire TV, Google TV, Smart TV browsers, or large 10-foot displays.
+ */
+function isTVLayout()          {
+  if (typeof window === "undefined") return false;
+  try {
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+    if (/\b(?:AFT[A-Z0-9]+|BRAVIA|Android\s+TV|SmartTV|SMART-TV|GoogleTV|HbbTV|Tizen|Web0S|MIBOX|SHIELD)\b/i.test(ua)) {
+      return true;
+    }
+    const wideViewport = (window.innerWidth || 0) >= 1280;
+    const noHoverNoTouch =
+      !isTouchDevice() &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: none)").matches;
+    return wideViewport && noHoverNoTouch;
+  } catch {
+    return false;
+  }
+}
+
+
+//# sourceURL=src/utils/platform.ts
+  window.RasagullaPlatform = Object.freeze({ isNativeApp, isWebApp, isTouchDevice, isTVLayout });
+
+  // --- src/services/networkAdapter.ts ---
+// ============================================================================
+// Rasagulla Platform-Aware Network Adapter
+// - Native APK Mode (isNativeApp()): Uses CapacitorHttp.get() directly on-device
+//   with custom User-Agent, Referer, and Origin headers.
+// - Vercel Web Mode (isWebApp()): Routes scraping requests through POST /api/fetch
+//   to bypass browser CORS cleanly.
+// - TMDB Direct Guard: api.themoviedb.org & image.tmdb.org ALWAYS stay direct HTTPS
+//   on BOTH Web and Native APK (never routed through /api/fetch).
+// ============================================================================
+// imported: isNativeApp
+const DESKTOP_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+                                      
+                                   
+                   
+                  
+                     
+ 
+
+                                     
+              
+                 
+               
+                   
+                      
+ 
+
+/**
+ * Returns true for TMDB v3 API and TMDB image CDN hosts, which MUST remain
+ * direct HTTPS requests on both Web and Android APK.
+ */
+function isTmdbDirectUrl(targetUrl        )          {
+  try {
+    const host = new URL(targetUrl).hostname.toLowerCase();
+    return (
+      host === "api.themoviedb.org" ||
+      host.endsWith(".themoviedb.org") ||
+      host === "image.tmdb.org" ||
+      host.endsWith(".tmdb.org")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getOriginSafe(targetUrl        )         {
+  try {
+    return new URL(targetUrl).origin;
+  } catch {
+    return "";
+  }
+}
+
+function isCloudflareChallengeHtml(text        )          {
+  if (!text) return false;
+  return text.includes("<title>Just a moment") || text.includes("cf-browser-verification");
+}
+
+/**
+ * Fetches text/HTML/JSON using CapacitorHttp on Native APK or POST /api/fetch on Vercel Web.
+ * Direct HTTPS is enforced automatically for TMDB URLs.
+ */
+async function networkFetchText(
+  targetUrl        ,
+  options                      = {}
+)                              {
+  const cleanUrl = String(targetUrl || "").trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, status: 0, text: "", finalUrl: cleanUrl, contentType: "" };
+  }
+
+  const timeoutMs = Math.max(1500, Math.min(15000, Number(options.timeoutMs || 6500)));
+
+  // 1. TMDB Guard: ALWAYS execute direct HTTPS fetch on BOTH Web & APK (never route through /api/fetch)
+  if (isTmdbDirectUrl(cleanUrl)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(cleanUrl, {
+        method: "GET",
+        headers: options.headers ? { ...options.headers } : undefined,
+        referrerPolicy: "no-referrer",
+        signal: controller.signal,
+      });
+      const text = await resp.text();
+      return {
+        ok: resp.ok,
+        status: resp.status,
+        text,
+        finalUrl: resp.url || cleanUrl,
+        contentType: resp.headers.get("content-type") || "",
+      };
+    } catch {
+      return { ok: false, status: 0, text: "", finalUrl: cleanUrl, contentType: "" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const referer = options.referer || options.headers?.Referer || options.headers?.referer || "";
+  const origin =
+    options.origin ||
+    options.headers?.Origin ||
+    options.headers?.origin ||
+    (referer ? getOriginSafe(referer) : "");
+
+  const mergedHeaders                         = {
+    "User-Agent": DESKTOP_USER_AGENT,
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    ...(options.headers || {}),
+  };
+  if (referer) mergedHeaders.Referer = referer;
+  if (origin) mergedHeaders.Origin = origin;
+
+  // 2. Native APK Mode: Use CapacitorHttp.get() directly on the device
+  if (isNativeApp()) {
+    const capHttp = typeof window !== "undefined" ? window.Capacitor?.Plugins?.CapacitorHttp : undefined;
+    if (capHttp && typeof capHttp.get === "function") {
+      try {
+        const res = await capHttp.get({
+          url: cleanUrl,
+          headers: mergedHeaders,
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+          responseType: "text",
+        });
+        const rawData = res?.data;
+        const text =
+          typeof rawData === "string"
+            ? rawData
+            : rawData !== null && rawData !== undefined
+            ? JSON.stringify(rawData)
+            : "";
+        const status = Number(res?.status || 0);
+        const ok = status >= 200 && status < 300 && !isCloudflareChallengeHtml(text);
+        const contentType =
+          res?.headers?.["content-type"] || res?.headers?.["Content-Type"] || "";
+        return {
+          ok,
+          status: isCloudflareChallengeHtml(text) ? 403 : status,
+          text: ok ? text : "",
+          finalUrl: res?.url || cleanUrl,
+          contentType,
+        };
+      } catch {
+        return { ok: false, status: 0, text: "", finalUrl: cleanUrl, contentType: "" };
+      }
+    }
+
+    // Native WebView fallback when CapacitorHttp plugin object is absent
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(cleanUrl, {
+        method: "GET",
+        signal: controller.signal,
+      });
+      const text = await resp.text();
+      const blocked = isCloudflareChallengeHtml(text);
+      return {
+        ok: resp.ok && !blocked,
+        status: blocked ? 403 : resp.status,
+        text: resp.ok && !blocked ? text : "",
+        finalUrl: resp.url || cleanUrl,
+        contentType: resp.headers.get("content-type") || "",
+      };
+    } catch {
+      return { ok: false, status: 0, text: "", finalUrl: cleanUrl, contentType: "" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 3. Vercel Web Mode: Route through POST /api/fetch serverless proxy
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs + 1500);
+  try {
+    const resp = await fetch("/api/fetch", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        url: cleanUrl,
+        headers: mergedHeaders,
+        timeoutMs,
+      }),
+      signal: controller.signal,
+    });
+    const finalUrl = resp.headers.get("x-final-url") || cleanUrl;
+    const upstreamStatus = Number(resp.headers.get("x-upstream-status") || resp.status || 0);
+    const contentType = resp.headers.get("content-type") || "";
+    if (!resp.ok) {
+      return { ok: false, status: upstreamStatus || resp.status, text: "", finalUrl, contentType };
+    }
+    const text = await resp.text();
+    if (isCloudflareChallengeHtml(text)) {
+      return { ok: false, status: 403, text: "", finalUrl, contentType };
+    }
+    return {
+      ok: true,
+      status: upstreamStatus || resp.status,
+      text,
+      finalUrl,
+      contentType,
+    };
+  } catch {
+    return { ok: false, status: 0, text: "", finalUrl: cleanUrl, contentType: "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function networkFetchJson             (
+  targetUrl        ,
+  options                      = {}
+)                                                                             {
+  const res = await networkFetchText(targetUrl, {
+    ...options,
+    headers: {
+      Accept: "application/json,text/plain,*/*",
+      ...(options.headers || {}),
+    },
+  });
+  if (!res.ok || !res.text) {
+    return { ok: false, status: res.status, data: null, finalUrl: res.finalUrl };
+  }
+  try {
+    return {
+      ok: true,
+      status: res.status,
+      data: JSON.parse(res.text)     ,
+      finalUrl: res.finalUrl,
+    };
+  } catch {
+    return { ok: false, status: res.status, data: null, finalUrl: res.finalUrl };
+  }
+}
+
+
+//# sourceURL=src/services/networkAdapter.ts
+  window.RasagullaNetwork = Object.freeze({ isTmdbDirectUrl, networkFetchText, networkFetchJson, DESKTOP_USER_AGENT });
+
+  // --- src/services/universalExtractor.ts ---
+// ============================================================================
+// Rasagulla Universal 5-Stage Show & Stream Extractor (Dual-Target Frontend)
+// Uses networkAdapter.ts (CapacitorHttp on Native APK, POST /api/fetch on Web)
+// and Smart Bandwidth Saver (direct playback on Native & CORS-open Web streams,
+// /api/stream proxy wrapping strictly on Web for Referer-protected streams).
+// Zero Node.js imports & zero unsafe eval().
+// ============================================================================
+// imported: isNativeApp
+// imported: DESKTOP_USER_AGENT, networkFetchText
+const EXTRACTION_WATCHDOG_MS = 8000;
+
+                               
+               
+                
+              
+                 
+                   
+                     
+                              
+                   
+                                          
+                  
+                     
+                     
+                                   
+                       
+                          
+                            
+                                  
+                              
+                        
+ 
+
+                                   
+             
+                
+                         
+              
+               
+                       
+                   
+                        
+                     
+                                   
+ 
+
+                                 
+                      
+                             
+                                              
+ 
+
+                                      
+             
+                
+                          
+                  
+                       
+                    
+                  
+                      
+                          
+                               
+                             
+                    
+ 
+
+                                         
+                          
+                
+                  
+                
+                       
+                                   
+ 
+
+const KNOWN_EMBED_HOST_PATTERNS           = [
+  /luplaylu\.com/i,
+  /lulustream\./i,
+  /luluvdo\./i,
+  /streamwish\./i,
+  /swishsrv\./i,
+  /hglink\.to/i,
+  /filemoon\./i,
+  /vidhide/i,
+  /minochinos\.com/i,
+  /filelions\./i,
+  /morencius\.com/i,
+  /dood(?:stream)?\.|d000d\.|ds2play\.|dood\./i,
+  /voe\.sx|voeunblock/i,
+  /streamtape\./i,
+  /mixdrop\./i,
+  /ok\.ru/i,
+  /vk\.com|vkvideo\.ru/i,
+  /dailymotion\.com|dai\.ly/i,
+  /vimeo\.com/i,
+  /vcdnlare\.com|streamlare\./i,
+  /spirituallifewell\.com|namtamil\.com/i,
+  /vibrantpulselab\.com/i,
+];
+
+// Hosts whose CDN edges strictly validate Referer/Origin or omit CORS headers in browsers
+const REFERER_LOCKED_STREAM_PATTERNS =
+  /tnmr\.org|luplaylu|lulustream|luluvdo|streamwish|swishsrv|hglink|filemoon|vidhide|minochinos|filelions|dood|ds2play|mixdrop|streamtape|b-cdn\.net|tamildhool|1tamilcrow|vcdnx\.com|vcdnlare|streamlare|okcdn\.ru|ok\.ru|vimeocdn\.com|vibrantpulselab\.com/i;
+
+const GENERIC_TITLES = new Set([
+  "",
+  "loading",
+  "loading...",
+  "untitled",
+  "video",
+  "watch",
+  "embed",
+  "player",
+  "stream",
+  "luplaylu",
+  "lulustream",
+  "streamwish",
+  "filemoon",
+  "vidhide",
+  "doodstream",
+  "voe",
+  "streamtape",
+  "mixdrop",
+  "ok.ru",
+  "vk",
+  "dailymotion",
+  "vimeo",
+  "tamildhool",
+  "tamil dhool",
+  "1tamilcrow",
+  "tamilcrow",
+  "5movierulz",
+  "movierulz",
+  "home",
+  "index",
+  "404",
+  "just a moment",
+  "just a moment...",
+  "attention required",
+  "vijay tv",
+  "zee tamil",
+  "sun tv",
+  "sony vizha",
+  "colors tamil",
+  "tamil tv",
+  "tamil tv shows",
+]);
+function decodeHtmlEntities(str = "")         {
+  return String(str)
+    .replace(/&amp;|&#038;/gi, "&")
+    .replace(/&quot;|&#8220;|&#8221;|&ldquo;|&rdquo;/gi, '"')
+    .replace(/&#039;|&#39;|&apos;|&#8217;|&#8216;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&#8211;|&ndash;/gi, "–")
+    .replace(/&#8212;|&mdash;/gi, "—")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10) || 32))
+    .trim();
+}
+function getOriginSafe(targetUrl        )         {
+  try {
+    return new URL(targetUrl).origin;
+  } catch {
+    return "";
+  }
+}
+function getHostLabel(targetUrl        )         {
+  try {
+    return new URL(targetUrl).hostname.replace(/^www\./i, "");
+  } catch {
+    return "Web";
+  }
+}
+function isDirectMediaUrl(url        )          {
+  return /\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])/i.test(String(url || "").trim());
+}
+function isIptvPlaylistUrl(url        )          {
+  return /\.m3u8?(?:$|[?#&])/i.test(String(url || "").trim());
+}
+function isLivePlatformUrl(url        )          {
+  const s = String(url || "");
+  return (
+    /(?:youtube\.com\/(?:live\/|watch\?.*live|@[^/]+\/live)|youtu\.be\/)/i.test(s) ||
+    /(?:twitch\.tv\/[a-zA-Z0-9_]+|kick\.com\/[a-zA-Z0-9_-]+)/i.test(s) ||
+    /live\d*channel|watch-live-stream/i.test(s)
+  );
+}
+function isKnownEmbedHost(url        )          {
+  return KNOWN_EMBED_HOST_PATTERNS.some((rx) => rx.test(String(url || "")));
+}
+
+function makeHashId(str        )         {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash).toString(36);
+}
+
+function looksLikeHashOrId(text        )          {
+  const clean = String(text || "").trim();
+  if (!clean || clean.length <= 2) return true;
+  if (/^[a-z0-9_-]{6,40}$/i.test(clean) && !clean.includes(" ")) {
+    const hasDigit = /\d/.test(clean);
+    const hasLetter = /[a-z]/i.test(clean);
+    const looksUuid = /^[0-9a-f-]{16,}$/i.test(clean);
+    if (looksUuid || (hasDigit && hasLetter && !/^[A-Z][a-z]+\d+$/.test(clean))) {
+      return true;
+    }
+    if (
+      !/[-_]/.test(clean) &&
+      clean.length >= 9 &&
+      !/[aeiou]{1,2}[bcdfghjklmnpqrstvwxyz]{1,2}[aeiou]/i.test(clean)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+function stripTitleSuffixes(raw        )         {
+  return decodeHtmlEntities(String(raw || "").replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .replace(
+      /\s*[-|–—:]\s*(?:Watch\s+Online.*|Full\s+(?:Episode|Movie|Video).*|Luplaylu.*|LuluStream.*|StreamWish.*|FileMoon.*|VidHide.*|DoodStream.*|StreamTape.*|MixDrop.*|TamilDhool.*|1TamilCrow.*|5MovieRulz.*|OK\.RU.*|Dailymotion.*|Vimeo.*)$/i,
+      ""
+    )
+    .replace(/^(?:Watch|Stream|Download|Embed)\s+/i, "")
+    .replace(/\s*\b(?:Archives?|Category|Watch\s+Online|Full\s+Episodes?)\b.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function isReadableTitle(candidate        )          {
+  const clean = stripTitleSuffixes(candidate);
+  if (!clean || clean.length < 3 || clean.length > 140) return false;
+  const lower = clean.toLowerCase();
+  if (GENERIC_TITLES.has(lower)) return false;
+  if (/^loading\.{0,3}$/i.test(lower)) return false;
+  if (/^(?:error|403|404|502|503|access denied|cloudflare)\b/i.test(lower)) return false;
+  if (
+    /(?:disable\s+console|devtools|adblock|enable\s+javascript|please\s+wait|checking\s+your\s+browser|browser\s+not\s+supported)/i.test(
+      lower
+    )
+  ) {
+    return false;
+  }
+  if (looksLikeHashOrId(clean)) return false;
+  return true;
+}
+function deriveFallbackTitle(
+  targetUrl        ,
+  fallbackIndex = 1
+)                                             {
+  try {
+    const u = new URL(targetUrl);
+    const segments = u.pathname
+      .split("/")
+      .map((s) => decodeURIComponent(s).trim())
+      .filter(
+        (s) =>
+          s &&
+          !/^(?:e|v|d|f|embed|watch|video|videos|play|player|live|hls|page|\d+)$/i.test(s)
+      );
+
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const seg = segments[i].replace(/\.(?:html?|php|m3u8?|mpd|mp4|webm|mkv)$/i, "");
+      if (!seg || looksLikeHashOrId(seg)) continue;
+      const pretty = seg
+        .replace(/[-_]+/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+        .trim();
+      if (isReadableTitle(pretty)) {
+        return { title: pretty, needsUserTitle: false };
+      }
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return {
+    title: `Custom Video ${fallbackIndex}`,
+    needsUserTitle: true,
+  };
+}
+function extractPageMetadata(
+  html        ,
+  targetUrl        ,
+  unpackedText = "",
+  fallbackIndex = 1
+)                                                                   {
+  const combined = `${html || ""}\n${unpackedText || ""}`;
+
+  const ogTitle =
+    (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+name=["'](?:twitter:title|title)["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["'](?:twitter:title|title)["']/i) || [])[1] ||
+    "";
+
+  const semanticH1 =
+    (html.match(
+      /<h1[^>]*class=["'][^"']*(?:page-title|entry-title|archive-title|td-page-title|jeg_cat_title|video-title|title)[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i
+    ) || [])[1] || "";
+
+  const h1Candidates           = [];
+  const h1Re = /<h1[^>]*>([\s\S]*?)<\/h1>/gi;
+  let hm                        ;
+  while ((hm = h1Re.exec(html || "")) !== null) {
+    h1Candidates.push(hm[1]);
+  }
+
+  const titleTag = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "";
+  const jsonLdName =
+    (html.match(/"@type"\s*:\s*"VideoObject"[\s\S]{0,600}?"name"\s*:\s*"([^"]+)"/i) || [])[1] || "";
+
+  const orderedCandidates = [ogTitle, semanticH1, ...h1Candidates, jsonLdName, titleTag];
+  let title = "";
+  let needsUserTitle = false;
+
+  for (const cand of orderedCandidates) {
+    const cleaned = stripTitleSuffixes(cand);
+    if (isReadableTitle(cleaned)) {
+      title = cleaned;
+      break;
+    }
+  }
+
+  if (!title) {
+    const derived = deriveFallbackTitle(targetUrl, fallbackIndex);
+    title = derived.title;
+    needsUserTitle = derived.needsUserTitle;
+  }
+
+  const rawThumbCandidates = [
+    (html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1],
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) || [])[1],
+    (html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) || [])[1],
+    (combined.match(/\b(?:image|poster)\s*:\s*["'](https?:\/\/[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/i) || [])[1],
+    (html.match(/<video[^>]+poster=["']([^"']+)["']/i) || [])[1],
+  ];
+
+  let thumbnailUrl = "";
+  for (const rawImg of rawThumbCandidates) {
+    if (!rawImg) continue;
+    const cleanImg = decodeHtmlEntities(rawImg).replace(/\\\//g, "/").trim();
+    if (!cleanImg || /^data:|blank\.gif|1x1|spacer|player-logo/i.test(cleanImg)) continue;
+    try {
+      thumbnailUrl = new URL(cleanImg, targetUrl).toString();
+      break;
+    } catch {
+      // ignore invalid relative thumb
+    }
+  }
+
+  return { title, needsUserTitle, thumbnailUrl };
+}
+
+/**
+ * Pure-TypeScript Dean Edwards P.A.C.K.E.R. unpacker.
+ * Safely decodes eval(function(p,a,c,k,e,d)...) payloads WITHOUT calling eval().
+ */
+function unpackAllPackerBlocks(html = "")         {
+  if (!html || !html.includes("function(p,a,c,k,e,")) return "";
+  const alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const encodeBase = (num        , radix        )         => {
+    if (num === 0) return "0";
+    let n = num;
+    let out = "";
+    while (n > 0) {
+      out = alphabet[n % radix] + out;
+      n = Math.floor(n / radix);
+    }
+    return out;
+  };
+
+  const blocks           = [];
+  const packerRe =
+    /eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]*?\}\('((?:\\'|[^'])*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*'((?:\\'|[^'])*)'\.split\('\|'\)/g;
+  let match                        ;
+  while ((match = packerRe.exec(html)) !== null) {
+    const payload = match[1].replace(/\\'/g, "'").replace(/\\\\/g, "\\");
+    const radix = parseInt(match[2], 10);
+    const count = parseInt(match[3], 10);
+    const symtab = match[4].split("|");
+    if (!radix || radix < 2 || radix > 62 || !count) continue;
+
+    const dict                         = Object.create(null);
+    for (let i = 0; i < count; i++) {
+      const key = encodeBase(i, radix);
+      dict[key] = i < symtab.length && symtab[i] ? symtab[i] : key;
+    }
+
+    const unpacked = payload.replace(/\b\w+\b/g, (token) =>
+      Object.prototype.hasOwnProperty.call(dict, token) ? dict[token] : token
+    );
+    blocks.push(unpacked);
+  }
+  return blocks.join("\n");
+}
+
+function decodeBase64BrowserSafe(b64        )         {
+  try {
+    const clean = String(b64 || "").replace(/[^A-Za-z0-9+/=]/g, "");
+    if (clean.length < 12) return "";
+    if (typeof atob === "function") {
+      return atob(clean);
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+function extractStreamUrlsFromText(
+  text        ,
+  baseUrl        
+)                                                                                          {
+  if (!text) return [];
+  const normalized = String(text)
+    .replace(/\\\//g, "/")
+    .replace(/\\u0026/gi, "&")
+    .replace(/&amp;/gi, "&");
+
+  const candidates                                                                                          = [];
+  const seen = new Set        ();
+
+  const pushUrl = (raw        , qualityHint = "HD", kindHint = "") => {
+    if (!raw) return;
+    let clean = String(raw).trim().replace(/^["']|["']$/g, "").replace(/[,;)\]]+$/, "");
+    if (clean.startsWith("//")) clean = `https:${clean}`;
+    if (!/^https?:\/\//i.test(clean)) {
+      try {
+        clean = new URL(clean, baseUrl).toString();
+      } catch {
+        return;
+      }
+    }
+    const lower = clean.toLowerCase();
+    if (
+      /\.(?:jpg|jpeg|png|webp|gif|svg|css|js|srt|vtt|woff2?|ico)(?:$|[?#])/i.test(lower) ||
+      /thumb|preview|sprite|poster|logo|doubleclick|googlesyndication/i.test(lower)
+    ) {
+      return;
+    }
+    if (!/\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])|\/hls\d*\/|playlist\.m3u8|master\.m3u8|urlset/i.test(lower)) {
+      return;
+    }
+    if (seen.has(clean)) return;
+    seen.add(clean);
+    const isDash = /\.mpd(?:$|[?#&])/i.test(lower);
+    const isHls = !isDash && (/\.m3u8(?:$|[?#&])|\/hls\d*\/|master\.m3u8|playlist\.m3u8/i.test(lower));
+    candidates.push({
+      url: clean,
+      type: isDash ? "dash" : isHls ? "hls" : "mp4",
+      quality: qualityHint || (isHls ? "1080p HD" : "HD"),
+      kindHint,
+    });
+  };
+
+  const configFieldRe =
+    /(?:file|src|source|hls|hlsUrl|hlsManifestUrl|streamUrl|videoUrl|mp4)\s*[:=]\s*["']((?:https?:)?\/\/[^"'\s<>]+)["']/gi;
+  let m                        ;
+  while ((m = configFieldRe.exec(normalized)) !== null) {
+    pushUrl(m[1], "1080p HD", "player-config");
+  }
+
+  const tagSrcRe = /<(?:source|video)[^>]+src=["']((?:https?:)?\/\/[^"'\s<>]+)["']/gi;
+  while ((m = tagSrcRe.exec(normalized)) !== null) {
+    pushUrl(m[1], "1080p HD", "video-tag");
+  }
+
+  const atobRe = /atob\(\s*["']([A-Za-z0-9+/=]{16,})["']\s*\)/gi;
+  while ((m = atobRe.exec(normalized)) !== null) {
+    const decoded = decodeBase64BrowserSafe(m[1]);
+    if (decoded && /^https?:\/\//i.test(decoded)) {
+      pushUrl(decoded, "1080p HD", "atob-decoded");
+    }
+  }
+
+  const ogVideoRe =
+    /<meta[^>]+property=["']og:video(?::url|:secure_url)?["'][^>]+content=["']([^"']+)["']/gi;
+  while ((m = ogVideoRe.exec(normalized)) !== null) {
+    pushUrl(m[1], "1080p HD", "og-video");
+  }
+
+  const jsonLdRe = /"(?:contentUrl|streamUrl)"\s*:\s*"(https?:\/\/[^"]+)"/gi;
+  while ((m = jsonLdRe.exec(normalized)) !== null) {
+    pushUrl(m[1], "1080p HD", "json-ld");
+  }
+
+  const rawMediaRe = /https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^\s"'<>\\]*)?/gi;
+  while ((m = rawMediaRe.exec(normalized)) !== null) {
+    pushUrl(m[0], "1080p HD", "regex-scan");
+  }
+
+  candidates.sort((a, b) => {
+    const rank = (c                  ) => (c.type === "hls" ? 3 : c.type === "dash" ? 2 : 1);
+    return rank(b) - rank(a);
+  });
+
+  return candidates;
+}
+
+/**
+ * Wraps a stream URL in the Vercel /api/stream proxy URL for Web playback.
+ */
+function wrapWebStreamProxyUrl(rawUrl        , referer = "", origin = "")         {
+  const params = new URLSearchParams({ url: rawUrl });
+  if (referer) params.set("referer", referer);
+  const effectiveOrigin = origin || (referer ? getOriginSafe(referer) : "");
+  if (effectiveOrigin) params.set("origin", effectiveOrigin);
+  return `/api/stream?${params.toString()}`;
+}
+
+/**
+ * Smart Bandwidth Saver Source Builder:
+ * - On Native APK (isNativeApp()): NEVER uses /api/stream; passes direct stream URL
+ *   and custom Referer/Origin headers directly to the player.
+ * - On Web (isWebApp()): Tries direct playback first for CORS-open streams, and wraps
+ *   known Referer-protected streams (or CORS failover via proxiedUrl) through /api/stream.
+ */
+function buildSourceObject(opts   
+               
+              
+                                           
+                      
+                      
+                   
+                  
+                   
+                                    
+                        
+                           
+                             
+ )               {
+  const {
+    name,
+    url,
+    type = "hls",
+    resolution = "1080p",
+    hostPortal = "Direct CDN",
+    referer = "",
+    origin = "",
+    isLive = false,
+    playerRole = "primary",
+    playerEngine = "Direct HD",
+    extractionStage = "stage-1-direct",
+    partNumber = null,
+  } = opts;
+
+  const isEmbed = type === "iframe";
+  const nativeMode = isNativeApp();
+  const reqOrigin = origin || (referer ? getOriginSafe(referer) : "");
+
+  // Native APK never touches /api/stream
+  if (nativeMode || isEmbed) {
+    return {
+      name,
+      label: name,
+      url,
+      rawUrl: url,
+      proxyUrl: "",
+      proxiedUrl: "",
+      isProxiedByDefault: false,
+      isEmbed,
+      type,
+      isLive: Boolean(isLive),
+      resolution,
+      hostPortal,
+      playerRole,
+      playerEngine,
+      extractionStage,
+      partNumber,
+      headers: {
+        "User-Agent": DESKTOP_USER_AGENT,
+        ...(referer ? { Referer: referer } : {}),
+        ...(reqOrigin ? { Origin: reqOrigin } : {}),
+      },
+      isVerifiedPlayable: true,
+      isAdStripped: true,
+    };
+  }
+
+  // Vercel Web Mode: Smart Bandwidth Saver
+  // Only default-proxy streams from known Referer-locked hosts; leave open streams direct
+  // while providing `proxiedUrl` so hls.js / <video> automatically fails over on CORS/403.
+  const requiresImmediateWebProxy =
+    REFERER_LOCKED_STREAM_PATTERNS.test(url) ||
+    (Boolean(referer) && REFERER_LOCKED_STREAM_PATTERNS.test(referer));
+
+  const webProxyUrl = wrapWebStreamProxyUrl(url, referer, reqOrigin);
+  const primaryPlayUrl = requiresImmediateWebProxy ? webProxyUrl : url;
+
+  return {
+    name,
+    label: name,
+    url: primaryPlayUrl,
+    rawUrl: url,
+    proxyUrl: webProxyUrl,
+    proxiedUrl: webProxyUrl,
+    isProxiedByDefault: requiresImmediateWebProxy,
+    isEmbed: false,
+    type,
+    isLive: Boolean(isLive),
+    resolution,
+    hostPortal,
+    playerRole,
+    playerEngine,
+    extractionStage,
+    partNumber,
+    headers: {
+      "User-Agent": DESKTOP_USER_AGENT,
+      ...(referer ? { Referer: referer } : {}),
+      ...(reqOrigin ? { Origin: reqOrigin } : {}),
+    },
+    isVerifiedPlayable: true,
+    isAdStripped: true,
+  };
+}
+function parseM3uPlaylist(
+  text        ,
+  sourceUrl        
+)                                                                               {
+  const content = String(text || "").trim();
+  if (!content.startsWith("#EXTM3U")) {
+    return { isIptvPack: false, isLiveStream: false, channels: [] };
+  }
+
+  if (content.includes("#EXT-X-STREAM-INF")) {
+    const looksLive = /live|channel|tv|24\/?7/i.test(sourceUrl);
+    return { isIptvPack: false, isLiveStream: looksLive, channels: [] };
+  }
+
+  if (content.includes("#EXT-X-TARGETDURATION")) {
+    const hasEndList = content.includes("#EXT-X-ENDLIST");
+    const isVodType = /#EXT-X-PLAYLIST-TYPE\s*:\s*VOD/i.test(content);
+    return { isIptvPack: false, isLiveStream: !hasEndList && !isVodType, channels: [] };
+  }
+
+  const lines = content.split(/\r?\n/);
+  const channels                     = [];
+  let pendingMeta                                                                = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#EXTINF:")) {
+      const logo = (line.match(/tvg-logo=["']([^"']+)["']/i) || [])[1] || "";
+      const group = (line.match(/group-title=["']([^"']+)["']/i) || [])[1] || "Live TV";
+      const commaIdx = line.lastIndexOf(",");
+      const name = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "";
+      pendingMeta = {
+        title: name || `Live Channel ${channels.length + 1}`,
+        thumbnailUrl: logo,
+        group,
+      };
+    } else if (!line.startsWith("#") && /^https?:\/\//i.test(line)) {
+      const meta = pendingMeta || {
+        title: `Live Channel ${channels.length + 1}`,
+        thumbnailUrl: "",
+        group: "Live TV",
+      };
+      channels.push({
+        id: `iptv_${makeHashId(line)}`,
+        title: meta.title,
+        episodePageUrl: line,
+        url: line,
+        date: "LIVE",
+        thumbnailUrl: meta.thumbnailUrl,
+        showName: meta.group,
+        isLiveStream: true,
+        directUrl: line,
+      });
+      pendingMeta = null;
+    }
+  }
+
+  return {
+    isIptvPack: channels.length >= 2,
+    isLiveStream: channels.length > 0,
+    channels,
+  };
+}
+
+async function resolveKnownEmbedHost(
+  embedUrl        ,
+  parentReferer = "",
+  deadlineMs = Date.now() + EXTRACTION_WATCHDOG_MS
+)           
+                          
+                
+                       
+                  
+                
+   {
+  const remaining = Math.max(1500, deadlineMs - Date.now());
+  const hostOrigin = getOriginSafe(embedUrl);
+  const hostReferer = parentReferer || (hostOrigin ? `${hostOrigin}/` : embedUrl);
+  const hostLabel = getHostLabel(embedUrl);
+  const sources                 = [];
+
+  // Dailymotion fast metadata API
+  if (/dailymotion\.com|dai\.ly/i.test(embedUrl)) {
+    const dmMatch = embedUrl.match(/(?:\/video\/|\/embed\/video\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+    if (dmMatch) {
+      const metaRes = await networkFetchText(
+        `https://www.dailymotion.com/player/metadata/video/${dmMatch[1]}`,
+        {
+          referer: "https://www.dailymotion.com/",
+          origin: "https://www.dailymotion.com",
+          timeoutMs: Math.min(3500, remaining),
+        }
+      );
+      if (metaRes.ok && metaRes.text) {
+        try {
+          const data = JSON.parse(metaRes.text);
+          const autoUrl = data?.qualities?.auto?.[0]?.url;
+          if (autoUrl) {
+            sources.push(
+              buildSourceObject({
+                name: "Dailymotion • 1080p HD",
+                url: autoUrl,
+                type: "hls",
+                hostPortal: "Dailymotion",
+                referer: "https://www.dailymotion.com/",
+                origin: "https://www.dailymotion.com",
+                extractionStage: "stage-2-embed-host",
+              })
+            );
+            return {
+              sources,
+              title: isReadableTitle(data?.title) ? stripTitleSuffixes(data.title) : "",
+              thumbnailUrl: data?.posters?.["720"] || data?.posters?.["480"] || "",
+              isLive: Boolean(data?.mode === "live"),
+              stage: "stage-2-embed-host",
+            };
+          }
+        } catch {
+          // fall through
+        }
+      }
+    }
+  }
+
+  // NamTamil / SpiritualLifeWell JSON playback resolver
+  if (/spirituallifewell\.com|namtamil\.com/i.test(embedUrl)) {
+    const vm = embedUrl.match(/\/videos\/([a-zA-Z0-9-]+)/i);
+    if (vm && hostOrigin) {
+      const apiRes = await networkFetchText(
+        `${hostOrigin}/api/playback/resolve?contentType=video&videoId=${vm[1]}`,
+        {
+          referer: hostReferer,
+          origin: hostOrigin,
+          timeoutMs: Math.min(3500, remaining),
+        }
+      );
+      if (apiRes.ok && apiRes.text) {
+        try {
+          const data = JSON.parse(apiRes.text);
+          const urls           = [
+            data?.sourceUrl,
+            ...(Array.isArray(data?.playbackOptions)
+              ? data.playbackOptions.map((o                        ) => o?.sourceUrl)
+              : []),
+          ].filter((u)              => Boolean(u && isDirectMediaUrl(u)));
+          Array.from(new Set(urls)).forEach((u, idx) => {
+            sources.push(
+              buildSourceObject({
+                name: idx === 0 ? "Studio Direct • 1080p HD" : `Studio Mirror ${idx + 1}`,
+                url: u,
+                type: /\.mpd/i.test(u) ? "dash" : /\.m3u8/i.test(u) ? "hls" : "mp4",
+                hostPortal: hostLabel,
+                referer: `${hostOrigin}/`,
+                origin: hostOrigin,
+                playerRole: idx === 0 ? "primary" : "backup",
+                extractionStage: "stage-2-embed-host",
+              })
+            );
+          });
+          if (sources.length > 0) {
+            return { sources, title: "", thumbnailUrl: "", isLive: false, stage: "stage-2-embed-host" };
+          }
+        } catch {
+          // fall through
+        }
+      }
+    }
+  }
+
+  // Fetch embed HTML via networkAdapter (CapacitorHttp on APK, POST /api/fetch on Web)
+  const fetched = await networkFetchText(embedUrl, {
+    referer: hostOrigin ? `${hostOrigin}/` : hostReferer,
+    origin: hostOrigin,
+    timeoutMs: Math.min(5500, remaining),
+  });
+  const html = fetched.ok ? fetched.text : "";
+  const finalOrigin = getOriginSafe(fetched.finalUrl || embedUrl) || hostOrigin;
+  const finalReferer = finalOrigin ? `${finalOrigin}/` : embedUrl;
+
+  if (!html) {
+    return { sources: [], title: "", thumbnailUrl: "", isLive: false, stage: "stage-5-iframe-fallback" };
+  }
+
+  // Vimeo avc_url HLS extraction
+  if (/vimeo\.com/i.test(embedUrl)) {
+    const avcRe = /"avc_url"\s*:\s*"(https:\/\/[^"]+playlist\.m3u8[^"]*)"/g;
+    let m                        ;
+    const vimeoUrls           = [];
+    while ((m = avcRe.exec(html)) !== null) {
+      const clean = m[1].replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace("sf=fmp4", "sf=ts");
+      if (!vimeoUrls.includes(clean)) vimeoUrls.push(clean);
+    }
+    const preferred = vimeoUrls.filter((u) => !/skyfire\.vimeocdn\.com/i.test(u));
+    const list = preferred.length > 0 ? preferred : vimeoUrls;
+    list.slice(0, 3).forEach((u, idx) => {
+      sources.push(
+        buildSourceObject({
+          name: idx === 0 ? "Vimeo Fast • 1080p HD" : `Vimeo Mirror ${idx + 1}`,
+          url: u,
+          type: "hls",
+          hostPortal: "Vimeo CDN",
+          referer: "https://player.vimeo.com/",
+          origin: "https://player.vimeo.com",
+          playerRole: idx === 0 ? "primary" : "backup",
+          extractionStage: "stage-2-embed-host",
+        })
+      );
+    });
+  }
+
+  // OK.ru hlsManifestUrl extraction
+  if (/ok\.ru/i.test(embedUrl)) {
+    const unescaped = decodeHtmlEntities(html)
+      .replace(/\\u0026/g, "&")
+      .replace(/\\\//g, "/")
+      .replace(/\\\\/g, "\\");
+    const hlsMatch = unescaped.match(/hlsManifestUrl\\?"?\s*:\s*\\?"?(https?:\/\/[^"'\s\\]+)/i);
+    if (hlsMatch && hlsMatch[1]) {
+      sources.push(
+        buildSourceObject({
+          name: "OK.ru • 1080p Direct HLS",
+          url: hlsMatch[1],
+          type: "hls",
+          hostPortal: "OK.ru",
+          referer: "https://ok.ru/",
+          origin: "https://ok.ru",
+          extractionStage: "stage-2-embed-host",
+        })
+      );
+    }
+  }
+
+  // Pure-TS Dean Edwards P.A.C.K.E.R. unpacker (luplaylu.com, lulustream, streamwish, filemoon, vidhide, etc.)
+  const unpacked = unpackAllPackerBlocks(html);
+  const extractedUrls = [
+    ...extractStreamUrlsFromText(unpacked, fetched.finalUrl || embedUrl),
+    ...extractStreamUrlsFromText(html, fetched.finalUrl || embedUrl),
+  ];
+
+  // Streamtape token assembly fallback
+  if (/streamtape\./i.test(embedUrl) && extractedUrls.length === 0) {
+    const stMatch = html.match(/['"](\/\/streamtape\.[^'"]+\/get_video\?[^'"]+)['"]/i);
+    if (stMatch) {
+      extractedUrls.push({ url: `https:${stMatch[1]}`, type: "mp4", quality: "HD", kindHint: "streamtape" });
+    }
+  }
+
+  const seen = new Set(sources.map((s) => s.rawUrl));
+  extractedUrls.forEach((item, idx) => {
+    if (seen.has(item.url)) return;
+    seen.add(item.url);
+    sources.push(
+      buildSourceObject({
+        name: idx === 0 && sources.length === 0 ? `${hostLabel} • Direct HD` : `${hostLabel} Mirror ${idx + 1}`,
+        url: item.url,
+        type: item.type,
+        resolution: item.quality || "1080p",
+        hostPortal: hostLabel,
+        referer: finalReferer,
+        origin: finalOrigin,
+        playerRole: sources.length === 0 ? "primary" : "backup",
+        playerEngine: unpacked ? "JW / Unpacked HD" : "Direct HD",
+        extractionStage: "stage-2-embed-host",
+      })
+    );
+  });
+
+  const meta = extractPageMetadata(html, embedUrl, unpacked);
+  return {
+    sources,
+    title: meta.needsUserTitle ? "" : meta.title,
+    thumbnailUrl: meta.thumbnailUrl,
+    isLive: false,
+    stage: sources.length > 0 ? "stage-2-embed-host" : "stage-5-iframe-fallback",
+  };
+}
+
+/**
+ * Full 5-Stage Universal Stream Resolver (Web + Native Capacitor APK).
+ */
+async function resolveUniversalStreams(
+  targetUrl        ,
+  options   
+                   
+                     
+                        
+                          
+    = {}
+)                                  {
+  const cleanUrl = String(targetUrl || "").trim();
+  const depth = Number(options.depth || 0);
+  const deadlineMs = Number(options.deadlineMs || Date.now() + EXTRACTION_WATCHDOG_MS);
+  const visited = options.visited || new Set        ();
+
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || visited.has(cleanUrl)) {
+    return { sources: [], stage: "failed", isLive: false, title: "", thumbnailUrl: "", iptvChannels: [] };
+  }
+  visited.add(cleanUrl);
+
+  // STAGE 1: Direct Media & Live Streams (.m3u8, .mpd, .mp4, .webm, .mkv, .m3u)
+  if (isDirectMediaUrl(cleanUrl) || /\.m3u(?:$|[?#])/i.test(cleanUrl)) {
+    let isLive = /live\d*channel|watch-live/i.test(cleanUrl);
+    let iptvChannels                     = [];
+
+    if (isIptvPlaylistUrl(cleanUrl)) {
+      const playlistRes = await networkFetchText(cleanUrl, {
+        referer: `${getOriginSafe(cleanUrl)}/`,
+        timeoutMs: 3200,
+      });
+      if (playlistRes.ok && playlistRes.text) {
+        const parsed = parseM3uPlaylist(playlistRes.text, cleanUrl);
+        if (parsed.isIptvPack) {
+          iptvChannels = parsed.channels;
+          const first = parsed.channels[0];
+          return {
+            sources: first
+              ? [
+                  buildSourceObject({
+                    name: `${first.title} • Live`,
+                    url: first.url,
+                    type: /\.mpd/i.test(first.url) ? "dash" : "hls",
+                    hostPortal: "IPTV Playlist",
+                    isLive: true,
+                    extractionStage: "stage-4-iptv-live",
+                  }),
+                ]
+              : [],
+            stage: "stage-4-iptv-live",
+            isLive: true,
+            title: "Live Channels Pack",
+            thumbnailUrl: first?.thumbnailUrl || "",
+            iptvChannels,
+          };
+        }
+        if (parsed.isLiveStream) isLive = true;
+      }
+    }
+
+    const type                         = /\.mpd(?:$|[?#&])/i.test(cleanUrl)
+      ? "dash"
+      : /\.m3u8?(?:$|[?#&])/i.test(cleanUrl)
+      ? "hls"
+      : "mp4";
+
+    return {
+      sources: [
+        buildSourceObject({
+          name: isLive ? "Live Stream • 1080p HD" : "Direct HD Stream",
+          url: cleanUrl,
+          type,
+          hostPortal: isLive ? "Live CDN" : "Direct Media",
+          isLive,
+          extractionStage: isLive ? "stage-4-live-direct" : "stage-1-direct",
+        }),
+      ],
+      stage: isLive ? "stage-4-live-direct" : "stage-1-direct",
+      isLive,
+      title: "",
+      thumbnailUrl: "",
+      iptvChannels,
+    };
+  }
+
+  // STAGE 4: Platform Live URLs (YouTube Live / Twitch / Kick)
+  if (isLivePlatformUrl(cleanUrl)) {
+    let embedUrl = cleanUrl;
+    const ytMatch = cleanUrl.match(/(?:youtube\.com\/(?:watch\?v=|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+    if (ytMatch) {
+      embedUrl = `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`;
+    } else if (/twitch\.tv\/([a-zA-Z0-9_]+)/i.test(cleanUrl)) {
+      const ch = (cleanUrl.match(/twitch\.tv\/([a-zA-Z0-9_]+)/i) || [])[1] || "";
+      const parentHost =
+        typeof window !== "undefined" && window.location?.hostname
+          ? window.location.hostname
+          : "localhost";
+      embedUrl = `https://player.twitch.tv/?channel=${encodeURIComponent(ch)}&parent=${encodeURIComponent(parentHost)}`;
+    }
+    return {
+      sources: [
+        buildSourceObject({
+          name: `${getHostLabel(cleanUrl)} • Live Embed`,
+          url: embedUrl,
+          type: "iframe",
+          hostPortal: getHostLabel(cleanUrl),
+          isLive: true,
+          extractionStage: "stage-4-live-platform",
+        }),
+      ],
+      stage: "stage-4-live-platform",
+      isLive: true,
+      title: "",
+      thumbnailUrl: "",
+      iptvChannels: [],
+    };
+  }
+
+  // STAGE 2: Known Embed Hosts (luplaylu.com, lulustream, streamwish, filemoon, vidhide, doodstream, etc.)
+  if (isKnownEmbedHost(cleanUrl)) {
+    const res = await resolveKnownEmbedHost(cleanUrl, options.referer || "", deadlineMs);
+    const sources = [...res.sources];
+    sources.push(
+      buildSourceObject({
+        name: `${getHostLabel(cleanUrl)} • Embed Fallback`,
+        url: cleanUrl,
+        type: "iframe",
+        hostPortal: getHostLabel(cleanUrl),
+        playerRole: "backup",
+        playerEngine: "Sandboxed Embed",
+        extractionStage: "stage-5-iframe-fallback",
+      })
+    );
+    return {
+      sources,
+      stage: res.sources.length > 0 ? "stage-2-embed-host" : "stage-5-iframe-fallback",
+      isLive: Boolean(res.isLive),
+      title: res.title,
+      thumbnailUrl: res.thumbnailUrl,
+      iptvChannels: [],
+    };
+  }
+
+  // STAGE 3: Generic Webpage & Show Episode Scraper (TamilDhool, 1TamilCrow, 5MovieRulz, blogs)
+  const remaining = Math.max(1500, deadlineMs - Date.now());
+  const pageOriginGuess = getOriginSafe(cleanUrl);
+  const fetched = await networkFetchText(cleanUrl, {
+    referer: options.referer || (pageOriginGuess ? `${pageOriginGuess}/` : ""),
+    origin: pageOriginGuess,
+    timeoutMs: Math.min(5500, remaining),
+  });
+  const html = fetched.ok ? fetched.text : "";
+  const finalUrl = fetched.finalUrl || cleanUrl;
+
+  const sources                 = [];
+  const seenUrls = new Set        ();
+  const pushUnique = (src              ) => {
+    const key = src.rawUrl || src.url;
+    if (!key || seenUrls.has(key)) return;
+    seenUrls.add(key);
+    sources.push(src);
+  };
+
+  let meta = { title: "", needsUserTitle: true, thumbnailUrl: "" };
+  if (html) {
+    const cleanedHtml = html.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+    const unpacked = unpackAllPackerBlocks(html);
+    meta = extractPageMetadata(html, finalUrl, unpacked);
+
+    const pageOrigin = getOriginSafe(finalUrl);
+    const pageReferer = pageOrigin ? `${pageOrigin}/` : cleanUrl;
+
+    // 3A. TamilDhool BunnyCDN & VibrantPulseLab / TeamsToday fast signatures
+    const bunnyRe =
+      /https:\/\/(vz-[a-zA-Z0-9-]+\.b-cdn\.net\/[a-zA-Z0-9-]+)\/(?:thumbnail\.(?:jpg|webp|png)|playlist\.m3u8)/gi;
+    let m                        ;
+    let bIdx = 0;
+    while ((m = bunnyRe.exec(cleanedHtml)) !== null) {
+      pushUnique(
+        buildSourceObject({
+          name: bIdx === 0 ? "Recommended (JW Player) • 1080p HD" : `Alternative (Plyr) Mirror ${bIdx + 1}`,
+          url: `https://${m[1]}/playlist.m3u8`,
+          type: "hls",
+          hostPortal: bIdx === 0 ? "JW Player CDN" : "Plyr Backup CDN",
+          referer: "https://www.tamildhool.tech/",
+          origin: "https://www.tamildhool.tech",
+          playerRole: bIdx === 0 ? "primary" : "backup",
+          playerEngine: bIdx === 0 ? "JW Player" : "Plyr Player",
+          extractionStage: "stage-3-webpage",
+        })
+      );
+      bIdx += 1;
+    }
+
+    const vpRe = /media\.vibrantpulselab\.com\/thumbs\/([a-zA-Z0-9_-]+)\.webp/gi;
+    while ((m = vpRe.exec(cleanedHtml)) !== null) {
+      pushUnique(
+        buildSourceObject({
+          name: sources.length === 0 ? "Recommended (JW Player) • 1080p HD" : "Alternative (Plyr) • 1080p HD",
+          url: `https://media.vibrantpulselab.com/${m[1]}/playlist.m3u8`,
+          type: "hls",
+          hostPortal: "VibrantPulse CDN",
+          referer: "https://player.vibrantpulselab.com/",
+          origin: "https://player.vibrantpulselab.com",
+          playerRole: sources.length === 0 ? "primary" : "backup",
+          playerEngine: "Plyr Player",
+          extractionStage: "stage-3-webpage",
+        })
+      );
+    }
+
+    const ttRe = /teamstoday\.com\/\?video=([a-zA-Z0-9_-]+)/gi;
+    while ((m = ttRe.exec(cleanedHtml)) !== null) {
+      const id = m[1];
+      const streamUrl = id.includes("-")
+        ? `https://vz-8cf4325c-bc5.b-cdn.net/${id}/playlist.m3u8`
+        : `https://media.vibrantpulselab.com/${id}/playlist.m3u8`;
+      pushUnique(
+        buildSourceObject({
+          name: "Alternative (TeamsToday) • 1080p HD",
+          url: streamUrl,
+          type: "hls",
+          hostPortal: "TeamsToday CDN",
+          referer: pageReferer,
+          origin: pageOrigin,
+          playerRole: sources.length === 0 ? "primary" : "backup",
+          extractionStage: "stage-3-webpage",
+        })
+      );
+    }
+
+    // 3B. Inline direct URLs, packed scripts, <video>/<source>, og:video, JSON-LD
+    [...extractStreamUrlsFromText(unpacked, finalUrl), ...extractStreamUrlsFromText(html, finalUrl)].forEach(
+      (item, idx) => {
+        pushUnique(
+          buildSourceObject({
+            name: idx === 0 && sources.length === 0 ? "Direct HD Stream" : `Direct Mirror ${idx + 1}`,
+            url: item.url,
+            type: item.type,
+            resolution: item.quality || "1080p",
+            hostPortal: getHostLabel(finalUrl),
+            referer: pageReferer,
+            origin: pageOrigin,
+            playerRole: sources.length === 0 ? "primary" : "backup",
+            extractionStage: "stage-3-webpage",
+          })
+        );
+      }
+    );
+
+    // 3C. Nested <iframe> & known embed host links (recursively fed back into Stage 2 up to depth 2)
+    if (depth < 2 && Date.now() < deadlineMs - 1000) {
+      const embedCandidates           = [];
+      const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
+      while ((m = iframeRe.exec(cleanedHtml)) !== null) {
+        let src = m[1].trim();
+        if (src.startsWith("//")) src = `https:${src}`;
+        if (!/^https?:\/\//i.test(src)) continue;
+        if (/doubleclick|googlesyndication|facebook|twitter|recaptcha|analytics|ads/i.test(src)) continue;
+        if (!embedCandidates.includes(src)) embedCandidates.push(src);
+      }
+
+      const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["']/gi;
+      while ((m = anchorRe.exec(cleanedHtml)) !== null) {
+        const href = m[1].trim();
+        if (isKnownEmbedHost(href) && !embedCandidates.includes(href)) {
+          embedCandidates.push(href);
+        }
+      }
+
+      const vimeoCount = embedCandidates.filter((u) => /vimeo\.com/i.test(u)).length;
+      let vimeoPartCounter = 0;
+
+      await Promise.all(
+        embedCandidates.slice(0, 6).map(async (embedUrl) => {
+          if (Date.now() >= deadlineMs - 500) return;
+          const partNum = vimeoCount > 1 && /vimeo\.com/i.test(embedUrl) ? ++vimeoPartCounter : null;
+          if (isKnownEmbedHost(embedUrl)) {
+            const sub = await resolveKnownEmbedHost(embedUrl, pageReferer, deadlineMs);
+            sub.sources.forEach((s) => {
+              pushUnique(
+                partNum
+                  ? {
+                      ...s,
+                      name: `Part ${partNum} • 1080p HD`,
+                      label: `Part ${partNum} • 1080p HD`,
+                      partNumber: partNum,
+                    }
+                  : s
+              );
+            });
+            if (sub.sources.length === 0) {
+              pushUnique(
+                buildSourceObject({
+                  name: partNum ? `Part ${partNum} (${getHostLabel(embedUrl)})` : `${getHostLabel(embedUrl)} • Embed`,
+                  url: embedUrl,
+                  type: "iframe",
+                  hostPortal: getHostLabel(embedUrl),
+                  playerRole: "backup",
+                  partNumber: partNum,
+                  extractionStage: "stage-5-iframe-fallback",
+                })
+              );
+            }
+          } else if (depth + 1 < 2) {
+            const nested = await resolveUniversalStreams(embedUrl, {
+              depth: depth + 1,
+              referer: pageReferer,
+              deadlineMs,
+              visited,
+            });
+            nested.sources.forEach((s) => pushUnique(s));
+          }
+        })
+      );
+    }
+  }
+
+  sources.sort((a, b) => Number(a.isEmbed) - Number(b.isEmbed));
+
+  // STAGE 5: Seamless Sandboxed Embed Fallback if zero direct streams resolved
+  const hasDirect = sources.some((s) => !s.isEmbed);
+  if (!hasDirect && sources.length === 0) {
+    pushUnique(
+      buildSourceObject({
+        name: `${getHostLabel(cleanUrl)} • Sandboxed Player`,
+        url: cleanUrl,
+        type: "iframe",
+        hostPortal: getHostLabel(cleanUrl),
+        playerRole: "backup",
+        playerEngine: "Sandboxed Embed",
+        extractionStage: "stage-5-iframe-fallback",
+      })
+    );
+  }
+
+  return {
+    sources,
+    stage: hasDirect ? "stage-3-webpage" : "stage-5-iframe-fallback",
+    isLive: sources.some((s) => s.isLive),
+    title: meta.needsUserTitle ? "" : meta.title,
+    thumbnailUrl: meta.thumbnailUrl,
+    iptvChannels: [],
+  };
+}
+
+// ============================================================================
+// Multi-Episode Show & TamilDhool Page Scraper (via networkAdapter.ts)
+// Enables 100% feature parity across Vercel Web AND Native Capacitor APK!
+// ============================================================================
+
+function normalizeScrapedImageUrl(raw        , baseUrl        )         {
+  let u = decodeHtmlEntities(String(raw || "")).replace(/[\r\n]+/g, "").trim();
+  if (!u || /^data:|blank\.gif|spacer\.gif|1x1|pixel\.gif|placeholder|loading\.gif/i.test(u)) return "";
+  if (u.startsWith("//")) u = `https:${u}`;
+  else if (!/^https?:\/\//i.test(u)) {
+    try {
+      u = new URL(u, baseUrl).toString();
+    } catch {
+      return "";
+    }
+  }
+  return u;
+}
+
+function extractBestImgFromArticle(block        , baseUrl        )         {
+  const imgTags = block.match(/<img\b[^>]*>/gi) || [];
+  for (const tag of imgTags) {
+    const getAttr = (name        ) => {
+      const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+      return m ? (m[1] || m[2] || "").trim() : "";
+    };
+    const candidates = [
+      normalizeScrapedImageUrl(getAttr("data-lazy-src"), baseUrl),
+      normalizeScrapedImageUrl(getAttr("data-src"), baseUrl),
+      normalizeScrapedImageUrl(getAttr("data-original"), baseUrl),
+      normalizeScrapedImageUrl(getAttr("src"), baseUrl),
+    ].filter(Boolean);
+    if (candidates.length > 0) return candidates[0];
+  }
+  return "";
+}
+
+function detectChannelFromUrlOrTitle(url        , title        )         {
+  const combined = `${url} ${title}`;
+  if (/vijay[-_\s]*tv/i.test(combined)) return "Vijay TV";
+  if (/zee[-_\s]*tamil/i.test(combined)) return "Zee Tamil";
+  if (/sony[-_\s]*vizha/i.test(combined)) return "Sony Vizha";
+  if (/sun[-_\s]*tv/i.test(combined)) return "Sun TV";
+  if (/colors[-_\s]*tamil/i.test(combined)) return "Colors Tamil";
+  return getHostLabel(url);
+}
+
+function extractPaginationFromHtml(html        , baseUrl        )                 {
+  const pages                                       = [];
+  const seen = new Set        ();
+  const cleanBase = baseUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "");
+  const currentPageMatch = baseUrl.match(/\/page\/(\d+)\/?/);
+  const currentPage = currentPageMatch ? parseInt(currentPageMatch[1], 10) : 1;
+
+  const pageRegex = /href=["'](https?:\/\/[^"']*\/page\/(\d+)\/?)["']/gi;
+  let m                        ;
+  while ((m = pageRegex.exec(html)) !== null) {
+    const pUrl = m[1].trim();
+    const pNum = parseInt(m[2], 10);
+    if (pNum > 1 && !seen.has(pUrl) && (!cleanBase || pUrl.startsWith(cleanBase))) {
+      seen.add(pUrl);
+      pages.push({ page: pNum, url: pUrl });
+    }
+  }
+  pages.sort((a, b) => a.page - b.page);
+  const nextObj = pages.find((p) => p.page === currentPage + 1);
+  return {
+    currentPage,
+    nextPageUrl: nextObj ? nextObj.url : null,
+    pages: pages.slice(0, 8),
+  };
+}
+async function scrapeShowEpisodesPage(
+  targetUrl        ,
+  showNameOverride = ""
+)           
+                
+                  
+                       
+                               
+                             
+   {
+  const cleanUrl = String(targetUrl || "").trim();
+  const origin = getOriginSafe(cleanUrl);
+  const res = await networkFetchText(cleanUrl, {
+    referer: origin ? `${origin}/` : "",
+    origin,
+    timeoutMs: 6500,
+  });
+
+  if (!res.ok || !res.text) {
+    return {
+      title: showNameOverride || "",
+      channel: detectChannelFromUrlOrTitle(cleanUrl, showNameOverride),
+      coverArtwork: "",
+      episodes: [],
+      pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+    };
+  }
+
+  const html = res.text;
+  const finalUrl = res.finalUrl || cleanUrl;
+  const meta = extractPageMetadata(html, finalUrl);
+  const showTitle =
+    showNameOverride ||
+    (!meta.needsUserTitle && meta.title ? meta.title : deriveFallbackTitle(finalUrl, 1).title);
+  const channel = detectChannelFromUrlOrTitle(finalUrl, showTitle);
+  const pagination = extractPaginationFromHtml(html, finalUrl);
+
+  const episodes                     = [];
+  const seenUrls = new Set        ();
+
+  const articleRe = /<article[\s\S]*?<\/article>/gi;
+  let match                        ;
+  while ((match = articleRe.exec(html)) !== null) {
+    const block = match[0];
+    const headingLink =
+      block.match(/<h[23][^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i) ||
+      block.match(/<a[^>]+href=["']([^"']+)["'][^>]+title=["']([^"']+)["']/i);
+    if (!headingLink) continue;
+
+    let href = headingLink[1].replace(/[\r\n]+/g, "").trim();
+    if (!href || href.includes("/category/") || href.includes("watch-live-stream-bigg-boss")) continue;
+    try {
+      href = new URL(href, finalUrl).toString();
+    } catch {
+      continue;
+    }
+    if (seenUrls.has(href)) continue;
+
+    const rawTitle = decodeHtmlEntities(headingLink[2].replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!rawTitle) continue;
+
+    seenUrls.add(href);
+    const dateMatch =
+      (rawTitle.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] ||
+      (href.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] ||
+      (rawTitle.match(/(Day\s*\d+)/i) || [])[1] ||
+      "1080p HD";
+
+    const displayTitle = rawTitle
+      .replace(/\s*\|\s*(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(?:Show|Serial)?/gi, "")
+      .replace(/\b(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(?:Show|Serial)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const thumb = extractBestImgFromArticle(block, finalUrl) || meta.thumbnailUrl || "";
+    episodes.push({
+      id: `ep_${makeHashId(href)}`,
+      title: displayTitle || rawTitle,
+      episodePageUrl: href,
+      url: href,
+      date: dateMatch,
+      thumbnailUrl: thumb,
+      showName: showTitle,
+      isLiveStream: false,
+    });
+  }
+
+  return {
+    title: showTitle,
+    channel,
+    coverArtwork: meta.thumbnailUrl || episodes[0]?.thumbnailUrl || "",
+    episodes,
+    pagination,
+  };
+}
+
+/**
+ * Universal Custom Library Item Extractor (Web + Native Capacitor APK).
+ */
+async function extractUniversalLibraryItem(
+  targetUrl        ,
+  fallbackIndex = 1
+)                               {
+  const cleanUrl = String(targetUrl || "").trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error("Please provide a valid http(s) URL");
+  }
+
+  // Fast path: Direct media, IPTV playlist, live platform, or known embed host (luplaylu.com/e/...)
+  if (
+    isDirectMediaUrl(cleanUrl) ||
+    /\.m3u(?:$|[?#])/i.test(cleanUrl) ||
+    isLivePlatformUrl(cleanUrl) ||
+    isKnownEmbedHost(cleanUrl)
+  ) {
+    const resolved = await resolveUniversalStreams(cleanUrl, {
+      deadlineMs: Date.now() + EXTRACTION_WATCHDOG_MS,
+    });
+
+    if (resolved.iptvChannels && resolved.iptvChannels.length >= 2) {
+      const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
+      const packTitle = derived.needsUserTitle ? "Live Channels Pack" : derived.title;
+      return {
+        id: `custom_${makeHashId(cleanUrl)}`,
+        title: packTitle,
+        needsUserTitle: false,
+        channel: "Live TV",
+        coverArtwork: resolved.thumbnailUrl || "",
+        sourceUrl: cleanUrl,
+        isLive: true,
+        statusBadge: "Live Stream",
+        extractionStage: resolved.stage,
+        episodes: resolved.iptvChannels,
+        pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+        updatedAt: Date.now(),
+      };
+    }
+
+    const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
+    const hasReadable = Boolean(resolved.title && isReadableTitle(resolved.title));
+    const finalTitle = hasReadable ? resolved.title : derived.title;
+    const needsUserTitle = !hasReadable && derived.needsUserTitle;
+    const hasDirect = resolved.sources.some((s) => !s.isEmbed);
+    const statusBadge = resolved.isLive ? "Live Stream" : hasDirect ? "Direct HD" : "Embed Fallback";
+    const hostLabel = getHostLabel(cleanUrl);
+
+    return {
+      id: `custom_${makeHashId(cleanUrl)}`,
+      title: finalTitle,
+      needsUserTitle,
+      channel: resolved.isLive ? "Live TV" : hostLabel,
+      coverArtwork: resolved.thumbnailUrl || "",
+      sourceUrl: cleanUrl,
+      isLive: Boolean(resolved.isLive),
+      statusBadge,
+      extractionStage: resolved.stage,
+      episodes: [
+        {
+          id: `ep_${makeHashId(cleanUrl)}`,
+          title: finalTitle,
+          episodePageUrl: cleanUrl,
+          url: cleanUrl,
+          date: resolved.isLive ? "LIVE" : statusBadge,
+          thumbnailUrl: resolved.thumbnailUrl || "",
+          showName: finalTitle,
+          isLiveStream: Boolean(resolved.isLive),
+          resolvedSources: resolved.sources,
+        },
+      ],
+      pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+      updatedAt: Date.now(),
+    };
+  }
+
+  // Multi-episode show / category page (TamilDhool, 1TamilCrow, WordPress show archive)
+  const scraped = await scrapeShowEpisodesPage(cleanUrl);
+  if (scraped.episodes.length > 0) {
+    const cleanShowTitle = isReadableTitle(scraped.title)
+      ? stripTitleSuffixes(scraped.title)
+      : deriveFallbackTitle(cleanUrl, fallbackIndex).title;
+    return {
+      id: `custom_${makeHashId(cleanUrl)}`,
+      title: cleanShowTitle,
+      needsUserTitle: !isReadableTitle(scraped.title),
+      channel: scraped.channel || getHostLabel(cleanUrl),
+      coverArtwork: scraped.coverArtwork || scraped.episodes[0]?.thumbnailUrl || "",
+      sourceUrl: cleanUrl,
+      isLive: false,
+      statusBadge: "Direct HD",
+      extractionStage: "stage-3-webpage",
+      episodes: scraped.episodes,
+      pagination: scraped.pagination,
+      updatedAt: Date.now(),
+    };
+  }
+
+  // Generic single-video webpage fallback
+  const resolved = await resolveUniversalStreams(cleanUrl, {
+    deadlineMs: Date.now() + EXTRACTION_WATCHDOG_MS,
+  });
+  const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
+  const hasReadable = Boolean(resolved.title && isReadableTitle(resolved.title));
+  const finalTitle = hasReadable ? resolved.title : derived.title;
+  const hasDirect = resolved.sources.some((s) => !s.isEmbed);
+  const statusBadge = resolved.isLive ? "Live Stream" : hasDirect ? "Direct HD" : "Embed Fallback";
+
+  return {
+    id: `custom_${makeHashId(cleanUrl)}`,
+    title: finalTitle,
+    needsUserTitle: !hasReadable && derived.needsUserTitle,
+    channel: resolved.isLive ? "Live TV" : getHostLabel(cleanUrl),
+    coverArtwork: resolved.thumbnailUrl || "",
+    sourceUrl: cleanUrl,
+    isLive: Boolean(resolved.isLive),
+    statusBadge,
+    extractionStage: resolved.stage,
+    episodes: [
+      {
+        id: `ep_${makeHashId(cleanUrl)}`,
+        title: finalTitle,
+        episodePageUrl: cleanUrl,
+        url: cleanUrl,
+        date: resolved.isLive ? "LIVE" : statusBadge,
+        thumbnailUrl: resolved.thumbnailUrl || "",
+        showName: finalTitle,
+        isLiveStream: Boolean(resolved.isLive),
+        resolvedSources: resolved.sources,
+      },
+    ],
+    pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+    updatedAt: Date.now(),
+  };
+}
+
+
+//# sourceURL=src/services/universalExtractor.ts
+  window.RasagullaExtractor = Object.freeze({ decodeHtmlEntities, getOriginSafe, getHostLabel, isDirectMediaUrl, isIptvPlaylistUrl, isLivePlatformUrl, isKnownEmbedHost, stripTitleSuffixes, isReadableTitle, deriveFallbackTitle, extractPageMetadata, unpackAllPackerBlocks, extractStreamUrlsFromText, wrapWebStreamProxyUrl, buildSourceObject, parseM3uPlaylist, resolveUniversalStreams, scrapeShowEpisodesPage, extractUniversalLibraryItem, EXTRACTION_WATCHDOG_MS });
+})();

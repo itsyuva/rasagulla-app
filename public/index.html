@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Rasagulla" />
   <meta name="description" content="Rasagulla — Pure Tamil TV Shows, Movie Catalog & Custom Library for Web, Mobile & Android TV." />
   <title>Rasagulla — Tamil TV &amp; Cinema</title>
   <link rel="manifest" href="/manifest.json" />
@@ -17,14 +21,16 @@
   <link rel="preload" as="image" href="/sprites/rasagulla.webp" />
   <link rel="icon" type="image/png" href="/assets/cutouts/img_rasagulla_icon.png" />
   <link rel="apple-touch-icon" href="/assets/cutouts/img_rasagulla_icon.png" />
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
   <!-- HLS.js for Adaptive 1080p Full HD Streaming across Desktop, Mobile & Smart TV Browsers -->
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
+  <!-- Dual-Target Core: Platform Detection, Network Adapter & 5-Stage Universal Extractor -->
+  <script src="/rasagulla-core.js?v=9" defer></script>
 </head>
 <body>
   <div id="app"></div>
   <div id="hold-quickplay-ring" class="hold-ring-overlay" aria-hidden="true"></div>
   <div id="toast-container"></div>
-  <script src="/app.js?v=8" defer></script>
+  <script src="/app.js?v=9" defer></script>
 </body>
 </html>

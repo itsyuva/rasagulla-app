@@ -773,37 +773,139 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
         viewModelScope.launch {
             _isExtractingLinks.value = true
-            val statuses = urls.map { url ->
-                ExtractionStatusItem(url = url, title = url, phase = ExtractionPhase.FETCHING)
+            val statuses = urls.mapIndexed { idx, url ->
+                ExtractionStatusItem(
+                    url = url,
+                    title = url,
+                    phase = ExtractionPhase.FETCHING,
+                    editableTitle = "Custom Video ${idx + 1}"
+                )
             }.toMutableList()
             _extractionStatuses.value = statuses.toList()
 
             for (i in urls.indices) {
                 val url = urls[i]
                 try {
-                    val extracted = repository.extractCustomShow(url) { phaseName ->
+                    val extracted = repository.extractUniversalLink(url, fallbackIndex = i + 1) { phaseName ->
                         val phase = if (phaseName == "parsing") ExtractionPhase.PARSING else ExtractionPhase.FETCHING
                         statuses[i] = statuses[i].copy(phase = phase)
                         _extractionStatuses.value = statuses.toList()
                     }
-                    libraryStore.upsertCustomShow(extracted)
                     statuses[i] = ExtractionStatusItem(
                         url = url,
-                        title = extracted.title,
-                        phase = ExtractionPhase.ADDED,
-                        episodeCount = extracted.episodes.size
+                        title = extracted.show.title,
+                        phase = ExtractionPhase.READY,
+                        episodeCount = extracted.show.episodes.size,
+                        statusBadge = extracted.statusBadge,
+                        needsUserTitle = extracted.needsUserTitle,
+                        thumbnailUrl = extracted.show.coverArtwork,
+                        isLive = extracted.isLive,
+                        editableTitle = extracted.show.title,
+                        extractedShow = extracted.show
                     )
                 } catch (e: Exception) {
                     statuses[i] = ExtractionStatusItem(
                         url = url,
                         title = url,
                         phase = ExtractionPhase.ERROR,
+                        statusBadge = "Failed",
                         errorMessage = e.message ?: "Extraction failed"
                     )
                 }
                 _extractionStatuses.value = statuses.toList()
             }
+
+            // Smart fast-path: single cleanly-named link auto-saves right away
+            val readyItems = statuses.filter { it.phase == ExtractionPhase.READY && it.extractedShow != null }
+            if (urls.size == 1 && readyItems.size == 1 && !readyItems.first().needsUserTitle) {
+                val item = readyItems.first()
+                item.extractedShow?.let { libraryStore.upsertCustomShow(it) }
+                val idx = statuses.indexOfFirst { it.url == item.url }
+                if (idx >= 0) {
+                    statuses[idx] = statuses[idx].copy(phase = ExtractionPhase.ADDED)
+                    _extractionStatuses.value = statuses.toList()
+                }
+            }
+
             _isExtractingLinks.value = false
+        }
+    }
+
+    fun updateExtractionItemTitle(url: String, newTitle: String) {
+        _extractionStatuses.value = _extractionStatuses.value.map { item ->
+            if (item.url == url) item.copy(editableTitle = newTitle) else item
+        }
+    }
+
+    fun commitExtractedLinks(groupIntoSingleShow: Boolean, groupShowTitle: String) {
+        val current = _extractionStatuses.value
+        val ready = current.filter { it.phase == ExtractionPhase.READY && it.extractedShow != null }
+        if (ready.isEmpty()) return
+
+        if (groupIntoSingleShow && ready.size >= 2) {
+            val cleanGroupTitle = groupShowTitle.trim().ifBlank { "Custom Show" }
+            val mergedEpisodes = mutableListOf<Episode>()
+            val seenEpUrls = mutableSetOf<String>()
+            ready.forEachIndexed { idx, item ->
+                val show = item.extractedShow ?: return@forEachIndexed
+                val chosenItemTitle = item.editableTitle.trim().ifBlank { "Episode ${idx + 1}" }
+                show.episodes.forEach { ep ->
+                    if (seenEpUrls.add(ep.url)) {
+                        val finalEpTitle = if (show.episodes.size == 1) chosenItemTitle else ep.title
+                        mergedEpisodes.add(
+                            ep.copy(
+                                title = finalEpTitle,
+                                showTitle = cleanGroupTitle
+                            )
+                        )
+                    }
+                }
+            }
+            val cover = ready.firstNotNullOfOrNull { it.thumbnailUrl.takeIf(String::isNotBlank) }.orEmpty()
+            val primaryUrl = ready.first().url
+            val groupId = "custom_group_" + cleanGroupTitle.lowercase()
+                .replace(Regex("""[^a-z0-9]+"""), "_")
+                .trim('_')
+                .take(36) + "_" + (System.currentTimeMillis() % 10_000L)
+            val groupedShow = CustomLibraryShow(
+                id = groupId,
+                title = cleanGroupTitle,
+                channel = if (mergedEpisodes.any { it.isLive }) "Live TV" else "Custom Collection",
+                coverArtwork = cover,
+                sourceUrl = primaryUrl,
+                episodes = mergedEpisodes,
+                nextPageUrl = null,
+                updatedAt = System.currentTimeMillis()
+            )
+            libraryStore.upsertCustomShow(groupedShow)
+        } else {
+            ready.forEachIndexed { idx, item ->
+                val show = item.extractedShow ?: return@forEachIndexed
+                val finalTitle = item.editableTitle.trim().ifBlank { "Custom Video ${idx + 1}" }
+                val updatedEps = if (show.episodes.size == 1) {
+                    show.episodes.map { it.copy(title = finalTitle, showTitle = finalTitle) }
+                } else {
+                    show.episodes.map { it.copy(showTitle = finalTitle) }
+                }
+                libraryStore.upsertCustomShow(
+                    show.copy(
+                        title = finalTitle,
+                        episodes = updatedEps,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+
+        _extractionStatuses.value = current.map { item ->
+            if (item.phase == ExtractionPhase.READY && item.extractedShow != null) {
+                item.copy(
+                    title = item.editableTitle.trim().ifBlank { item.title },
+                    phase = ExtractionPhase.ADDED
+                )
+            } else {
+                item
+            }
         }
     }
 
@@ -1308,6 +1410,57 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     fun getSavedPosition(episodeUrl: String): Long = libraryStore.getSavedPosition(episodeUrl)
 
     fun getPresetStreamsForUrl(url: String): List<StreamSource> {
-        return shows.value.firstOrNull { it.categoryUrl == url }?.directStreams.orEmpty()
+        val builtIn = shows.value.firstOrNull { it.categoryUrl == url }?.directStreams.orEmpty()
+        if (builtIn.isNotEmpty()) return builtIn
+        // Only reuse cached directStreams for direct media / IPTV channels (never stale timed embed tokens)
+        if (repository.universalExtractor.isDirectMediaUrl(url)) {
+            val customEp = customLibrary.value
+                .asSequence()
+                .flatMap { it.episodes.asSequence() }
+                .firstOrNull { it.url == url }
+            if (customEp != null && customEp.directStreams.isNotEmpty()) {
+                return customEp.directStreams
+            }
+        }
+        return emptyList()
+    }
+
+    fun exportLibraryBackupToUri(context: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val jsonText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val payload = libraryStore.exportLibraryBackupJson()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    } ?: error("Unable to write file")
+                    payload
+                }
+                if (jsonText.isNotEmpty()) "Exported Custom Library & Watch History backup (JSON)" else "Backup exported"
+            }.getOrElse { err ->
+                "Export failed: ${err.message ?: "Unknown error"}"
+            }
+            _settingsToast.value = msg
+            kotlinx.coroutines.delay(3200L)
+            if (_settingsToast.value == msg) _settingsToast.value = null
+        }
+    }
+
+    fun importLibraryBackupFromUri(context: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("Unable to read backup file")
+                    libraryStore.importLibraryBackupJson(raw)
+                }
+                "Imported backup ($count custom show(s) & watch progress merged)"
+            }.getOrElse { err ->
+                "Import failed: ${err.message ?: "Invalid JSON backup"}"
+            }
+            _settingsToast.value = msg
+            kotlinx.coroutines.delay(3200L)
+            if (_settingsToast.value == msg) _settingsToast.value = null
+        }
     }
 }

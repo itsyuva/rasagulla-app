@@ -1,13 +1,20 @@
 {
-  "name": "Rasagulla Cinema & TV",
+  "name": "Rasagulla",
   "short_name": "Rasagulla",
-  "description": "Premium Tamil Cinema, Star Vijay Reality Shows & 24/7 Live Streaming for Web, Mobile & Smart TV.",
+  "description": "Rasagulla — Pure Tamil TV Shows, Movie Catalog & Custom Library for Web, Mobile PWA & Android TV.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#06070B",
-  "theme_color": "#FF2A54",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "orientation": "any",
   "icons": [
+    {
+      "src": "/assets/cutouts/img_rasagulla_icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/assets/cutouts/img_rasagulla_icon.png",
       "sizes": "512x512",

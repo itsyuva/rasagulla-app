@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -90,7 +91,9 @@ fun SettingsDialog(
     onCycleDefaultAspect: () -> Unit,
     onToggleAutoNext: () -> Unit,
     onTmdbCredentialChange: (String) -> Unit,
-    onTestTmdbConnection: (String) -> Unit
+    onTestTmdbConnection: (String) -> Unit,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {}
 ) {
     var showManualInput by remember { mutableStateOf(otaState.manualUrl.isNotBlank()) }
     var repoText by remember(otaState.repo) { mutableStateOf(otaState.repo) }
@@ -240,7 +243,9 @@ fun SettingsDialog(
                                 LibraryCacheUtilitiesSection(
                                     isSyncingCustom = isSyncingCustom,
                                     onSyncAllCustom = onSyncAllCustom,
-                                    onClearCache = onClearCache
+                                    onClearCache = onClearCache,
+                                    onExportBackup = onExportBackup,
+                                    onImportBackup = onImportBackup
                                 )
                             }
                         }
@@ -291,7 +296,9 @@ fun SettingsDialog(
                         LibraryCacheUtilitiesSection(
                             isSyncingCustom = isSyncingCustom,
                             onSyncAllCustom = onSyncAllCustom,
-                            onClearCache = onClearCache
+                            onClearCache = onClearCache,
+                            onExportBackup = onExportBackup,
+                            onImportBackup = onImportBackup
                         )
                     }
                 }
@@ -747,7 +754,9 @@ private fun PlaybackPreferencesSection(
 private fun LibraryCacheUtilitiesSection(
     isSyncingCustom: Boolean,
     onSyncAllCustom: () -> Unit,
-    onClearCache: () -> Unit
+    onClearCache: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit
 ) {
     Text(
         text = "Library & Cache Utilities",
@@ -798,6 +807,59 @@ private fun LibraryCacheUtilitiesSection(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "Clear Cache",
+                color = Color.White,
+                maxLines = 1
+            )
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        OutlinedButton(
+            onClick = onExportBackup,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, JuicyGlassBorder),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .tvFocusGlow(shape = RoundedCornerShape(14.dp))
+                .testTag("settings_export_backup_button")
+        ) {
+            Icon(
+                Icons.Rounded.CloudDownload,
+                contentDescription = null,
+                tint = LiveEmerald,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Export JSON",
+                color = Color.White,
+                maxLines = 1
+            )
+        }
+
+        OutlinedButton(
+            onClick = onImportBackup,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, JuicyGlassBorder),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .tvFocusGlow(shape = RoundedCornerShape(14.dp))
+                .testTag("settings_import_backup_button")
+        ) {
+            Icon(
+                Icons.Rounded.UploadFile,
+                contentDescription = null,
+                tint = Color(0xFF38BDF8),
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Import JSON",
                 color = Color.White,
                 maxLines = 1
             )

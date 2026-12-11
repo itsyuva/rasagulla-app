@@ -34,7 +34,18 @@ const ICONS = {
   edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`,
   moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
   speed: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`,
+  volumeOn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+  volumeMuted: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  upload: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
 };
+
+function isNativePlatformRuntime() {
+  return Boolean(window.RasagullaPlatform?.isNativeApp?.());
+}
+
+function isWebPlatformRuntime() {
+  return !isNativePlatformRuntime();
+}
 
 /**
  * Generates an instant inline 16:9 SVG Data-URI poster if any image ever fails to load.
@@ -249,13 +260,23 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
   const userCred = String(state.tmdbCredential || "").trim();
   const isBearer = userCred.includes(".") || userCred.length > 48;
 
-  // Prefer direct HTTPS TMDB v3 query-param call (zero CORS preflight & works offline of /api/ proxy)
-  if (userCred && !isBearer) {
-    // Pass 1: Tamil / India prioritized query
-    const pass1Url = `https://api.themoviedb.org/3/search/tv?api_key=${encodeURIComponent(
-      userCred
-    )}&query=${encodeURIComponent(queryName)}&language=ta-IN&include_adult=false&page=1`;
-    const resp1 = await fetch(pass1Url, { referrerPolicy: "no-referrer" });
+  // Direct HTTPS TMDB v3 call on BOTH Web and APK (supports v3 API key OR v4 Bearer token directly; never touches /api/fetch)
+  if (userCred) {
+    const buildUrl = (withRegion) => {
+      const params = new URLSearchParams({
+        query: queryName,
+        include_adult: "false",
+        page: "1",
+      });
+      if (withRegion) params.set("language", "ta-IN");
+      if (!isBearer) params.set("api_key", userCred);
+      return `https://api.themoviedb.org/3/search/tv?${params.toString()}`;
+    };
+    const fetchOpts = isBearer
+      ? { headers: { Authorization: `Bearer ${userCred}`, Accept: "application/json" }, referrerPolicy: "no-referrer" }
+      : { referrerPolicy: "no-referrer" };
+
+    const resp1 = await fetch(buildUrl(true), fetchOpts);
     const data1 = await resp1.json().catch(() => ({}));
     if (!resp1.ok) {
       throw new Error(data1?.status_message || `TMDB HTTP ${resp1.status}`);
@@ -263,12 +284,8 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
     let match = pickBestTmdbTvMatch(data1?.results, queryName, true);
     let totalCount = Array.isArray(data1?.results) ? data1.results.length : 0;
 
-    // Pass 2: Relaxed retry without language/regional filter if Pass 1 yielded 0 valid image results
     if (!match) {
-      const pass2Url = `https://api.themoviedb.org/3/search/tv?api_key=${encodeURIComponent(
-        userCred
-      )}&query=${encodeURIComponent(queryName)}&include_adult=false&page=1`;
-      const resp2 = await fetch(pass2Url, { referrerPolicy: "no-referrer" });
+      const resp2 = await fetch(buildUrl(false), fetchOpts);
       const data2 = await resp2.json().catch(() => ({}));
       if (resp2.ok) {
         totalCount = Math.max(totalCount, Array.isArray(data2?.results) ? data2.results.length : 0);
@@ -290,13 +307,24 @@ async function fetchTmdbArtworkDirectOrProxy(rawShowTitle) {
     };
   }
 
-  // Fallback for server-hosted Web deployments using server-side env vars (or Bearer token)
-  const headers = {};
-  if (userCred) headers["X-TMDB-Token"] = userCred;
-  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(queryName)}`, { headers });
+  // On Native APK without user-supplied TMDB key, skip Vercel /api/tmdb call cleanly
+  if (isNativePlatformRuntime()) {
+    return {
+      configured: false,
+      found: false,
+      backdropUrl: null,
+      posterUrl: null,
+      isPosterFallback: false,
+      count: 0,
+      matchedName: queryName,
+    };
+  }
+
+  // Optional Vercel server-env TMDB helper when server-side TMDB_API_KEY is configured in Vercel
+  const resp = await fetch(`/api/tmdb?title=${encodeURIComponent(queryName)}`);
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error(data?.error || `TMDB proxy HTTP ${resp.status}`);
+    throw new Error(data?.error || `TMDB HTTP ${resp.status}`);
   }
   const hasBackdrop = Boolean(data?.backdropUrl);
   const hasPoster = Boolean(data?.posterUrl);
@@ -1078,7 +1106,10 @@ const state = {
   searchQuery: "",
   addLinksModalOpen: false,
   addLinksDraft: "",
+  addLinksGroupIntoSingleShow: false,
+  addLinksGroupTitle: "My Custom Show",
   extractionStatuses: [],
+  isExtractingLinks: false,
   customLibrary: loadJsonStorage("rasagulla_custom_library_v1", []),
   activeCustomShowId: null,
   syncingCustomIds: {},
@@ -1116,6 +1147,7 @@ const state = {
     extractionWatchdogTimer: null,
     error: null,
     isPlaying: true,
+    isMuted: false,
     isLive: false,
     currentTime: 0,
     duration: 0,
@@ -1229,6 +1261,9 @@ function resolveDirectScrapedImageUrl(rawUrl) {
     ? `https://www.tamildhool.tech${cleaned}`
     : cleaned;
   if (/tamildhool\.|1tamilcrow\.|5movierulz\.|arivumani\.|tamilgun\./i.test(normalized)) {
+    if (isNativePlatformRuntime()) {
+      return `https://wsrv.nl/?url=${encodeURIComponent(normalized)}&w=640&q=82`;
+    }
     const refOrigin = /1tamilcrow/i.test(normalized)
       ? "https://www.1tamilcrow.net/"
       : /5movierulz/i.test(normalized)
@@ -1298,7 +1333,7 @@ function getLatestUnfinishedItem() {
 }
 
 function syncProgressItemToCloud(entry) {
-  if (!entry || !entry.id) return;
+  if (!entry || !entry.id || isNativePlatformRuntime()) return;
   fetch("/api/progress", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1307,6 +1342,7 @@ function syncProgressItemToCloud(entry) {
 }
 
 async function hydrateProgressFromCloud() {
+  if (isNativePlatformRuntime()) return;
   try {
     const res = await fetch("/api/progress");
     const data = await res.json();
@@ -1368,7 +1404,7 @@ function formatTime(sec) {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-function resolveStreamWithCache(targetUrl, title = "") {
+function resolveStreamWithCache(targetUrl, _title = "") {
   if (!targetUrl) return Promise.resolve([]);
   const now = Date.now();
   const cached = STREAM_PREFETCH_CACHE.get(targetUrl);
@@ -1378,11 +1414,14 @@ function resolveStreamWithCache(targetUrl, title = "") {
   if (STREAM_INFLIGHT.has(targetUrl)) {
     return STREAM_INFLIGHT.get(targetUrl);
   }
-  const q = new URLSearchParams({ url: targetUrl, title });
-  const reqPromise = fetch(`/api/stream?${q.toString()}`)
-    .then((r) => r.json())
-    .then((data) => {
-      const sources = Array.isArray(data.sources) ? data.sources : [];
+  const extractor = window.RasagullaExtractor;
+  const reqPromise = (
+    extractor && typeof extractor.resolveUniversalStreams === "function"
+      ? extractor.resolveUniversalStreams(targetUrl)
+      : Promise.resolve({ sources: [] })
+  )
+    .then((result) => {
+      const sources = Array.isArray(result?.sources) ? result.sources : [];
       if (sources.length > 0) {
         STREAM_PREFETCH_CACHE.set(targetUrl, { ts: Date.now(), sources });
       }
@@ -1405,17 +1444,32 @@ function scheduleStreamPrefetchForEl(el) {
   }, 260);
 }
 
-// Fetch Live Catalog from Serverless API
+// Fetch Live Catalog (Serverless /api/catalog on Web, direct CapacitorHttp scraper on Native APK)
 async function fetchLiveCatalog(silent = false, forceRefresh = false) {
   if (!silent) {
     state.loadingCatalog = true;
     renderApp();
   }
   try {
-    const endpoint = forceRefresh ? "/api/catalog?refresh=1" : "/api/catalog";
-    const res = await fetch(endpoint);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    let data = { episodes: [], movies: [] };
+    if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
+      const showEntries = Object.entries(SHOW_METADATA).slice(0, 8);
+      const scrapedPages = await Promise.all(
+        showEntries.map(([showKey, meta]) => {
+          const catUrl = meta?.seasons?.[0]?.categoryUrl;
+          return catUrl
+            ? window.RasagullaExtractor.scrapeShowEpisodesPage(catUrl, showKey).catch(() => ({ episodes: [] }))
+            : Promise.resolve({ episodes: [] });
+        })
+      );
+      const liveSeeds = (state.episodes || []).filter((e) => e.isLiveStream);
+      data.episodes = [...liveSeeds, ...scrapedPages.flatMap((p) => p.episodes || [])];
+    } else {
+      const endpoint = forceRefresh ? "/api/catalog?refresh=1" : "/api/catalog";
+      const res = await fetch(endpoint);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+    }
     if (Array.isArray(data.episodes) && data.episodes.length > 0) {
       if (state.seasonEpisodes && state.seasonEpisodes.length > 0) {
         const merged = [...data.episodes];
@@ -1594,7 +1648,7 @@ function renderLeftRail() {
           <img
             src="/assets/cutouts/img_rasagulla_icon.png"
             alt=""
-            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/api/cutout?file=img_rasagulla_icon.png';}"
+            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/sprites/rasagulla.webp';}"
           />
         </div>
         <div>
@@ -1647,7 +1701,7 @@ function renderSleekTopBar() {
             src="/assets/cutouts/img_rasagulla_icon.png"
             alt=""
             decoding="async"
-            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/api/cutout?file=img_rasagulla_icon.png';}"
+            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/sprites/rasagulla.webp';}"
           />
         </div>
         <div>
@@ -2793,16 +2847,21 @@ function renderMyListView() {
 }
 
 function renderAddShowLinksModal() {
+  const readyItems = (state.extractionStatuses || []).filter(
+    (st) => st.phase === "ready" && st.extractedShow
+  );
+  const hasPendingSave = readyItems.length > 0 && !state.isExtractingLinks;
+
   return `
     <div class="juicy-modal-backdrop" onclick="if(event.target===this) window.__closeAddLinksModal()">
-      <div class="juicy-modal-panel" role="dialog" aria-modal="true" aria-label="Add Show Links">
+      <div class="juicy-modal-panel" role="dialog" aria-modal="true" aria-label="Add Show and Stream Links">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
           <div>
             <div style="font-size:11px; font-weight:800; color:#38bdf8; letter-spacing:1px; text-transform:uppercase;">
-              Dynamic Show Extractor
+              Universal Stream &amp; Show Extractor
             </div>
             <div style="font-size:20px; font-weight:900; color:#fff; margin-top:2px;">
-              + Add Show Links
+              + Add Show &amp; Stream Links
             </div>
           </div>
           <button
@@ -2818,15 +2877,49 @@ function renderAddShowLinksModal() {
         </div>
 
         <div style="font-size:12.5px; color:rgba(255,255,255,0.72);">
-          Paste one or multiple TamilDhool or compatible show URLs (one link per line). Rasagulla automatically extracts cover art, channel badges, pagination, and full episodes into your separate Custom Library.
+          Paste one or multiple URLs (one per line): <b>luplaylu.com/e/...</b>, embed hosts, TamilDhool shows, direct <b>.m3u8/.mp4</b> streams, or <b>.m3u</b> IPTV live playlists.
         </div>
 
         <textarea
           id="add-links-textarea"
           class="juicy-textarea"
-          placeholder="https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/&#10;https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/"
+          placeholder="https://luplaylu.com/e/...&#10;https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/&#10;https://example.com/live/channel.m3u8"
           oninput="state.addLinksDraft = this.value"
         >${escapeHtml(state.addLinksDraft)}</textarea>
+
+        ${
+          readyItems.length >= 2
+            ? `
+          <div class="extract-batch-box">
+            <div class="extract-batch-toggle">
+              <button
+                type="button"
+                class="extract-mode-chip ${!state.addLinksGroupIntoSingleShow ? "active" : ""}"
+                onclick="window.__setAddLinksGroupMode(false)"
+              >Save Separately (${readyItems.length})</button>
+              <button
+                type="button"
+                class="extract-mode-chip ${state.addLinksGroupIntoSingleShow ? "active" : ""}"
+                onclick="window.__setAddLinksGroupMode(true)"
+              >Combine into 1 Show</button>
+            </div>
+            ${
+              state.addLinksGroupIntoSingleShow
+                ? `
+              <input
+                type="text"
+                class="extract-inline-input"
+                placeholder="Combined Show Title"
+                value="${escapeAttr(state.addLinksGroupTitle || "My Custom Show")}"
+                oninput="state.addLinksGroupTitle = this.value"
+              />
+            `
+                : ""
+            }
+          </div>
+        `
+            : ""
+        }
 
         <div style="display:flex; gap:10px; justify-content:flex-end;">
           <button
@@ -2838,15 +2931,37 @@ function renderAddShowLinksModal() {
           >
             <span>Close</span>
           </button>
-          <button
-            class="pill-action-btn live-pill"
-            data-focusable
-            data-focus-row="addlinks-actions"
-            data-focus-id="addlinks-submit-btn"
-            onclick="window.__submitAddShowLinks()"
-          >
-            <span>Extract &amp; Add to Library</span>
-          </button>
+          ${
+            hasPendingSave
+              ? `
+            <button
+              class="pill-action-btn live-pill"
+              style="background:#10b981; color:#03140d;"
+              data-focusable
+              data-focus-row="addlinks-actions"
+              data-focus-id="addlinks-save-btn"
+              onclick="window.__commitExtractedLinks()"
+            >
+              <span>${
+                state.addLinksGroupIntoSingleShow && readyItems.length >= 2
+                  ? `Save Show (${readyItems.length} links)`
+                  : `Save to Library (${readyItems.length})`
+              }</span>
+            </button>
+          `
+              : `
+            <button
+              class="pill-action-btn live-pill"
+              data-focusable
+              data-focus-row="addlinks-actions"
+              data-focus-id="addlinks-submit-btn"
+              ${state.isExtractingLinks ? "disabled" : ""}
+              onclick="window.__submitAddShowLinks()"
+            >
+              <span>${state.isExtractingLinks ? "Extracting..." : "Extract Links"}</span>
+            </button>
+          `
+          }
         </div>
 
         ${
@@ -2854,29 +2969,52 @@ function renderAddShowLinksModal() {
             ? `
           <div class="extract-status-list">
             ${state.extractionStatuses
-              .map((st) => {
-                const badgeClass =
-                  st.phase === "added"
-                    ? "added"
-                    : st.phase === "error"
-                    ? "error"
-                    : st.phase === "parsing"
-                    ? "parsing"
-                    : "fetching";
-                const label =
-                  st.phase === "added"
-                    ? `Added (${st.count || 0} eps)`
-                    : st.phase === "error"
-                    ? st.error || "Failed"
-                    : st.phase === "parsing"
-                    ? "Parsing Episodes"
-                    : "Fetching";
+              .map((st, idx) => {
+                const rawBadge = st.statusBadge || "";
+                let badgeClass = "fetching";
+                let label = "Extracting...";
+                if (st.phase === "parsing") {
+                  badgeClass = "parsing";
+                  label = "Parsing...";
+                } else if (st.phase === "error") {
+                  badgeClass = "error";
+                  label = "Failed";
+                } else if (st.phase === "ready") {
+                  label = rawBadge || "Direct HD";
+                  badgeClass = /live/i.test(label)
+                    ? "live"
+                    : /embed/i.test(label)
+                    ? "embed"
+                    : "added";
+                } else if (st.phase === "added") {
+                  label = rawBadge ? `Saved • ${rawBadge}` : `Added (${st.count || 1})`;
+                  badgeClass = "added";
+                }
                 return `
-                  <div class="extract-status-row">
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#e2e8f0;">
-                      ${escapeHtml(st.title || st.url)}
-                    </span>
-                    <span class="extract-badge ${badgeClass}">${escapeHtml(label)}</span>
+                  <div class="extract-status-row extract-status-row-col">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;">
+                      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:${
+                        st.phase === "ready" ? "rgba(255,255,255,0.62)" : "#e2e8f0"
+                      }; font-size:12px;">
+                        ${escapeHtml(st.phase === "ready" ? st.url : st.title || st.url)}
+                      </span>
+                      <span class="extract-badge ${badgeClass}">${escapeHtml(label)}</span>
+                    </div>
+                    ${
+                      st.phase === "ready"
+                        ? `
+                      <input
+                        type="text"
+                        class="extract-inline-input ${st.needsUserTitle ? "needs-title" : ""}"
+                        placeholder="${st.needsUserTitle ? "Name this video before saving..." : "Editable title"}"
+                        value="${escapeAttr(st.editableTitle || st.title || `Custom Video ${idx + 1}`)}"
+                        oninput="window.__updateExtractionItemTitle(${idx}, this.value)"
+                      />
+                    `
+                        : st.phase === "error" && st.error
+                        ? `<div style="font-size:11px; color:#f87171;">${escapeHtml(st.error)}</div>`
+                        : ""
+                    }
                   </div>
                 `;
               })
@@ -3339,6 +3477,19 @@ function renderPlayerHudMarkup() {
           !isIframe
             ? `
           <button
+            class="player-icon-btn"
+            id="rasagulla-mute-btn"
+            title="Toggle Mute (M)"
+            aria-label="Toggle Mute"
+            data-focusable
+            data-focus-row="player-row-top"
+            data-focus-id="player-mute-btn"
+            onclick="window.__playerToggleMute()"
+          >
+            ${p.isMuted ? ICONS.volumeMuted : ICONS.volumeOn}
+          </button>
+
+          <button
             class="player-aspect-pill"
             title="Cycle Aspect Ratio (Fit / Fill / Zoom)"
             aria-label="Cycle Aspect Ratio"
@@ -3356,7 +3507,7 @@ function renderPlayerHudMarkup() {
 
         <button
           class="player-icon-btn"
-          title="Fullscreen & Landscape Lock"
+          title="Fullscreen (F)"
           aria-label="Fullscreen"
           data-focusable
           data-focus-row="player-row-top"
@@ -3444,7 +3595,7 @@ function renderPlayerHudMarkup() {
               data-focus-id="player-sync-live-btn"
               onclick="window.__syncLiveEdge()"
             >
-              <span>Sync Live Edge</span>
+              <span>Jump to Live</span>
             </button>
           </div>
         `
@@ -3907,6 +4058,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   if (videoEl) {
     try {
       videoEl.muted = false;
+      state.player.isMuted = false;
       videoEl.load();
     } catch (_) {}
   }
@@ -4069,8 +4221,9 @@ function safePlayVideo(video) {
     playPromise.catch(() => {
       if (!state.player.open) return;
       video.muted = true;
+      state.player.isMuted = true;
       video.play().catch(() => {});
-      showToast("Playing — Press OK or Tap to Unmute Audio");
+      showToast("Playing — Press OK, M, or Tap to Unmute Audio");
       if (state.player.unmuteAbort) {
         try {
           state.player.unmuteAbort.abort();
@@ -4080,6 +4233,9 @@ function safePlayVideo(video) {
       state.player.unmuteAbort = abort;
       const unmuteOnce = () => {
         video.muted = false;
+        state.player.isMuted = false;
+        const muteBtn = document.getElementById("rasagulla-mute-btn");
+        if (muteBtn) muteBtn.innerHTML = ICONS.volumeOn;
         abort.abort();
       };
       window.addEventListener("keydown", unmuteOnce, { once: true, signal: abort.signal });
@@ -4129,6 +4285,7 @@ function mountActiveStreamSource() {
         <iframe
           id="rasagulla-iframe-player"
           src="${escapeAttr(srcObj.url)}"
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowfullscreen
           referrerpolicy="no-referrer"
@@ -4146,23 +4303,47 @@ function mountActiveStreamSource() {
   if (!video) return;
   video.style.display = "block";
 
-  const rawOrProxiedUrl = p.useProxy
-    ? srcObj.proxiedUrl || `/api/proxy?url=${encodeURIComponent(srcObj.rawUrl || srcObj.url)}`
+  const nativeMode = isNativePlatformRuntime();
+  const fallbackWebProxyUrl =
+    !nativeMode && (srcObj.rawUrl || srcObj.url) && !String(srcObj.rawUrl || srcObj.url).startsWith("/api/stream")
+      ? window.RasagullaExtractor?.wrapWebStreamProxyUrl
+        ? window.RasagullaExtractor.wrapWebStreamProxyUrl(
+            srcObj.rawUrl || srcObj.url,
+            srcObj.headers?.Referer || "",
+            srcObj.headers?.Origin || ""
+          )
+        : `/api/stream?url=${encodeURIComponent(srcObj.rawUrl || srcObj.url)}`
+      : "";
+
+  const effectiveProxyUrl = srcObj.proxiedUrl || fallbackWebProxyUrl;
+
+  const rawOrProxiedUrl = nativeMode
+    ? srcObj.rawUrl || srcObj.url
+    : p.useProxy && effectiveProxyUrl
+    ? effectiveProxyUrl
     : srcObj.url;
 
   const isCurrentlyProxied =
-    Boolean(srcObj.isProxiedByDefault) ||
-    rawOrProxiedUrl.startsWith("/api/proxy") ||
-    rawOrProxiedUrl === srcObj.proxiedUrl;
+    !nativeMode &&
+    (Boolean(srcObj.isProxiedByDefault) ||
+      rawOrProxiedUrl.startsWith("/api/stream") ||
+      (Boolean(effectiveProxyUrl) && rawOrProxiedUrl === effectiveProxyUrl));
 
   const savedEntry = state.watchHistory[p.episode?.id];
   const resumeSec = !p.isLive && savedEntry && savedEntry.positionSec > 5 ? savedEntry.positionSec : 0;
 
-  if (
-    window.Hls &&
-    window.Hls.isSupported() &&
-    (srcObj.type === "hls" || /\.m3u8|\/api\/proxy|hls/i.test(rawOrProxiedUrl))
-  ) {
+  const isHlsStream =
+    srcObj.type === "hls" ||
+    /\.m3u8(?:$|[?#&])|\/hls\d*\/|playlist\.m3u8|master\.m3u8/i.test(srcObj.rawUrl || rawOrProxiedUrl);
+  const canUseHlsJs = Boolean(window.Hls && window.Hls.isSupported() && isHlsStream);
+  const canUseNativeSafariHls = Boolean(
+    !canUseHlsJs &&
+      isHlsStream &&
+      typeof video.canPlayType === "function" &&
+      (video.canPlayType("application/vnd.apple.mpegurl") || video.canPlayType("audio/mpegurl"))
+  );
+
+  if (canUseHlsJs) {
     const hls = new window.Hls({
       enableWorker: true,
       lowLatencyMode: p.isLive,
@@ -4183,20 +4364,31 @@ function mountActiveStreamSource() {
       safePlayVideo(video);
     });
 
+    hls.on(window.Hls.Events.LEVEL_LOADED, (_ev, data) => {
+      if (data?.details?.live && !p.isLive) {
+        p.isLive = true;
+        if (p.sleepTimerMode === "end") {
+          p.sleepTimerMode = "off";
+          p.sleepTimerEndsAt = null;
+        }
+        updatePlayerHudInPlace();
+      }
+    });
+
     hls.on(window.Hls.Events.ERROR, (_ev, data) => {
       if (!data.fatal) return;
 
-      // 1. Recover transient decode/network hiccups once before switching mirrors
+      // 1. Recover transient media decode hiccup once before switching mirrors
       if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && p.hlsRecoveryAttempts < 1) {
         p.hlsRecoveryAttempts += 1;
         hls.recoverMediaError();
         return;
       }
 
-      // 2. Engage Proxy only if current URL is not already proxied
-      if (!isCurrentlyProxied && !p.useProxy && srcObj.proxiedUrl && srcObj.proxiedUrl !== rawOrProxiedUrl) {
+      // 2. Smart Bandwidth Saver Failover: engage /api/stream proxy automatically on Web CORS/403
+      if (!nativeMode && !isCurrentlyProxied && !p.useProxy && effectiveProxyUrl && effectiveProxyUrl !== rawOrProxiedUrl) {
         p.useProxy = true;
-        showToast("Engaging Proxy Boost for 1080p stream...");
+        showToast("Routing protected stream via Web HLS proxy...");
         mountActiveStreamSource();
         return;
       }
@@ -4213,6 +4405,12 @@ function mountActiveStreamSource() {
       }
     });
   } else {
+    // Native <video> path: handles Safari/iOS native HLS (canUseNativeSafariHls) AND progressive MP4/WebM
+    if (isHlsStream && !canUseNativeSafariHls && p.activeSourceIndex + 1 < p.sources.length) {
+      p.activeSourceIndex += 1;
+      mountActiveStreamSource();
+      return;
+    }
     video.src = rawOrProxiedUrl;
     video.addEventListener(
       "loadedmetadata",
@@ -4225,14 +4423,18 @@ function mountActiveStreamSource() {
     video.addEventListener(
       "error",
       () => {
-        if (!isCurrentlyProxied && !p.useProxy && srcObj.proxiedUrl && srcObj.proxiedUrl !== rawOrProxiedUrl) {
+        if (!nativeMode && !isCurrentlyProxied && !p.useProxy && effectiveProxyUrl && effectiveProxyUrl !== rawOrProxiedUrl) {
           p.useProxy = true;
+          showToast("Routing protected media via Web stream proxy...");
           mountActiveStreamSource();
         } else if (p.activeSourceIndex + 1 < p.sources.length) {
           p.useProxy = false;
           p.activeSourceIndex += 1;
           updateFailoverTelemetryPill("switching");
           mountActiveStreamSource();
+        } else {
+          p.error = "Unable to play stream source. Try another mirror.";
+          updatePlayerHudInPlace();
         }
       },
       { once: true }
@@ -4282,6 +4484,14 @@ function mountActiveStreamSource() {
     const cur = video.currentTime || 0;
     const dur = video.duration;
     p.currentTime = cur;
+    if (dur === Infinity && !p.isLive) {
+      p.isLive = true;
+      if (p.sleepTimerMode === "end") {
+        p.sleepTimerMode = "off";
+        p.sleepTimerEndsAt = null;
+      }
+      updatePlayerHudInPlace();
+    }
     if (Number.isFinite(dur) && dur > 0) {
       if (dur <= 60 && /live/i.test(srcObj.label + " " + srcObj.url)) {
         p.isLive = true;
@@ -4523,6 +4733,16 @@ window.__closeShelfModal = function (fromPopstate = false) {
 
 async function fetchSeasonWithMirrors(sObj) {
   if (!sObj || !sObj.categoryUrl) return { episodes: [], pagination: null };
+  if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
+    const urlsToTry = [sObj.categoryUrl, ...(Array.isArray(sObj.mirrorUrls) ? sObj.mirrorUrls : [])];
+    for (const u of urlsToTry) {
+      const scraped = await window.RasagullaExtractor.scrapeShowEpisodesPage(u, state.selectedShow || "");
+      if (Array.isArray(scraped?.episodes) && scraped.episodes.length > 0) {
+        return { episodes: scraped.episodes, pagination: scraped.pagination || null };
+      }
+    }
+    return { episodes: [], pagination: null };
+  }
   const params = new URLSearchParams({ url: sObj.categoryUrl });
   if (Array.isArray(sObj.mirrorUrls) && sObj.mirrorUrls.length > 0) {
     params.set("mirrors", sObj.mirrorUrls.join("|"));
@@ -4659,8 +4879,13 @@ window.__loadOlderSeasonEpisodes = async function () {
   state.loadingOlderSeason = true;
   renderApp();
   try {
-    const res = await fetch(`/api/catalog?url=${encodeURIComponent(nextUrl)}`);
-    const data = await res.json();
+    let data = { episodes: [], pagination: null };
+    if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
+      data = await window.RasagullaExtractor.scrapeShowEpisodesPage(nextUrl, state.selectedShow || "");
+    } else {
+      const res = await fetch(`/api/catalog?url=${encodeURIComponent(nextUrl)}`);
+      data = await res.json();
+    }
     const newEps = Array.isArray(data.episodes) ? data.episodes : [];
     const targetList = Array.isArray(state.seasonEpisodes) ? state.seasonEpisodes : [];
     const seen = new Set(targetList.map((e) => e.id));
@@ -4754,7 +4979,9 @@ window.__playMovieById = function (movId, focusId) {
 window.__clearHistory = function () {
   state.watchHistory = {};
   saveJsonStorage("rasagulla_history_v3", {});
-  fetch("/api/progress", { method: "DELETE" }).catch(() => {});
+  if (!isNativePlatformRuntime()) {
+    fetch("/api/progress", { method: "DELETE" }).catch(() => {});
+  }
   showToast("Watch history cleared");
   renderApp();
 };
@@ -5034,6 +5261,22 @@ window.__playerToggleFit = function () {
   showPlayerGestureBadge(`Aspect: ${pretty}`);
 };
 
+window.__playerToggleMute = function () {
+  scheduleHudAutoHide();
+  const video = document.getElementById("rasagulla-video-el");
+  if (!video) return;
+  video.muted = !video.muted;
+  if (!video.muted && video.volume === 0) {
+    video.volume = 1.0;
+  }
+  state.player.isMuted = video.muted;
+  const muteBtn = document.getElementById("rasagulla-mute-btn");
+  if (muteBtn) {
+    muteBtn.innerHTML = video.muted ? ICONS.volumeMuted : ICONS.volumeOn;
+  }
+  showPlayerGestureBadge(video.muted ? "Muted" : "Unmuted");
+};
+
 window.__playerToggleFullscreen = async function () {
   scheduleHudAutoHide();
   const modal = document.getElementById("rasagulla-player-modal");
@@ -5216,10 +5459,20 @@ function setupSpatialDpadNavigation() {
         window.__confirmClosePlayer();
         return;
       }
-      if (e.key === "MediaPlayPause" || e.key === " ") {
+      if (e.key === "MediaPlayPause" || e.key === " " || e.code === "Space") {
         e.preventDefault();
         scheduleHudAutoHide();
         window.__playerTogglePlay();
+        return;
+      }
+      if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        window.__playerToggleFullscreen();
+        return;
+      }
+      if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        window.__playerToggleMute();
         return;
       }
       if (e.key === "MediaRewind" || e.key === "[") {
@@ -5330,13 +5583,17 @@ function setupSpatialDpadNavigation() {
       document.querySelector(".tv-focused") ||
       (activeEl?.hasAttribute?.("data-focusable") ? activeEl : null);
 
-    // True 2D D-Pad Mapping on Hero Stage:
-    // Left/Right moves across current row; Up/Down jumps cleanly between Back Row & Front Row;
-    // Down from Front Row drops cleanly into "Continue Watching" / below-fold rows!
-    if (
-      currentFocused &&
-      currentFocused.getAttribute("data-focus-id") === "hero-primary-btn"
-    ) {
+    // True 2D D-Pad & Desktop Keyboard Mapping on Home Ensemble Stage:
+    // Left/Right pans across the 10-character ensemble; Up/Down jumps between Back Row & Front Row
+    const isOnHomeHeroStage =
+      state.activeTab === "home" &&
+      !state.settingsDrawerOpen &&
+      !state.addLinksModalOpen &&
+      !state.searchModalOpen &&
+      !state.shelfOpenForShow &&
+      (!currentFocused || currentFocused.getAttribute("data-focus-id") === "hero-primary-btn");
+
+    if (isOnHomeHeroStage) {
       if (isLeft || isRight) {
         e.preventDefault();
         window.__moveHero2D(isRight ? 1 : -1, 0);
@@ -5832,8 +6089,13 @@ window.__quickPlayClusterIndex = async function (idx) {
   if (catUrl) {
     showToast(`Loading newest ${char.title} episode...`);
     try {
-      const res = await fetch(`/api/catalog?url=${encodeURIComponent(catUrl)}`);
-      const data = await res.json();
+      let data = { episodes: [] };
+      if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
+        data = await window.RasagullaExtractor.scrapeShowEpisodesPage(catUrl, char.targetShow);
+      } else {
+        const res = await fetch(`/api/catalog?url=${encodeURIComponent(catUrl)}`);
+        data = await res.json();
+      }
       const ep = Array.isArray(data.episodes) ? data.episodes[0] : null;
       if (ep) {
         startPlayback(ep, "hero-primary-btn");
@@ -5847,6 +6109,7 @@ window.__quickPlayClusterIndex = async function (idx) {
 // Dynamic Custom Library Actions
 function persistCustomLibraryLocalAndCloud() {
   saveJsonStorage("rasagulla_custom_library_v1", state.customLibrary);
+  if (isNativePlatformRuntime()) return;
   fetch("/api/custom-library", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5855,6 +6118,7 @@ function persistCustomLibraryLocalAndCloud() {
 }
 
 async function hydrateCustomLibraryFromCloud() {
+  if (isNativePlatformRuntime()) return;
   try {
     const res = await fetch("/api/custom-library");
     const data = await res.json();
@@ -5887,21 +6151,47 @@ window.__closeAddLinksModal = function (fromPopstate = false) {
   renderApp();
 };
 
+window.__setAddLinksGroupMode = function (groupMode) {
+  state.addLinksGroupIntoSingleShow = Boolean(groupMode);
+  renderApp();
+};
+
+window.__updateExtractionItemTitle = function (idx, val) {
+  if (state.extractionStatuses[idx]) {
+    state.extractionStatuses[idx].editableTitle = val;
+  }
+};
+
 window.__submitAddShowLinks = async function () {
   const ta = document.getElementById("add-links-textarea");
   const raw = (ta ? ta.value : state.addLinksDraft) || "";
   state.addLinksDraft = raw;
-  const urls = raw
-    .split(/\r?\n/)
-    .map((u) => u.trim())
-    .filter((u) => /^https?:\/\//i.test(u));
+  const urls = Array.from(
+    new Set(
+      raw
+        .split(/\r?\n/)
+        .map((u) => u.trim())
+        .filter((u) => /^https?:\/\//i.test(u))
+    )
+  );
 
   if (urls.length === 0) {
-    showToast("Paste at least one valid https:// show URL");
+    showToast("Paste at least one valid https:// link");
     return;
   }
+  if (state.isExtractingLinks) return;
 
-  state.extractionStatuses = urls.map((u) => ({ url: u, phase: "fetching", title: u, count: 0 }));
+  state.isExtractingLinks = true;
+  state.extractionStatuses = urls.map((u, idx) => ({
+    url: u,
+    phase: "fetching",
+    title: u,
+    editableTitle: `Custom Video ${idx + 1}`,
+    statusBadge: "",
+    needsUserTitle: false,
+    count: 0,
+    extractedShow: null,
+  }));
   renderApp();
 
   for (let i = 0; i < urls.length; i++) {
@@ -5909,39 +6199,132 @@ window.__submitAddShowLinks = async function () {
     state.extractionStatuses[i].phase = "fetching";
     renderApp();
     try {
-      const resp = await fetch("/api/custom-library?action=extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: targetUrl }),
-      });
       state.extractionStatuses[i].phase = "parsing";
       renderApp();
-      const data = await resp.json();
-      if (!data?.ok || !data.show) {
-        throw new Error(data?.error || "Could not parse show");
+      let extracted = null;
+      if (window.RasagullaExtractor && typeof window.RasagullaExtractor.extractUniversalLibraryItem === "function") {
+        extracted = await window.RasagullaExtractor.extractUniversalLibraryItem(targetUrl, i + 1);
+      } else {
+        const resp = await fetch("/api/custom-library?action=extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: targetUrl, fallbackIndex: i + 1 }),
+        });
+        const data = await resp.json();
+        if (data?.ok && data.show) extracted = data.show;
       }
-      const extracted = data.show;
-      const idx = state.customLibrary.findIndex((s) => s.id === extracted.id);
-      if (idx >= 0) state.customLibrary[idx] = extracted;
-      else state.customLibrary.unshift(extracted);
-      persistCustomLibraryLocalAndCloud();
+      if (!extracted) {
+        throw new Error("Could not extract link");
+      }
+      // Seed in-memory stream prefetch cache for instant 0ms playback right after adding
+      const firstEp = extracted.episodes?.[0];
+      if (firstEp?.resolvedSources?.length > 0) {
+        STREAM_PREFETCH_CACHE.set(firstEp.episodePageUrl || targetUrl, {
+          ts: Date.now(),
+          sources: firstEp.resolvedSources,
+        });
+      }
       state.extractionStatuses[i] = {
         url: targetUrl,
-        phase: "added",
+        phase: "ready",
         title: extracted.title,
+        editableTitle: extracted.title,
+        statusBadge: extracted.statusBadge || (extracted.isLive ? "Live Stream" : "Direct HD"),
+        needsUserTitle: Boolean(extracted.needsUserTitle),
         count: (extracted.episodes || []).length,
+        extractedShow: extracted,
       };
     } catch (err) {
       state.extractionStatuses[i] = {
         url: targetUrl,
         phase: "error",
         title: targetUrl,
+        statusBadge: "Failed",
         error: String(err?.message || "Extraction failed"),
       };
     }
     renderApp();
   }
-  showToast("Custom Library updated");
+
+  state.isExtractingLinks = false;
+
+  // Smart fast-path: single cleanly-named link saves immediately
+  const ready = state.extractionStatuses.filter((st) => st.phase === "ready" && st.extractedShow);
+  if (urls.length === 1 && ready.length === 1 && !ready[0].needsUserTitle) {
+    window.__commitExtractedLinks();
+    return;
+  }
+
+  renderApp();
+};
+
+window.__commitExtractedLinks = function () {
+  const ready = (state.extractionStatuses || []).filter(
+    (st) => st.phase === "ready" && st.extractedShow
+  );
+  if (ready.length === 0) return;
+
+  if (state.addLinksGroupIntoSingleShow && ready.length >= 2) {
+    const groupTitle = String(state.addLinksGroupTitle || "").trim() || "Custom Show";
+    const mergedEpisodes = [];
+    const seen = new Set();
+    ready.forEach((st, idx) => {
+      const show = st.extractedShow;
+      const customLabel = String(st.editableTitle || "").trim() || `Episode ${idx + 1}`;
+      (show.episodes || []).forEach((ep) => {
+        const key = ep.episodePageUrl || ep.url || ep.id;
+        if (seen.has(key)) return;
+        seen.add(key);
+        mergedEpisodes.push({
+          ...ep,
+          title: (show.episodes || []).length === 1 ? customLabel : ep.title,
+          showName: groupTitle,
+        });
+      });
+    });
+    const cover = ready.map((st) => st.extractedShow?.coverArtwork).find(Boolean) || "";
+    const hasLive = mergedEpisodes.some((ep) => ep.isLiveStream);
+    const groupedShow = {
+      id: `custom_group_${groupTitle.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 32)}_${Date.now() % 10000}`,
+      title: groupTitle,
+      channel: hasLive ? "Live TV" : "Custom Collection",
+      coverArtwork: cover,
+      sourceUrl: ready[0].url,
+      isLive: hasLive,
+      episodes: mergedEpisodes,
+      pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+      updatedAt: Date.now(),
+    };
+    state.customLibrary.unshift(groupedShow);
+  } else {
+    ready.forEach((st, idx) => {
+      const show = st.extractedShow;
+      const finalTitle = String(st.editableTitle || "").trim() || `Custom Video ${idx + 1}`;
+      const updatedEps = (show.episodes || []).map((ep) => ({
+        ...ep,
+        title: (show.episodes || []).length === 1 ? finalTitle : ep.title,
+        showName: finalTitle,
+      }));
+      const finalShow = {
+        ...show,
+        title: finalTitle,
+        episodes: updatedEps,
+        updatedAt: Date.now(),
+      };
+      const existingIdx = state.customLibrary.findIndex((s) => s.id === finalShow.id);
+      if (existingIdx >= 0) state.customLibrary[existingIdx] = finalShow;
+      else state.customLibrary.unshift(finalShow);
+    });
+  }
+
+  persistCustomLibraryLocalAndCloud();
+  state.extractionStatuses = state.extractionStatuses.map((st) =>
+    st.phase === "ready" && st.extractedShow
+      ? { ...st, phase: "added", title: String(st.editableTitle || "").trim() || st.title }
+      : st
+  );
+  renderApp();
+  showToast("Saved to Custom Library");
 };
 
 window.__openCustomShowDetail = function (showId) {
@@ -5961,17 +6344,29 @@ window.__refreshCustomShow = async function (showId) {
   state.syncingCustomIds[showId] = true;
   renderApp();
   try {
-    const resp = await fetch("/api/custom-library?action=extract", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: show.sourceUrl }),
-    });
-    const data = await resp.json();
-    if (data?.ok && data.show) {
+    let refreshedShow = null;
+    if (window.RasagullaExtractor && typeof window.RasagullaExtractor.extractUniversalLibraryItem === "function") {
+      refreshedShow = await window.RasagullaExtractor.extractUniversalLibraryItem(show.sourceUrl, 1);
+    } else {
+      const resp = await fetch("/api/custom-library?action=extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: show.sourceUrl }),
+      });
+      const data = await resp.json();
+      if (data?.ok && data.show) refreshedShow = data.show;
+    }
+    if (refreshedShow) {
       const idx = state.customLibrary.findIndex((s) => s.id === showId);
-      if (idx >= 0) state.customLibrary[idx] = data.show;
+      if (idx >= 0) {
+        state.customLibrary[idx] = {
+          ...refreshedShow,
+          id: show.id,
+          title: show.needsUserTitle === false && show.title ? show.title : refreshedShow.title,
+        };
+      }
       persistCustomLibraryLocalAndCloud();
-      showToast(`Refreshed ${data.show.title}`);
+      showToast(`Refreshed ${state.customLibrary[idx]?.title || refreshedShow.title}`);
     }
   } catch (_) {
     showToast("Unable to refresh custom show");
@@ -6011,7 +6406,9 @@ window.__deleteCustomShow = function (showId) {
   state.customLibrary = state.customLibrary.filter((s) => s.id !== showId);
   if (state.activeCustomShowId === showId) state.activeCustomShowId = null;
   saveJsonStorage("rasagulla_custom_library_v1", state.customLibrary);
-  fetch(`/api/custom-library?id=${encodeURIComponent(showId)}`, { method: "DELETE" }).catch(() => {});
+  if (!isNativePlatformRuntime()) {
+    fetch(`/api/custom-library?id=${encodeURIComponent(showId)}`, { method: "DELETE" }).catch(() => {});
+  }
   showToast("Removed from Custom Library");
   renderApp();
 };
@@ -6021,8 +6418,13 @@ window.__loadOlderCustomEpisodes = async function (showId) {
   const nextUrl = show?.pagination?.nextPageUrl;
   if (!show || !nextUrl) return;
   try {
-    const resp = await fetch(`/api/catalog?url=${encodeURIComponent(nextUrl)}`);
-    const data = await resp.json();
+    let data = { episodes: [], pagination: null };
+    if (window.RasagullaExtractor && typeof window.RasagullaExtractor.scrapeShowEpisodesPage === "function") {
+      data = await window.RasagullaExtractor.scrapeShowEpisodesPage(nextUrl, show.title || "");
+    } else {
+      const resp = await fetch(`/api/catalog?url=${encodeURIComponent(nextUrl)}`);
+      data = await resp.json();
+    }
     const newEps = Array.isArray(data.episodes) ? data.episodes : [];
     const seen = new Set((show.episodes || []).map((e) => e.url || e.episodePageUrl));
     newEps.forEach((ep) => {
@@ -6074,13 +6476,15 @@ function renderSettingsDrawer() {
   const aspectLabel =
     state.defaultAspectMode === "fill" ? "Fill" : state.defaultAspectMode === "zoom" ? "Zoom" : "Fit";
 
+  const webMode = isWebPlatformRuntime();
+
   return `
     <div class="settings-drawer-backdrop" onclick="if(event.target===this) window.__closeSettingsDrawer()">
       <aside class="settings-drawer-panel" role="dialog" aria-modal="true" aria-label="Settings and App Updates">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
           <div>
             <div style="font-size:11px; font-weight:600; color:#38bdf8; letter-spacing:0.08em; text-transform:uppercase;">
-              Rasagulla OLED
+              Rasagulla OLED • ${webMode ? "Vercel Web PWA" : "Android & TV"}
             </div>
             <h2 style="font-size:22px; font-weight:700; color:#fff; margin-top:2px;">Settings</h2>
           </div>
@@ -6097,152 +6501,181 @@ function renderSettingsDrawer() {
         </div>
 
         <div class="settings-grid-2col">
-          <!-- Left Column: App Updates (OTA) -->
+          <!-- Left Column: Platform Runtime Status (Web) OR App Updates OTA (Native APK) -->
           <div class="settings-col">
-            <div class="settings-section-card">
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                <div style="font-size:15px; font-weight:700; color:#fff;">App Updates (OTA)</div>
-                <span class="settings-version-pill tabular-nums">v${escapeHtml(APP_VERSION)}</span>
-              </div>
+            ${
+              webMode
+                ? `
+              <div class="settings-section-card">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                  <div style="font-size:15px; font-weight:700; color:#fff;">Platform &amp; Deployment</div>
+                  <span class="settings-version-pill tabular-nums">v${escapeHtml(APP_VERSION)}</span>
+                </div>
 
-              <label style="font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
-                <span>GitHub Update Source (owner/repo)</span>
-                <input
-                  id="settings-ota-repo-input"
-                  class="settings-input"
-                  type="text"
-                  value="${escapeAttr(ota.repo)}"
-                  placeholder="${escapeAttr(DEFAULT_OTA_REPO)}"
-                  oninput="window.__updateOtaRepo(this.value)"
-                />
-              </label>
-
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button
-                  class="pill-action-btn live-pill"
-                  style="flex:1;"
-                  data-focusable
-                  data-focus-row="settings-row-1"
-                  data-focus-id="settings-check-updates-btn"
-                  onclick="window.__checkForOtaUpdates()"
+                <div
+                  style="display:inline-flex; align-items:center; gap:8px; padding:9px 13px; border-radius:999px; background:rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.48); color:#34d399; font-size:12.5px; font-weight:700; align-self:flex-start;"
                 >
-                  ${ICONS.refresh}
-                  <span>${ota.checking ? "Checking..." : "Check for Updates"}</span>
-                </button>
+                  <span style="width:8px; height:8px; border-radius:50%; background:#10b981; box-shadow:0 0 8px #10b981;"></span>
+                  <span>Web App · Auto-Synced via Vercel</span>
+                </div>
+
+                <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
+                  Every push to GitHub deploys automatically to your Vercel Web &amp; PWA instance with serverless CORS extraction, Smart HLS manifest proxying, and direct TMDB HTTPS artwork.
+                </div>
+
+                <div style="padding:11px 13px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); font-size:11.5px; color:#cbd5e1; line-height:1.55;">
+                  <strong style="color:#fff;">Desktop Shortcuts:</strong> Space/Enter Play-Pause · ←/→ Seek 10s · F Fullscreen · M Mute · Esc Close<br/>
+                  <strong style="color:#fff;">Install PWA:</strong> Use Share → <em>Add to Home Screen</em> on iOS/Android for standalone OLED fullscreen.
+                </div>
+              </div>
+            `
+                : `
+              <div class="settings-section-card">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                  <div style="font-size:15px; font-weight:700; color:#fff;">App Updates (OTA)</div>
+                  <span class="settings-version-pill tabular-nums">v${escapeHtml(APP_VERSION)}</span>
+                </div>
+
+                <label style="font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
+                  <span>GitHub Update Source (owner/repo)</span>
+                  <input
+                    id="settings-ota-repo-input"
+                    class="settings-input"
+                    type="text"
+                    value="${escapeAttr(ota.repo)}"
+                    placeholder="${escapeAttr(DEFAULT_OTA_REPO)}"
+                    oninput="window.__updateOtaRepo(this.value)"
+                  />
+                </label>
+
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button
+                    class="pill-action-btn live-pill"
+                    style="flex:1;"
+                    data-focusable
+                    data-focus-row="settings-row-1"
+                    data-focus-id="settings-check-updates-btn"
+                    onclick="window.__checkForOtaUpdates()"
+                  >
+                    ${ICONS.refresh}
+                    <span>${ota.checking ? "Checking..." : "Check for Updates"}</span>
+                  </button>
+
+                  <button
+                    class="section-link-btn"
+                    data-focusable
+                    data-focus-row="settings-row-1"
+                    data-focus-id="settings-reset-ota-btn"
+                    onclick="window.__resetOtaSource()"
+                  >
+                    <span>Reset</span>
+                  </button>
+                </div>
+
+                ${
+                  ota.statusText
+                    ? `<div style="font-size:12.5px; color:#e2e8f0; line-height:1.45;">${escapeHtml(ota.statusText)}</div>`
+                    : ""
+                }
+
+                ${
+                  rel
+                    ? `
+                  <div style="padding:12px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); display:flex; flex-direction:column; gap:8px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                      <span style="font-size:13.5px; font-weight:700; color:#fff;" class="tabular-nums">
+                        ${rel.hasUpdate ? `Update Available: v${escapeHtml(rel.version)}` : `Up to date (v${escapeHtml(rel.version)})`}
+                      </span>
+                      ${rel.apkName ? `<span class="section-badge">${escapeHtml(rel.apkName)}</span>` : ""}
+                    </div>
+                    ${
+                      rel.notes
+                        ? `<div style="font-size:12px; color:var(--text-secondary); max-height:90px; overflow-y:auto; white-space:pre-line;">${escapeHtml(rel.notes)}</div>`
+                        : ""
+                    }
+                    ${
+                      rel.apkUrl
+                        ? `
+                      <button
+                        class="pill-action-btn"
+                        style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.7); color:#fff;"
+                        data-focusable
+                        data-focus-row="settings-row-2"
+                        data-focus-id="settings-download-update-btn"
+                        onclick="window.__downloadAndInstallApk('${escapeAttr(rel.apkUrl)}', '${escapeAttr(rel.apkName || "Rasagulla-Update.apk")}')"
+                      >
+                        ${ICONS.download}
+                        <span>${ota.downloading ? `Downloading ${ota.downloadProgress}%...` : "Download & Install Update"}</span>
+                      </button>
+                    `
+                        : ""
+                    }
+                  </div>
+                `
+                    : ""
+                }
+
+                ${
+                  ota.downloading
+                    ? `
+                  <div style="display:flex; flex-direction:column; gap:5px;">
+                    <div class="ota-progress-track">
+                      <div class="ota-progress-fill" style="width:${ota.downloadProgress}%;"></div>
+                    </div>
+                    <div style="font-size:11.5px; color:#34d399; text-align:right;" class="tabular-nums">
+                      ${ota.downloadProgress}% downloaded
+                    </div>
+                  </div>
+                `
+                    : ""
+                }
 
                 <button
                   class="section-link-btn"
+                  style="justify-content:center;"
                   data-focusable
-                  data-focus-row="settings-row-1"
-                  data-focus-id="settings-reset-ota-btn"
-                  onclick="window.__resetOtaSource()"
+                  data-focus-row="settings-row-3"
+                  data-focus-id="settings-manual-toggle-btn"
+                  onclick="window.__toggleManualOtaInput()"
                 >
-                  <span>Reset</span>
+                  <span>${ota.showManualInput ? "Hide Manual Update URL" : "Manual Update URL"}</span>
                 </button>
-              </div>
 
-              ${
-                ota.statusText
-                  ? `<div style="font-size:12.5px; color:#e2e8f0; line-height:1.45;">${escapeHtml(ota.statusText)}</div>`
-                  : ""
-              }
-
-              ${
-                rel
-                  ? `
-                <div style="padding:12px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); display:flex; flex-direction:column; gap:8px;">
-                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                    <span style="font-size:13.5px; font-weight:700; color:#fff;" class="tabular-nums">
-                      ${rel.hasUpdate ? `Update Available: v${escapeHtml(rel.version)}` : `Up to date (v${escapeHtml(rel.version)})`}
-                    </span>
-                    ${rel.apkName ? `<span class="section-badge">${escapeHtml(rel.apkName)}</span>` : ""}
-                  </div>
-                  ${
-                    rel.notes
-                      ? `<div style="font-size:12px; color:var(--text-secondary); max-height:90px; overflow-y:auto; white-space:pre-line;">${escapeHtml(rel.notes)}</div>`
-                      : ""
-                  }
-                  ${
-                    rel.apkUrl
-                      ? `
+                ${
+                  ota.showManualInput
+                    ? `
+                  <div style="display:flex; flex-direction:column; gap:8px;">
+                    <input
+                      id="settings-manual-url-input"
+                      class="settings-input"
+                      type="url"
+                      value="${escapeAttr(ota.manualUrl)}"
+                      placeholder="https://example.com/Rasagulla_v2.1.0.apk"
+                      oninput="window.__updateManualOtaUrl(this.value)"
+                    />
                     <button
                       class="pill-action-btn"
-                      style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.7); color:#fff;"
                       data-focusable
-                      data-focus-row="settings-row-2"
-                      data-focus-id="settings-download-update-btn"
-                      onclick="window.__downloadAndInstallApk('${escapeAttr(rel.apkUrl)}', '${escapeAttr(rel.apkName || "Rasagulla-Update.apk")}')"
+                      data-focus-row="settings-row-4"
+                      data-focus-id="settings-manual-download-btn"
+                      onclick="window.__downloadFromManualUrl()"
                     >
                       ${ICONS.download}
-                      <span>${ota.downloading ? `Downloading ${ota.downloadProgress}%...` : "Download & Install Update"}</span>
+                      <span>Download &amp; Install from Link</span>
                     </button>
-                  `
-                      : ""
-                  }
-                </div>
-              `
-                  : ""
-              }
-
-              ${
-                ota.downloading
-                  ? `
-                <div style="display:flex; flex-direction:column; gap:5px;">
-                  <div class="ota-progress-track">
-                    <div class="ota-progress-fill" style="width:${ota.downloadProgress}%;"></div>
                   </div>
-                  <div style="font-size:11.5px; color:#34d399; text-align:right;" class="tabular-nums">
-                    ${ota.downloadProgress}% downloaded
-                  </div>
-                </div>
-              `
-                  : ""
-              }
-
-              <button
-                class="section-link-btn"
-                style="justify-content:center;"
-                data-focusable
-                data-focus-row="settings-row-3"
-                data-focus-id="settings-manual-toggle-btn"
-                onclick="window.__toggleManualOtaInput()"
-              >
-                <span>${ota.showManualInput ? "Hide Manual Update URL" : "Manual Update URL"}</span>
-              </button>
-
-              ${
-                ota.showManualInput
-                  ? `
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                  <input
-                    id="settings-manual-url-input"
-                    class="settings-input"
-                    type="url"
-                    value="${escapeAttr(ota.manualUrl)}"
-                    placeholder="https://example.com/Rasagulla_v2.1.0.apk"
-                    oninput="window.__updateManualOtaUrl(this.value)"
-                  />
-                  <button
-                    class="pill-action-btn"
-                    data-focusable
-                    data-focus-row="settings-row-4"
-                    data-focus-id="settings-manual-download-btn"
-                    onclick="window.__downloadFromManualUrl()"
-                  >
-                    ${ICONS.download}
-                    <span>Download &amp; Install from Link</span>
-                  </button>
-                </div>
-              `
-                  : ""
-              }
-            </div>
+                `
+                    : ""
+                }
+              </div>
+            `
+            }
           </div>
 
-          <!-- Right Column: Library & Cache Utilities + Playback Preferences -->
+          <!-- Right Column: My Library Backup, Cache Utilities + Playback Preferences -->
           <div class="settings-col">
             <div class="settings-section-card">
-              <div style="font-size:15px; font-weight:700; color:#fff;">Library &amp; Cache</div>
+              <div style="font-size:15px; font-weight:700; color:#fff;">My Library &amp; Cache</div>
 
               <button
                 class="pill-action-btn"
@@ -6256,11 +6689,44 @@ function renderSettingsDrawer() {
                 <span>${state.syncingAllCustom ? "Syncing Custom Library..." : "Sync All Custom Library Shows"}</span>
               </button>
 
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button
+                  class="pill-action-btn"
+                  style="flex:1; justify-content:center;"
+                  data-focusable
+                  data-focus-row="settings-row-2"
+                  data-focus-id="settings-export-backup-btn"
+                  onclick="window.__exportLibraryBackupJson()"
+                >
+                  ${ICONS.download}
+                  <span>Export Backup (JSON)</span>
+                </button>
+
+                <button
+                  class="pill-action-btn"
+                  style="flex:1; justify-content:center;"
+                  data-focusable
+                  data-focus-row="settings-row-2"
+                  data-focus-id="settings-import-backup-btn"
+                  onclick="window.__triggerImportLibraryBackupJson()"
+                >
+                  ${ICONS.upload}
+                  <span>Import Backup (JSON)</span>
+                </button>
+                <input
+                  id="rasagulla-import-backup-input"
+                  type="file"
+                  accept="application/json,.json"
+                  style="display:none;"
+                  onchange="window.__handleImportLibraryBackupFile(this)"
+                />
+              </div>
+
               <button
                 class="pill-action-btn"
                 style="justify-content:center;"
                 data-focusable
-                data-focus-row="settings-row-2"
+                data-focus-row="settings-row-2b"
                 data-focus-id="settings-clear-cache-btn"
                 onclick="window.__clearThumbnailAndScraperCache()"
               >
@@ -6389,7 +6855,10 @@ window.__openSettingsDrawer = function () {
   pushModalHistoryState("settings");
   renderApp();
   setTimeout(() => {
-    const btn = document.querySelector('[data-focus-id="settings-check-updates-btn"]');
+    const btn =
+      document.querySelector('[data-focus-id="settings-check-updates-btn"]') ||
+      document.querySelector('[data-focus-id="settings-sync-custom-btn"]') ||
+      document.querySelector('[data-focus-id="settings-close-btn"]');
     if (btn) applyTvFocus(btn, false);
   }, 40);
 };
@@ -6588,15 +7057,198 @@ window.__testTmdbConnection = async function () {
   renderApp();
 };
 
+window.__exportLibraryBackupJson = function () {
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const backupPayload = {
+      app: "Rasagulla",
+      schemaVersion: 1,
+      exportedAt: Date.now(),
+      platform: isNativePlatformRuntime() ? "capacitor-apk" : "vercel-web",
+      customLibrary: Array.isArray(state.customLibrary) ? state.customLibrary : [],
+      myList: Array.isArray(state.myList) ? state.myList : [],
+      watchHistory: state.watchHistory && typeof state.watchHistory === "object" ? state.watchHistory : {},
+      preferences: {
+        defaultAspectMode: state.defaultAspectMode || "fit",
+        autoNextEnabled: Boolean(state.autoNextEnabled),
+        preferredQuality: state.preferredQuality || "1080p",
+      },
+    };
+    const jsonText = JSON.stringify(backupPayload, null, 2);
+    const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = dlUrl;
+    a.download = `Rasagulla_Library_Backup_${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(dlUrl);
+      a.remove();
+    }, 300);
+    showToast(`Exported ${backupPayload.customLibrary.length} custom shows & watch history`);
+  } catch (err) {
+    showToast(`Backup export failed: ${err?.message || "Unknown error"}`);
+  }
+};
+
+window.__triggerImportLibraryBackupJson = function () {
+  const input = document.getElementById("rasagulla-import-backup-input");
+  if (input) {
+    input.value = "";
+    input.click();
+  }
+};
+
+window.__handleImportLibraryBackupFile = function (inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || "{}"));
+      if (!parsed || typeof parsed !== "object") {
+        throw new Error("Invalid JSON backup");
+      }
+
+      // 1. Merge Custom Library (supports both Web customLibrary & Android APK CustomLibraryShow format)
+      const incomingShows = Array.isArray(parsed.customLibrary) ? parsed.customLibrary : [];
+      const showMap = new Map((state.customLibrary || []).map((s) => [s.id || s.sourceUrl, s]));
+      incomingShows.forEach((rawShow) => {
+        if (!rawShow || typeof rawShow !== "object" || !rawShow.sourceUrl) return;
+        const normalizedEpisodes = Array.isArray(rawShow.episodes)
+          ? rawShow.episodes.map((ep, idx) => ({
+              id: ep.id || `ep_${idx}_${Date.now()}`,
+              title: ep.title || rawShow.title || `Episode ${idx + 1}`,
+              episodePageUrl: ep.episodePageUrl || ep.url || rawShow.sourceUrl,
+              url: ep.url || ep.episodePageUrl || rawShow.sourceUrl,
+              date: ep.date || ep.dateStr || "1080p HD",
+              thumbnailUrl: ep.thumbnailUrl || rawShow.coverArtwork || "",
+              showName: ep.showName || ep.showTitle || rawShow.title || "Custom Show",
+              isLiveStream: Boolean(ep.isLiveStream),
+            }))
+          : [];
+        const normShow = {
+          id: rawShow.id || `custom_${Math.abs(String(rawShow.sourceUrl).length)}_${Date.now()}`,
+          title: rawShow.title || "Custom Show",
+          needsUserTitle: Boolean(rawShow.needsUserTitle),
+          channel: rawShow.channel || "Custom Library",
+          coverArtwork: rawShow.coverArtwork || normalizedEpisodes[0]?.thumbnailUrl || "",
+          sourceUrl: rawShow.sourceUrl,
+          isLive: Boolean(rawShow.isLive),
+          statusBadge: rawShow.statusBadge || (rawShow.isLive ? "Live Stream" : "Direct HD"),
+          episodes: normalizedEpisodes,
+          pagination: rawShow.pagination || {
+            currentPage: 1,
+            nextPageUrl: rawShow.nextPageUrl || null,
+            pages: [],
+          },
+          updatedAt: Number(rawShow.updatedAt || Date.now()),
+        };
+        showMap.set(normShow.id, normShow);
+      });
+      state.customLibrary = Array.from(showMap.values()).sort(
+        (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+      );
+      persistCustomLibraryLocalAndCloud();
+
+      // 2. Merge My List / Watchlist
+      const incomingList = Array.isArray(parsed.myList)
+        ? parsed.myList
+        : Array.isArray(parsed.watchlist)
+        ? parsed.watchlist
+        : [];
+      const listIds = new Set((state.myList || []).map((x) => x.id));
+      incomingList.forEach((item) => {
+        if (!item || !item.id || listIds.has(item.id)) return;
+        listIds.add(item.id);
+        state.myList.push({
+          id: item.id,
+          title: item.title || "Saved Video",
+          showName: item.showName || item.subtitle || "Tamil Cinema",
+          date: item.date || "1080p HD",
+          thumbnailUrl: item.thumbnailUrl || "",
+          episodePageUrl: item.episodePageUrl || item.url || "",
+          isLiveStream: Boolean(item.isLiveStream),
+        });
+      });
+      saveJsonStorage("rasagulla_mylist_v3", state.myList);
+
+      // 3. Merge Watch History (supports Web object map OR Android WatchHistoryItem[] array)
+      if (Array.isArray(parsed.watchHistory)) {
+        parsed.watchHistory.forEach((h) => {
+          if (!h) return;
+          const id = h.id || h.episodeUrl;
+          if (!id) return;
+          const durSec = h.durationSec || Math.floor((h.durationMs || 0) / 1000);
+          const posSec = h.positionSec || Math.floor((h.positionMs || 0) / 1000);
+          const ratio = durSec > 0 ? Math.min(1, posSec / durSec) : 0;
+          const existing = state.watchHistory[id];
+          if (!existing || (h.updatedAt || 0) >= (existing.updatedAt || 0)) {
+            state.watchHistory[id] = {
+              id,
+              title: h.title || "Episode",
+              showName: h.showName || h.showTitle || "Tamil TV",
+              date: h.date || "1080p HD",
+              thumbnailUrl: h.thumbnailUrl || "",
+              episodePageUrl: h.episodePageUrl || h.episodeUrl || "",
+              isLiveStream: false,
+              positionSec: posSec,
+              durationSec: durSec,
+              progressRatio: ratio,
+              watched: Boolean(h.watched || h.isWatched || ratio >= 0.9),
+              updatedAt: Number(h.updatedAt || Date.now()),
+            };
+          }
+        });
+      } else if (parsed.watchHistory && typeof parsed.watchHistory === "object") {
+        Object.entries(parsed.watchHistory).forEach(([id, entry]) => {
+          if (!entry || !id) return;
+          const existing = state.watchHistory[id];
+          if (!existing || (entry.updatedAt || 0) >= (existing.updatedAt || 0)) {
+            state.watchHistory[id] = entry;
+          }
+        });
+      }
+      saveJsonStorage("rasagulla_history_v3", state.watchHistory);
+
+      // 4. Restore Preferences if present
+      if (parsed.preferences && typeof parsed.preferences === "object") {
+        const aspect = String(parsed.preferences.defaultAspectMode || "").toLowerCase();
+        if (["fit", "fill", "zoom"].includes(aspect)) {
+          state.defaultAspectMode = aspect;
+          saveJsonStorage("rasagulla_aspect_mode_v1", aspect);
+        }
+        if (typeof parsed.preferences.autoNextEnabled === "boolean") {
+          state.autoNextEnabled = parsed.preferences.autoNextEnabled;
+          saveJsonStorage("rasagulla_autonext_v1", state.autoNextEnabled);
+        }
+        if (parsed.preferences.preferredQuality) {
+          state.preferredQuality = parsed.preferences.preferredQuality;
+          saveJsonStorage("rasagulla_pref_quality_v1", state.preferredQuality);
+        }
+      }
+
+      renderApp();
+      showToast(`Imported backup (${incomingShows.length} custom shows merged)`);
+    } catch (err) {
+      showToast(`Import failed: ${err?.message || "Invalid backup JSON"}`);
+    }
+  };
+  reader.readAsText(file);
+};
+
 window.__clearThumbnailAndScraperCache = async function () {
   STREAM_PREFETCH_CACHE.clear();
   tmdbLocalCache = {};
   try {
     localStorage.removeItem(TMDB_CACHE_KEY);
   } catch (_) {}
-  try {
-    await fetch("/api/catalog?clearCache=1&refresh=1");
-  } catch (_) {}
+  if (!isNativePlatformRuntime()) {
+    try {
+      await fetch("/api/catalog?clearCache=1&refresh=1");
+    } catch (_) {}
+  }
   showToast("Thumbnail, TMDB & scraper cache cleared — refreshing feeds...");
   fetchLiveCatalog(false, true);
 };

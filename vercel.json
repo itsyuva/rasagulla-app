@@ -3,8 +3,8 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
-    "api/*.js": {
-      "maxDuration": 15,
+    "api/*.{js,ts}": {
+      "maxDuration": 30,
       "includeFiles": "{public/assets/cutouts/*.png,app/src/main/res/drawable/*.png}"
     }
   },
@@ -24,21 +24,22 @@
     {
       "source": "/api/(.*)",
       "headers": [
-        { "key": "Access-Control-Allow-Credentials", "value": "true" },
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET,POST,DELETE,OPTIONS,HEAD" },
-        { "key": "Access-Control-Allow-Headers", "value": "X-Requested-With, Content-Type, Accept, Range" }
+        { "key": "Access-Control-Allow-Headers", "value": "X-Requested-With, Content-Type, Accept, Range, Origin" },
+        { "key": "Access-Control-Expose-Headers", "value": "Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Final-Url, X-Upstream-Status" }
       ]
     }
   ],
   "rewrites": [
+    { "source": "/api/fetch", "destination": "/api/fetch.ts" },
+    { "source": "/api/stream", "destination": "/api/stream.ts" },
     { "source": "/api/cutout", "destination": "/api/cutout.js" },
     { "source": "/api/image", "destination": "/api/image.js" },
     { "source": "/api/catalog", "destination": "/api/catalog.js" },
-    { "source": "/api/stream", "destination": "/api/stream.js" },
-    { "source": "/api/proxy", "destination": "/api/proxy.js" },
     { "source": "/api/custom-library", "destination": "/api/custom-library.js" },
     { "source": "/api/progress", "destination": "/api/progress.js" },
-    { "source": "/((?!api/|assets/|sprites/).*)", "destination": "/index.html" }
+    { "source": "/api/tmdb", "destination": "/api/tmdb.js" },
+    { "source": "/((?!api/|assets/|sprites/|manifest\\.json|rasagulla-core\\.js|app\\.js|styles\\.css).*)", "destination": "/index.html" }
   ]
 }

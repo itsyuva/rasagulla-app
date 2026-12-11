@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node dev-server.js",
-    "build": "echo 'Static & Serverless bundle ready in public/ and api/'"
+    "typecheck": "node scripts/build.mjs --check",
+    "build": "node scripts/build.mjs"
   }
 }
