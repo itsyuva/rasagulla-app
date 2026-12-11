@@ -296,7 +296,7 @@ async function networkFetchText(
     }
   }
 
-  // 3. Vercel Web Mode: Route through POST /api/proxy serverless proxy (fallback /api/fetch)
+  // 3. Vercel Web Mode: Route through POST /api/fetch serverless proxy (fallback /api/proxy)
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs + 1500);
   const postPayload = JSON.stringify({
@@ -305,7 +305,7 @@ async function networkFetchText(
     timeoutMs,
   });
   try {
-    let resp = await fetch("/api/proxy", {
+    let resp = await fetch("/api/fetch", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -314,7 +314,7 @@ async function networkFetchText(
       signal: controller.signal,
     });
     if (resp.status === 404 || resp.status === 405) {
-      resp = await fetch("/api/fetch", {
+      resp = await fetch("/api/proxy", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -386,7 +386,7 @@ async function networkFetchJson             (
 // ============================================================================
 // imported: isNativeApp
 // imported: DESKTOP_USER_AGENT, networkFetchText
-const EXTRACTION_WATCHDOG_MS = 8000;
+const EXTRACTION_WATCHDOG_MS = 10000;
 
                                
                
@@ -480,6 +480,32 @@ const KNOWN_EMBED_HOST_PATTERNS           = [
   /spirituallifewell\.com|namtamil\.com/i,
   /vibrantpulselab\.com/i,
 ];
+
+// Source blog / aggregator portals that MUST NEVER be rendered raw inside the player iframe
+const SOURCE_WEBPAGE_PORTAL_PATTERNS           = [
+  /arivumani\.net/i,
+  /tamildhool\./i,
+  /tamiltvserial\./i,
+  /5movierulz\./i,
+  /1tamilcrow\./i,
+  /tamilgun\./i,
+  /tamilvip\./i,
+  /tamildbox\./i,
+  /tamilblasters\./i,
+  /vtech-fu\.site/i,
+  /tamils\.click\/watch/i,
+];
+function isSourceWebpagePortal(url        )          {
+  return SOURCE_WEBPAGE_PORTAL_PATTERNS.some((rx) => rx.test(String(url || "")));
+}
+function isDedicatedVideoEmbedUrl(url        )          {
+  const s = String(url || "").trim();
+  if (!/^https?:\/\//i.test(s) || isSourceWebpagePortal(s)) return false;
+  return (
+    KNOWN_EMBED_HOST_PATTERNS.some((rx) => rx.test(s)) ||
+    /\/(?:embed|play|player|e|v|videoplayer)\//i.test(s)
+  );
+}
 
 // Hosts whose CDN edges strictly validate Referer/Origin or omit CORS headers in browsers
 const REFERER_LOCKED_STREAM_PATTERNS =
@@ -1597,13 +1623,32 @@ async function resolveUniversalStreams(
     // 3C. Nested <iframe> & known embed host links (recursively fed back into Stage 2 up to depth 2)
     if (depth < 2 && Date.now() < deadlineMs - 1000) {
       const embedCandidates           = [];
-      const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
+      const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src|data-litespeed-src|data-embed|data-video)=["']([^"']+)["']/gi;
       while ((m = iframeRe.exec(cleanedHtml)) !== null) {
         let src = m[1].replace(/[\r\n\t]+/g, "").trim();
         if (src.startsWith("//")) src = `https:${src}`;
         if (!/^https?:\/\//i.test(src)) continue;
         if (/doubleclick|googlesyndication|facebook|twitter|recaptcha|analytics|ads/i.test(src)) continue;
         if (!embedCandidates.includes(src)) embedCandidates.push(src);
+      }
+
+      // Also scan inline/unpacked scripts & data-embed attributes for dedicated video player URLs
+      const dataEmbedRe = /\bdata-(?:embed|video|player|src)=["'](https?:\/\/[^"']+)["']/gi;
+      while ((m = dataEmbedRe.exec(cleanedHtml)) !== null) {
+        const src = m[1].replace(/[\r\n\t]+/g, "").trim();
+        if (isDedicatedVideoEmbedUrl(src) && !embedCandidates.includes(src)) {
+          embedCandidates.push(src);
+        }
+      }
+
+      if (unpacked) {
+        const scriptIframeRe = /https?:\/\/[^\s"'<>\\]+/gi;
+        while ((m = scriptIframeRe.exec(unpacked.replace(/\\\//g, "/"))) !== null) {
+          const cand = m[0].replace(/[),;]+$/, "").trim();
+          if (isKnownEmbedHost(cand) && !embedCandidates.includes(cand)) {
+            embedCandidates.push(cand);
+          }
+        }
       }
 
       const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["']/gi;
@@ -1676,9 +1721,10 @@ async function resolveUniversalStreams(
 
   sources.sort((a, b) => Number(a.isEmbed) - Number(b.isEmbed));
 
-  // STAGE 5: Seamless Sandboxed Embed Fallback if zero direct streams resolved
+  // STAGE 5: Seamless Sandboxed Embed Fallback ONLY for dedicated video player URLs.
+  // NEVER embed raw source/blog webpages (arivumani.net, tamildhool, 5movierulz, etc.) inside the player.
   const hasDirect = sources.some((s) => !s.isEmbed);
-  if (!hasDirect && sources.length === 0) {
+  if (!hasDirect && sources.length === 0 && isDedicatedVideoEmbedUrl(cleanUrl)) {
     pushUnique(
       buildSourceObject({
         name: `${getHostLabel(cleanUrl)} • Web Embed`,
@@ -2069,5 +2115,5 @@ async function extractUniversalLibraryItem(
 
 
 //# sourceURL=src/services/universalExtractor.ts
-  window.RasagullaExtractor = Object.freeze({ decodeHtmlEntities, getOriginSafe, getHostLabel, isDirectMediaUrl, isIptvPlaylistUrl, isLivePlatformUrl, isKnownEmbedHost, stripTitleSuffixes, isReadableTitle, deriveFallbackTitle, extractPageMetadata, unpackAllPackerBlocks, extractStreamUrlsFromText, wrapWebStreamProxyUrl, buildSourceObject, parseM3uPlaylist, resolveUniversalStreams, scrapeShowEpisodesPage, extractUniversalLibraryItem, EXTRACTION_WATCHDOG_MS });
+  window.RasagullaExtractor = Object.freeze({ isSourceWebpagePortal, isDedicatedVideoEmbedUrl, decodeHtmlEntities, getOriginSafe, getHostLabel, isDirectMediaUrl, isIptvPlaylistUrl, isLivePlatformUrl, isKnownEmbedHost, stripTitleSuffixes, isReadableTitle, deriveFallbackTitle, extractPageMetadata, unpackAllPackerBlocks, extractStreamUrlsFromText, wrapWebStreamProxyUrl, buildSourceObject, parseM3uPlaylist, resolveUniversalStreams, scrapeShowEpisodesPage, extractUniversalLibraryItem, EXTRACTION_WATCHDOG_MS });
 })();

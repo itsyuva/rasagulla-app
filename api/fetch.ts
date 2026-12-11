@@ -59,19 +59,21 @@ function isPrivateOrReservedIp(ip: string): boolean {
   return true;
 }
 
-async function validatePublicTargetUrl(rawUrl: string): Promise<{ ok: boolean; parsed?: URL; error?: string }> {
+async function validatePublicTargetUrl(
+  rawUrl: string
+): Promise<{ ok: boolean; statusCode?: number; parsed?: URL; error?: string }> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return { ok: false, error: "Invalid URL format" };
+    return { ok: false, statusCode: 400, error: "Invalid URL format" };
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, error: "Only http:// and https:// URLs are permitted" };
+    return { ok: false, statusCode: 400, error: "Only http:// and https:// URLs are permitted" };
   }
   if (parsed.username || parsed.password) {
-    return { ok: false, error: "Credentials in URL are not allowed" };
+    return { ok: false, statusCode: 400, error: "Credentials in URL are not allowed" };
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -83,7 +85,7 @@ async function validatePublicTargetUrl(rawUrl: string): Promise<{ ok: boolean; p
     host.endsWith(".internal") ||
     host === "metadata.google.internal"
   ) {
-    return { ok: false, error: "Blocked private or local hostname" };
+    return { ok: false, statusCode: 403, error: "Blocked private or local hostname" };
   }
 
   // Enforce rule: TMDB must stay direct HTTPS and never route through /api/fetch
@@ -93,12 +95,12 @@ async function validatePublicTargetUrl(rawUrl: string): Promise<{ ok: boolean; p
     host === "image.tmdb.org" ||
     host.endsWith(".tmdb.org")
   ) {
-    return { ok: false, error: "TMDB requests must use direct HTTPS" };
+    return { ok: false, statusCode: 403, error: "TMDB requests must use direct HTTPS" };
   }
 
   if (net.isIP(host)) {
     if (isPrivateOrReservedIp(host)) {
-      return { ok: false, error: "Blocked private or loopback IP address" };
+      return { ok: false, statusCode: 403, error: "Blocked private or loopback IP address" };
     }
     return { ok: true, parsed };
   }
@@ -106,15 +108,15 @@ async function validatePublicTargetUrl(rawUrl: string): Promise<{ ok: boolean; p
   try {
     const records = await dns.lookup(host, { all: true });
     if (!records || records.length === 0) {
-      return { ok: false, error: "Unable to resolve target hostname" };
+      return { ok: false, statusCode: 400, error: "Unable to resolve target hostname" };
     }
     for (const rec of records) {
       if (isPrivateOrReservedIp(rec.address)) {
-        return { ok: false, error: "Target hostname resolves to a blocked private IP" };
+        return { ok: false, statusCode: 403, error: "Target hostname resolves to a blocked private IP" };
       }
     }
   } catch {
-    return { ok: false, error: "DNS lookup failed for target hostname" };
+    return { ok: false, statusCode: 502, error: "DNS lookup failed for target hostname" };
   }
 
   return { ok: true, parsed };
@@ -183,7 +185,7 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
 
   const check = await validatePublicTargetUrl(targetUrl);
   if (!check.ok || !check.parsed) {
-    sendJson(res, 400, { ok: false, error: check.error || "Invalid target URL" });
+    sendJson(res, check.statusCode || 400, { ok: false, error: check.error || "Invalid target URL" });
     return;
   }
 
@@ -222,20 +224,31 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const upstream = await fetch(check.parsed.toString(), {
-      method: "GET",
-      headers: outboundHeaders,
-      redirect: "follow",
-      signal: controller.signal,
-    });
-
-    // Re-validate final URL after redirects to prevent redirect-based SSRF
-    if (upstream.url && upstream.url !== check.parsed.toString()) {
-      const postRedirectCheck = await validatePublicTargetUrl(upstream.url);
-      if (!postRedirectCheck.ok) {
-        sendJson(res, 403, { ok: false, error: "Blocked unsafe redirect target" });
+    let currentUrl = check.parsed.toString();
+    let upstream: Response | null = null;
+    for (let hop = 0; hop < 5; hop += 1) {
+      const hopCheck = await validatePublicTargetUrl(currentUrl);
+      if (!hopCheck.ok || !hopCheck.parsed) {
+        sendJson(res, hopCheck.statusCode || 403, { ok: false, error: hopCheck.error || "Blocked unsafe redirect target" });
         return;
       }
+      upstream = await fetch(hopCheck.parsed.toString(), {
+        method: "GET",
+        headers: outboundHeaders,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const location = upstream.headers.get("location");
+        if (!location) break;
+        currentUrl = new URL(location, hopCheck.parsed.toString()).toString();
+        continue;
+      }
+      break;
+    }
+    if (!upstream) {
+      sendJson(res, 502, { ok: false, error: "No upstream response received" });
+      return;
     }
 
     const reader = upstream.body?.getReader();
@@ -262,7 +275,7 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
 
     res.statusCode = upstream.status;
     res.setHeader("Content-Type", contentType);
-    res.setHeader("X-Final-Url", upstream.url || check.parsed.toString());
+    res.setHeader("X-Final-Url", currentUrl || check.parsed.toString());
     res.setHeader("X-Upstream-Status", String(upstream.status));
     res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=180");
     res.end(buffer);

@@ -11,18 +11,30 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -61,6 +73,9 @@ import com.example.repository.RasagullaRepository
 import com.example.ui.components.AddShowLinksDialog
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.SpriteSheetCache
+import com.example.ui.components.tvFocusGlow
+import com.example.ui.theme.JuicyGlassBorder
+import com.example.ui.theme.JuicyGlassSurface
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.LibraryRoute
 import com.example.ui.navigation.MoviesRoute
@@ -241,13 +256,14 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavRail = maxWidth >= 600.dp
+        val isTvWide = maxWidth >= 840.dp
+        val useNavRail = maxWidth >= 600.dp && !isTvWide
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (isTopLevel && !useNavRail) {
+                if (isTopLevel && !useNavRail && !isTvWide) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         windowInsets = WindowInsets.navigationBars
@@ -278,51 +294,150 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 }
             }
         ) { innerPadding ->
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isTopLevel && useNavRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface
+                // Unified Top Bar on Android TV for secondary top-level tabs (Home renders its own integrated Zone 1 Top Bar)
+                if (isTvWide && isTopLevel && !isHomeDest) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(androidx.compose.ui.graphics.Color.Black)
+                            .statusBarsPadding()
+                            .padding(horizontal = 36.dp, vertical = 10.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         topLevelTabs.forEach { tab ->
                             val selected = currentDest?.hasRoute(tab.route::class) == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(tab.route) },
-                                icon = {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) androidx.compose.ui.graphics.Color.White else JuicyGlassSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) androidx.compose.ui.graphics.Color.White else JuicyGlassBorder
+                                ),
+                                modifier = Modifier
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .focusable()
+                                    .clickable { navigateTopLevel(tab.route) }
+                                    .testTag(tab.tag)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Icon(
                                         imageVector = tab.icon,
-                                        contentDescription = stringResource(tab.labelRes)
+                                        contentDescription = stringResource(tab.labelRes),
+                                        tint = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                },
-                                label = { Text(text = stringResource(tab.labelRes)) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag(tab.tag)
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+                                    )
+                                }
+                            }
+                        }
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = JuicyGlassSurface,
+                            border = BorderStroke(1.dp, JuicyGlassBorder),
+                            modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .focusable()
+                                .clickable { viewModel.openAddLinksDialog() }
+                                .testTag("tv_top_add_links")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddLink,
+                                    contentDescription = stringResource(R.string.add_show_links),
+                                    tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "+ Add Links",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = JuicyGlassSurface,
+                            border = BorderStroke(1.dp, JuicyGlassBorder),
+                            modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .focusable()
+                                .clickable { viewModel.openSettingsDialog() }
+                                .testTag("tv_top_settings")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.settings),
+                                tint = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.padding(10.dp).size(18.dp)
                             )
                         }
                     }
                 }
 
-                NavHost(
-                    navController = navController,
-                    startDestination = HomeRoute,
-                    enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
-                    popEnterTransition = { EnterTransition.None },
-                    popExitTransition = { ExitTransition.None },
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .background(androidx.compose.ui.graphics.Color.Black)
+                        .fillMaxWidth()
                 ) {
+                    if (isTopLevel && useNavRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ) {
+                            topLevelTabs.forEach { tab ->
+                                val selected = currentDest?.hasRoute(tab.route::class) == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(tab.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = stringResource(tab.labelRes)
+                                        )
+                                    },
+                                    label = { Text(text = stringResource(tab.labelRes)) },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag(tab.tag)
+                                )
+                            }
+                        }
+                    }
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = HomeRoute,
+                        enterTransition = { EnterTransition.None },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { ExitTransition.None },
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(androidx.compose.ui.graphics.Color.Black)
+                    ) {
                     composable<HomeRoute> {
                         HomeScreen(
                             viewModel = viewModel,
@@ -480,6 +595,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                 playEpisode(nextEp, replaceCurrentPlayer = true)
                             }
                         )
+                    }
                     }
                 }
             }

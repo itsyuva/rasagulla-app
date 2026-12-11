@@ -376,6 +376,12 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     private val _extractionStalled = MutableStateFlow(false)
     val extractionStalled: StateFlow<Boolean> = _extractionStalled.asStateFlow()
 
+    private val _lastHomeFocusKey = MutableStateFlow<String?>(null)
+    val lastHomeFocusKey: StateFlow<String?> = _lastHomeFocusKey.asStateFlow()
+
+    // Exact visual left-to-right order across the staggered 2-row ensemble (9% -> 91%)
+    private val visualEnsembleOrder = listOf(5, 0, 6, 1, 7, 2, 8, 3, 9, 4)
+
     private var streamResolveJob: Job? = null
     private var extractionWatchdogJob: Job? = null
 
@@ -387,6 +393,24 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectClusterNode(index: Int) {
         val clamped = ((index % clusterNodes.size) + clusterNodes.size) % clusterNodes.size
         _focusedClusterIndex.value = clamped
+    }
+
+    fun rememberHomeFocusKey(key: String?) {
+        _lastHomeFocusKey.value = key
+    }
+
+    /**
+     * Deterministic Netflix-grade left-to-right traversal across all 10 ensemble characters (0..9).
+     * Keeps D-pad Left/Right strictly moving along visual X order while Up/Down exits cleanly to
+     * Top Bar and Hero Action Row with zero focus traps.
+     */
+    fun moveClusterFocusLeftRight(delta: Int): Boolean {
+        if (delta == 0) return false
+        val currentPos = visualEnsembleOrder.indexOf(_focusedClusterIndex.value)
+        val safePos = if (currentPos >= 0) currentPos else 4
+        val nextPos = ((safePos + if (delta > 0) 1 else -1) % visualEnsembleOrder.size + visualEnsembleOrder.size) % visualEnsembleOrder.size
+        _focusedClusterIndex.value = visualEnsembleOrder[nextPos]
+        return true
     }
 
     /**

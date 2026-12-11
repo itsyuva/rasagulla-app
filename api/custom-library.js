@@ -1,5 +1,5 @@
 const catalogHandler = require("./catalog");
-const { extractUniversalLibraryItem } = require("./universalExtractor");
+const { extractUniversalLibraryItem, resolveUniversalStreams } = require("./universalExtractor");
 
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || "";
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || "";
@@ -81,6 +81,30 @@ module.exports = async function handler(req, res) {
   }
 
   const action = (req.query?.action || "").trim();
+
+  // Fast server-side stream resolver for Web playback fallback
+  if (action === "resolve-stream") {
+    const body = req.method === "POST" ? await parseRequestBody(req) : {};
+    const targetUrl = String(body.url || req.query?.url || "").trim();
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      return res.status(400).json({ ok: false, error: "Please provide a valid http(s) URL." });
+    }
+    try {
+      const resolved = await resolveUniversalStreams(targetUrl, {
+        referer: String(body.referer || "").trim(),
+      });
+      return res.status(200).json({
+        ok: true,
+        sources: Array.isArray(resolved?.sources) ? resolved.sources : [],
+        stage: resolved?.stage || "unknown",
+        isLive: Boolean(resolved?.isLive),
+        title: resolved?.title || "",
+        thumbnailUrl: resolved?.thumbnailUrl || "",
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: String(err?.message || "Stream resolution failed") });
+    }
+  }
 
   // Extract a URL dynamically via Universal 5-Stage Extractor
   if (action === "extract") {

@@ -57,7 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,24 +105,33 @@ fun performRasagullaHaptic(context: Context, durationMs: Long) {
 }
 
 /**
- * Apple TV-style unmistakable D-pad focus ring & subtle lift for 10-foot Android TV navigation.
+ * Netflix / Apple TV-style unmistakable D-pad white-glow focus ring & smooth 1.05x lift
+ * for 10-foot Android TV navigation.
  */
 fun Modifier.tvFocusGlow(
     shape: Shape = RoundedCornerShape(16.dp),
-    focusedScale: Float = 1.035f
+    focusedScale: Float = 1.05f
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = tween(durationMillis = 150),
         label = "tv_focus_scale"
     )
     this
+        .zIndex(if (focused) 20f else 0f)
         .scale(scale)
         .onFocusChanged { focused = it.isFocused }
         .then(
             if (focused) {
-                Modifier.border(2.dp, Color.White.copy(alpha = 0.92f), shape)
+                Modifier
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = shape,
+                        ambientColor = Color.White.copy(alpha = 0.28f),
+                        spotColor = Color.White.copy(alpha = 0.32f)
+                    )
+                    .border(2.dp, Color.White.copy(alpha = 0.94f), shape)
             } else {
                 Modifier
             }

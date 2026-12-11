@@ -175,7 +175,7 @@ export async function networkFetchText(
     }
   }
 
-  // 3. Vercel Web Mode: Route through POST /api/proxy serverless proxy (fallback /api/fetch)
+  // 3. Vercel Web Mode: Route through POST /api/fetch serverless proxy (fallback /api/proxy)
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs + 1500);
   const postPayload = JSON.stringify({
@@ -184,7 +184,7 @@ export async function networkFetchText(
     timeoutMs,
   });
   try {
-    let resp = await fetch("/api/proxy", {
+    let resp = await fetch("/api/fetch", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -193,7 +193,7 @@ export async function networkFetchText(
       signal: controller.signal,
     });
     if (resp.status === 404 || resp.status === 405) {
-      resp = await fetch("/api/fetch", {
+      resp = await fetch("/api/proxy", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

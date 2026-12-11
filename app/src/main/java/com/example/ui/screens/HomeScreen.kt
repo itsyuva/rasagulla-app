@@ -37,8 +37,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -63,7 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -131,6 +136,7 @@ fun HomeScreen(
     val hasCompletedHoldOk by viewModel.hasCompletedHoldOk.collectAsStateWithLifecycle()
     val freshShowIds by viewModel.freshEpisodeShowIds.collectAsStateWithLifecycle()
     val tmdbArtworkMap by viewModel.tmdbArtworkByShow.collectAsStateWithLifecycle()
+    val lastHomeFocusKey by viewModel.lastHomeFocusKey.collectAsStateWithLifecycle()
 
     val savedIds = watchlist.map { it.id }.toSet()
     val liveShow = shows.firstOrNull { it.isLive }
@@ -156,6 +162,7 @@ fun HomeScreen(
     }
 
     fun openClusterNormally(node: ClusterNode) {
+        viewModel.rememberHomeFocusKey("ensemble")
         when {
             node.isCustomLibraryNode -> onOpenLibrary()
             node.isMovieCatalog -> onOpenMovies()
@@ -194,8 +201,39 @@ fun HomeScreen(
         val viewportWidth = maxWidth
         val viewportHeight = maxHeight
 
+        // Deterministic 6-Zone Vertical Focus Chain (Top Bar -> Ensemble -> Hero Actions -> Continue -> All Shows -> Movies)
+        val topBarFocusRequester = remember { FocusRequester() }
+        val ensembleFocusRequester = remember { FocusRequester() }
         val openShowFocusRequester = remember { FocusRequester() }
         val continueWatchingFocusRequester = remember { FocusRequester() }
+        val allShowsFocusRequester = remember { FocusRequester() }
+        val moviesFocusRequester = remember { FocusRequester() }
+        val showCardFocusRequesters = remember(regularShows) {
+            regularShows.associate { it.id to FocusRequester() }
+        }
+        val nextBelowHeroRequester = if (watchHistory.isNotEmpty()) continueWatchingFocusRequester else allShowsFocusRequester
+
+        // Restore exact focus to the character or show card when returning from Show Detail or Player
+        LaunchedEffect(isTvWide, lastHomeFocusKey) {
+            if (isTvWide) {
+                delay(60L)
+                val key = lastHomeFocusKey
+                when {
+                    key != null && key.startsWith("show_") -> {
+                        val targetShowId = key.removePrefix("show_")
+                        runCatching {
+                            (showCardFocusRequesters[targetShowId] ?: allShowsFocusRequester).requestFocus()
+                        }
+                    }
+                    key == "ensemble" || key == null -> {
+                        runCatching { ensembleFocusRequester.requestFocus() }
+                    }
+                    else -> {
+                        runCatching { openShowFocusRequester.requestFocus() }
+                    }
+                }
+            }
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -204,7 +242,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = if (isTvWide) 44.dp else 32.dp),
             verticalArrangement = Arrangement.spacedBy(if (isLandscapeOrTv) 16.dp else 20.dp)
         ) {
-            // Minimalist OLED Juicy Glass Header with 5-Tap Logo "Created by Yuva" Easter Egg + Search + Settings
+            // ZONE 1: Minimalist OLED Juicy Glass Top Bar (Unified Home/Movies/Search/My Library/+Add Links/Settings on TV)
             item {
                 Row(
                     modifier = Modifier
@@ -244,13 +282,139 @@ fun HomeScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (isTvWide) {
+                            // Top Bar Zone 1 Tabs on Android TV: Home / Movies / Search / My Library
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.dp, Color.White),
+                                modifier = Modifier
+                                    .focusRequester(topBarFocusRequester)
+                                    .focusProperties { down = ensembleFocusRequester }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .focusable()
+                                    .clickable { /* Already on Home */ }
+                                    .testTag("nav_home")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Home,
+                                        contentDescription = stringResource(R.string.tab_home),
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tab_home),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.Black
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = JuicyGlassSurface,
+                                border = BorderStroke(1.dp, JuicyGlassBorder),
+                                modifier = Modifier
+                                    .focusProperties { down = ensembleFocusRequester }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .focusable()
+                                    .clickable(onClick = onOpenMovies)
+                                    .testTag("nav_movies")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Movie,
+                                        contentDescription = stringResource(R.string.tab_movies),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tab_movies),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = JuicyGlassSurface,
+                                border = BorderStroke(1.dp, JuicyGlassBorder),
+                                modifier = Modifier
+                                    .focusProperties { down = ensembleFocusRequester }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .focusable()
+                                    .clickable(onClick = onOpenSearch)
+                                    .testTag("home_search_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = stringResource(R.string.tab_search),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tab_search),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = JuicyGlassSurface,
+                                border = BorderStroke(1.dp, JuicyGlassBorder),
+                                modifier = Modifier
+                                    .focusProperties { down = ensembleFocusRequester }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .focusable()
+                                    .clickable(onClick = onOpenLibrary)
+                                    .testTag("nav_library")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bookmark,
+                                        contentDescription = stringResource(R.string.tab_library),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tab_library),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = JuicyGlassSurface,
                             border = BorderStroke(1.dp, JuicyGlassBorder),
                             modifier = Modifier
+                                .then(if (!isTvWide) Modifier.focusRequester(topBarFocusRequester) else Modifier)
+                                .focusProperties { down = ensembleFocusRequester }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                 .focusable()
                                 .clickable(onClick = { viewModel.openAddLinksDialog() })
@@ -275,24 +439,28 @@ fun HomeScreen(
                             }
                         }
 
-                        IconButton(
-                            onClick = onOpenSearch,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                .testTag("home_search_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.tab_search),
-                                tint = Color.White
-                            )
+                        if (!isTvWide) {
+                            IconButton(
+                                onClick = onOpenSearch,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .focusProperties { down = ensembleFocusRequester }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .testTag("home_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.tab_search),
+                                    tint = Color.White
+                                )
+                            }
                         }
 
                         IconButton(
                             onClick = { viewModel.openSettingsDialog() },
                             modifier = Modifier
                                 .size(48.dp)
+                                .focusProperties { down = ensembleFocusRequester }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                 .testTag("home_settings_button")
                         ) {
@@ -306,7 +474,7 @@ fun HomeScreen(
                 }
             }
 
-            // STAGGERED 2-ROW ENSEMBLE STAGE WITH CROWD-PARTING, 2D D-PAD & TIGHT HERO OVERLAY
+            // ZONE 2 & ZONE 3: STAGGERED 2-ROW ENSEMBLE STAGE + HERO ACTION ROW (ZERO FOCUS TRAPS)
             item {
                 StaggeredTwoRowEnsembleStage(
                     nodes = viewModel.clusterNodes,
@@ -320,10 +488,11 @@ fun HomeScreen(
                     isLandscapeOrTv = isLandscapeOrTv,
                     showHoldOkHint = !hasCompletedHoldOk,
                     isNodeFresh = ::isNodeFresh,
+                    topBarFocusRequester = topBarFocusRequester,
+                    ensembleFocusRequester = ensembleFocusRequester,
                     openShowFocusRequester = openShowFocusRequester,
-                    hasContinueWatching = watchHistory.isNotEmpty(),
-                    continueWatchingFocusRequester = continueWatchingFocusRequester,
-                    onMove2D = { dx, dy -> viewModel.moveClusterFocus2D(dx, dy) },
+                    nextBelowHeroRequester = nextBelowHeroRequester,
+                    onMoveLeftRight = { dx -> viewModel.moveClusterFocusLeftRight(dx) },
                     onFocusNode = { viewModel.selectClusterNode(it) },
                     onOpenNode = { openClusterNormally(it) },
                     onQuickPlayNode = { triggerClusterQuickPlay(it) },
@@ -331,7 +500,7 @@ fun HomeScreen(
                 )
             }
 
-            // Continue Watching Carousel
+            // ZONE 4: Continue Watching Horizontal Card Rail
             if (watchHistory.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -355,11 +524,12 @@ fun HomeScreen(
                                     onRemove = { viewModel.removeHistoryItem(item.episodeUrl) },
                                     tmdbArtworkUrl = tmdbUrl,
                                     onRequestTmdb = { viewModel.requestTmdbArtworkForShow(showName) },
-                                    modifier = if (isFirst) {
-                                        Modifier.focusRequester(continueWatchingFocusRequester)
-                                    } else {
-                                        Modifier
-                                    }
+                                    modifier = Modifier
+                                        .then(if (isFirst) Modifier.focusRequester(continueWatchingFocusRequester) else Modifier)
+                                        .focusProperties {
+                                            up = openShowFocusRequester
+                                            down = allShowsFocusRequester
+                                        }
                                 )
                             }
                         }
@@ -367,58 +537,125 @@ fun HomeScreen(
                 }
             }
 
-            // All Built-In Tamil TV Shows (TMDB + Apple TV Editorial Cards — Zero Sprites)
+            // ZONE 5: All Tamil TV Shows (Horizontal Card Rail on TV/Landscape; Responsive Grid on Mobile Portrait)
             item {
-                Column(
-                    modifier = Modifier.padding(horizontal = safeHorizontal),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SectionHeader(title = stringResource(R.string.section_vijay_tv))
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val columns = when {
-                            maxWidth >= 840.dp -> 3
-                            maxWidth >= 560.dp -> 2
-                            else -> 1
-                        }
-                        val rows = regularShows.chunked(columns)
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            rows.forEach { rowShows ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    rowShows.forEach { show ->
-                                        val tmdbKey = viewModel.tmdbCacheKey(show.title)
-                                        val tmdbArt = tmdbArtworkMap[tmdbKey]
-                                        val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .focusable()
-                                                .holdQuickPlayGesture(
-                                                    controller = holdController,
-                                                    onShortClick = { onOpenShow(show) },
-                                                    onQuickPlay = {
-                                                        viewModel.markHoldOkCompleted()
-                                                        viewModel.quickPlayBuiltInShow(
-                                                            show = show,
-                                                            onPlayEpisode = onPlayEpisode,
-                                                            onFallbackOpen = { onOpenShow(show) }
-                                                        )
-                                                    }
-                                                )
-                                        ) {
-                                            ShowCard(
-                                                show = show,
-                                                onClick = { onOpenShow(show) },
-                                                tmdbArtworkUrl = tmdbUrl,
-                                                onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.section_vijay_tv),
+                        modifier = Modifier.padding(horizontal = safeHorizontal)
+                    )
+                    if (isLandscapeOrTv) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = safeHorizontal),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(regularShows, key = { it.id }) { show ->
+                                val tmdbKey = viewModel.tmdbCacheKey(show.title)
+                                val tmdbArt = tmdbArtworkMap[tmdbKey]
+                                val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
+                                val isFirst = show.id == regularShows.firstOrNull()?.id
+                                val cardRequester = showCardFocusRequesters[show.id]
+                                Box(
+                                    modifier = Modifier
+                                        .width(248.dp)
+                                        .then(if (isFirst) Modifier.focusRequester(allShowsFocusRequester) else Modifier)
+                                        .then(if (cardRequester != null) Modifier.focusRequester(cardRequester) else Modifier)
+                                        .focusProperties {
+                                            up = if (watchHistory.isNotEmpty()) continueWatchingFocusRequester else openShowFocusRequester
+                                            down = moviesFocusRequester
                                         }
-                                    }
-                                    repeat(columns - rowShows.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                        .tvFocusGlow(shape = RoundedCornerShape(16.dp))
+                                        .focusable()
+                                        .holdQuickPlayGesture(
+                                            controller = holdController,
+                                            onShortClick = {
+                                                viewModel.rememberHomeFocusKey("show_${show.id}")
+                                                onOpenShow(show)
+                                            },
+                                            onQuickPlay = {
+                                                viewModel.rememberHomeFocusKey("show_${show.id}")
+                                                viewModel.markHoldOkCompleted()
+                                                viewModel.quickPlayBuiltInShow(
+                                                    show = show,
+                                                    onPlayEpisode = onPlayEpisode,
+                                                    onFallbackOpen = { onOpenShow(show) }
+                                                )
+                                            }
+                                        )
+                                ) {
+                                    ShowCard(
+                                        show = show,
+                                        onClick = {
+                                            viewModel.rememberHomeFocusKey("show_${show.id}")
+                                            onOpenShow(show)
+                                        },
+                                        tmdbArtworkUrl = tmdbUrl,
+                                        onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = safeHorizontal)
+                        ) {
+                            val columns = when {
+                                maxWidth >= 840.dp -> 3
+                                maxWidth >= 560.dp -> 2
+                                else -> 1
+                            }
+                            val rows = regularShows.chunked(columns)
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                rows.forEachIndexed { rowIndex, rowShows ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        rowShows.forEachIndexed { colIndex, show ->
+                                            val tmdbKey = viewModel.tmdbCacheKey(show.title)
+                                            val tmdbArt = tmdbArtworkMap[tmdbKey]
+                                            val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
+                                            val isFirst = rowIndex == 0 && colIndex == 0
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .then(if (isFirst) Modifier.focusRequester(allShowsFocusRequester) else Modifier)
+                                                    .focusable()
+                                                    .holdQuickPlayGesture(
+                                                        controller = holdController,
+                                                        onShortClick = {
+                                                            viewModel.rememberHomeFocusKey("show_${show.id}")
+                                                            onOpenShow(show)
+                                                        },
+                                                        onQuickPlay = {
+                                                            viewModel.rememberHomeFocusKey("show_${show.id}")
+                                                            viewModel.markHoldOkCompleted()
+                                                            viewModel.quickPlayBuiltInShow(
+                                                                show = show,
+                                                                onPlayEpisode = onPlayEpisode,
+                                                                onFallbackOpen = { onOpenShow(show) }
+                                                            )
+                                                        }
+                                                    )
+                                            ) {
+                                                ShowCard(
+                                                    show = show,
+                                                    onClick = {
+                                                        viewModel.rememberHomeFocusKey("show_${show.id}")
+                                                        onOpenShow(show)
+                                                    },
+                                                    tmdbArtworkUrl = tmdbUrl,
+                                                    onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                        repeat(columns - rowShows.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -427,7 +664,7 @@ fun HomeScreen(
                 }
             }
 
-            // Tamil Movie Catalog Carousel
+            // ZONE 6: Tamil Movie Catalog Carousel
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -440,7 +677,9 @@ fun HomeScreen(
                         SectionHeader(title = stringResource(R.string.section_featured_movies))
                         TextButton(
                             onClick = onOpenMovies,
-                            modifier = Modifier.testTag("home_see_all_movies")
+                            modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .testTag("home_see_all_movies")
                         ) {
                             Text(text = "See All", style = MaterialTheme.typography.labelLarge)
                             Icon(
@@ -466,12 +705,16 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(featuredMovies.take(10), key = { it.id }) { movie ->
+                                val isFirstMovie = movie.id == featuredMovies.firstOrNull()?.id
                                 MoviePosterCard(
                                     movie = movie,
                                     isSaved = savedIds.contains(movie.id),
                                     onPlayClick = { onPlayMovie(movie) },
                                     onToggleSave = { viewModel.toggleWatchlist(movie) },
-                                    modifier = Modifier.width(146.dp)
+                                    modifier = Modifier
+                                        .width(146.dp)
+                                        .then(if (isFirstMovie) Modifier.focusRequester(moviesFocusRequester) else Modifier)
+                                        .focusProperties { up = allShowsFocusRequester }
                                 )
                             }
                         }
@@ -537,10 +780,11 @@ private fun StaggeredTwoRowEnsembleStage(
     isLandscapeOrTv: Boolean,
     showHoldOkHint: Boolean,
     isNodeFresh: (ClusterNode) -> Boolean,
+    topBarFocusRequester: FocusRequester,
+    ensembleFocusRequester: FocusRequester,
     openShowFocusRequester: FocusRequester,
-    hasContinueWatching: Boolean,
-    continueWatchingFocusRequester: FocusRequester,
-    onMove2D: (dx: Int, dy: Int) -> Boolean,
+    nextBelowHeroRequester: FocusRequester,
+    onMoveLeftRight: (dx: Int) -> Boolean,
     onFocusNode: (Int) -> Unit,
     onOpenNode: (ClusterNode) -> Unit,
     onQuickPlayNode: (ClusterNode) -> Unit,
@@ -631,21 +875,28 @@ private fun StaggeredTwoRowEnsembleStage(
             .height(heroHeight)
             .background(Color.Black)
             .clipToBounds()
+            .focusRequester(ensembleFocusRequester)
+            .focusProperties {
+                up = topBarFocusRequester
+                down = openShowFocusRequester
+            }
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (keyEvent.key) {
-                    Key.DirectionLeft -> onMove2D(-1, 0)
-                    Key.DirectionRight -> onMove2D(1, 0)
-                    Key.DirectionUp -> onMove2D(0, -1)
+                    Key.DirectionLeft -> onMoveLeftRight(-1)
+                    Key.DirectionRight -> onMoveLeftRight(1)
+                    Key.DirectionUp -> {
+                        runCatching { topBarFocusRequester.requestFocus() }
+                        true
+                    }
                     Key.DirectionDown -> {
-                        val moved = onMove2D(0, 1)
-                        if (!moved) {
-                            runCatching { openShowFocusRequester.requestFocus() }
-                            true
-                        } else {
-                            true
-                        }
+                        runCatching { openShowFocusRequester.requestFocus() }
+                        true
+                    }
+                    Key.DirectionCenter, Key.Enter -> {
+                        onOpenNode(activeNode)
+                        true
                     }
                     else -> false
                 }
@@ -658,10 +909,10 @@ private fun StaggeredTwoRowEnsembleStage(
                             dragAccum += dragAmount
                             if (dragAccum > 68f) {
                                 dragAccum = 0f
-                                onMove2D(-1, 0)
+                                onMoveLeftRight(-1)
                             } else if (dragAccum < -68f) {
                                 dragAccum = 0f
-                                onMove2D(1, 0)
+                                onMoveLeftRight(1)
                             }
                         }
                     )
@@ -944,9 +1195,9 @@ private fun StaggeredTwoRowEnsembleStage(
                         activeNode = activeNode,
                         liveShow = liveShow,
                         holdController = holdController,
+                        ensembleFocusRequester = ensembleFocusRequester,
                         openShowFocusRequester = openShowFocusRequester,
-                        hasContinueWatching = hasContinueWatching,
-                        continueWatchingFocusRequester = continueWatchingFocusRequester,
+                        nextBelowHeroRequester = nextBelowHeroRequester,
                         onOpenNode = onOpenNode,
                         onQuickPlayNode = onQuickPlayNode,
                         onWatchLive = onWatchLive
@@ -981,9 +1232,9 @@ private fun StaggeredTwoRowEnsembleStage(
                         activeNode = activeNode,
                         liveShow = liveShow,
                         holdController = holdController,
+                        ensembleFocusRequester = ensembleFocusRequester,
                         openShowFocusRequester = openShowFocusRequester,
-                        hasContinueWatching = hasContinueWatching,
-                        continueWatchingFocusRequester = continueWatchingFocusRequester,
+                        nextBelowHeroRequester = nextBelowHeroRequester,
                         onOpenNode = onOpenNode,
                         onQuickPlayNode = onQuickPlayNode,
                         onWatchLive = onWatchLive
@@ -1042,9 +1293,9 @@ private fun HeroActionPills(
     activeNode: ClusterNode,
     liveShow: Show?,
     holdController: HoldQuickPlayController,
+    ensembleFocusRequester: FocusRequester,
     openShowFocusRequester: FocusRequester,
-    hasContinueWatching: Boolean,
-    continueWatchingFocusRequester: FocusRequester,
+    nextBelowHeroRequester: FocusRequester,
     onOpenNode: (ClusterNode) -> Unit,
     onQuickPlayNode: (ClusterNode) -> Unit,
     onWatchLive: () -> Unit,
@@ -1065,12 +1316,22 @@ private fun HeroActionPills(
             modifier = Modifier
                 .height(48.dp)
                 .focusRequester(openShowFocusRequester)
+                .focusProperties {
+                    up = ensembleFocusRequester
+                    down = nextBelowHeroRequester
+                }
                 .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown && hasContinueWatching) {
-                        runCatching { continueWatchingFocusRequester.requestFocus() }
-                        true
-                    } else {
-                        false
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (keyEvent.key) {
+                        Key.DirectionUp -> {
+                            runCatching { ensembleFocusRequester.requestFocus() }
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            runCatching { nextBelowHeroRequester.requestFocus() }
+                            true
+                        }
+                        else -> false
                     }
                 }
                 .tvFocusGlow(shape = RoundedCornerShape(14.dp))
@@ -1104,6 +1365,10 @@ private fun HeroActionPills(
                 border = BorderStroke(1.dp, JuicyGlassBorder),
                 modifier = Modifier
                     .height(48.dp)
+                    .focusProperties {
+                        up = ensembleFocusRequester
+                        down = nextBelowHeroRequester
+                    }
                     .tvFocusGlow(shape = RoundedCornerShape(14.dp))
                     .focusable()
                     .clickable(onClick = onWatchLive)

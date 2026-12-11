@@ -47,6 +47,45 @@ function isWebPlatformRuntime() {
   return !isNativePlatformRuntime();
 }
 
+// Visual left-to-right order across the 10-character staggered 2-row ensemble (9% -> 91%)
+const ENSEMBLE_VISUAL_LR_ORDER = [5, 0, 6, 1, 7, 2, 8, 3, 9, 4];
+
+const SOURCE_WEBPAGE_PORTAL_RE =
+  /arivumani\.net|tamildhool\.|tamiltvserial\.|5movierulz\.|1tamilcrow\.|tamilgun\.|tamilvip\.|tamildbox\.|tamilblasters\.|vtech-fu\.site|tamils\.click\/watch/i;
+
+function isSourceWebpagePortalUrl(url) {
+  const s = String(url || "").trim();
+  if (!s) return false;
+  if (typeof window.RasagullaExtractor?.isSourceWebpagePortal === "function") {
+    return window.RasagullaExtractor.isSourceWebpagePortal(s);
+  }
+  return SOURCE_WEBPAGE_PORTAL_RE.test(s);
+}
+
+function isDedicatedVideoEmbedPlayerUrl(url) {
+  const s = String(url || "").trim();
+  if (!/^https?:\/\//i.test(s) || isSourceWebpagePortalUrl(s)) return false;
+  if (typeof window.RasagullaExtractor?.isDedicatedVideoEmbedUrl === "function") {
+    return window.RasagullaExtractor.isDedicatedVideoEmbedUrl(s);
+  }
+  return /playallu\.xyz|abyssplayer\.com|abysscdn\.com|luplaylu\.com|lulustream|streamwish|filemoon|vidhide|minochinos|filelions|dood|voe\.sx|streamtape|mixdrop|ok\.ru|vk\.com|dailymotion|vimeo\.com|youtube\.com\/embed|\/(?:embed|play|player|e)\//i.test(
+    s
+  );
+}
+
+function filterPlayableStreamSources(sources) {
+  if (!Array.isArray(sources)) return [];
+  return sources.filter((src) => {
+    if (!src) return false;
+    const raw = String(src.rawUrl || src.url || "").trim();
+    if (!raw) return false;
+    if (src.type === "iframe" && isSourceWebpagePortalUrl(raw)) {
+      return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Generates an instant inline 16:9 SVG Data-URI poster if any image ever fails to load.
  * Ensures zero broken browser image icons or raw alt text anywhere in the UI.
@@ -1568,18 +1607,35 @@ function resolveStreamWithCache(targetUrl, _title = "") {
     return STREAM_INFLIGHT.get(targetUrl);
   }
   const extractor = window.RasagullaExtractor;
-  const reqPromise = (
-    extractor && typeof extractor.resolveUniversalStreams === "function"
-      ? extractor.resolveUniversalStreams(targetUrl)
-      : Promise.resolve({ sources: [] })
-  )
-    .then((result) => {
-      const sources = Array.isArray(result?.sources) ? result.sources : [];
-      if (sources.length > 0) {
-        STREAM_PREFETCH_CACHE.set(targetUrl, { ts: Date.now(), sources });
-      }
-      return sources;
-    })
+  const reqPromise = (async () => {
+    let sources = [];
+    if (extractor && typeof extractor.resolveUniversalStreams === "function") {
+      try {
+        const result = await extractor.resolveUniversalStreams(targetUrl);
+        sources = filterPlayableStreamSources(result?.sources);
+      } catch (_) {}
+    }
+
+    // Resilient Vercel Web server-side fallback when client-side /api/fetch returns 0 playable streams
+    if (sources.length === 0 && isWebPlatformRuntime() && /^https?:\/\//i.test(targetUrl)) {
+      try {
+        const resp = await fetch("/api/custom-library?action=resolve-stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: targetUrl }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          sources = filterPlayableStreamSources(data?.sources);
+        }
+      } catch (_) {}
+    }
+
+    if (sources.length > 0) {
+      STREAM_PREFETCH_CACHE.set(targetUrl, { ts: Date.now(), sources });
+    }
+    return sources;
+  })()
     .catch(() => [])
     .finally(() => {
       STREAM_INFLIGHT.delete(targetUrl);
@@ -1676,6 +1732,9 @@ function syncWebModeClasses() {
 
 function applyTvFocus(el, shouldScroll = false) {
   if (!el) return;
+  if (!el.hasAttribute("tabindex")) {
+    el.setAttribute("tabindex", "0");
+  }
   if (isWebPlatformRuntime() && state.webInputMode !== "dpad") {
     return;
   }
@@ -1689,10 +1748,27 @@ function applyTvFocus(el, shouldScroll = false) {
 
   const focusId = el.getAttribute("data-focus-id");
   const rowId = el.getAttribute("data-focus-row");
+
+  // Sync active Ensemble character immediately when D-pad/Keyboard focuses an ensemble character
+  if (rowId === "row-ensemble" && focusId && focusId.startsWith("ensemble-char-")) {
+    const idx = parseInt(focusId.replace("ensemble-char-", ""), 10);
+    if (!Number.isNaN(idx) && idx >= 0 && idx < HERO_CHARACTERS.length && idx !== state.heroIndex) {
+      state.heroIndex = idx;
+      const char = HERO_CHARACTERS[idx];
+      if (char && char.targetShow && SHOW_METADATA[char.targetShow]) {
+        state.selectedShow = char.targetShow;
+      }
+      updateHeroStageInPlace();
+    }
+  }
+
   if (focusId && rowId) {
     state.rowFocusMemory[rowId] = focusId;
     if (rowId !== "left-rail" && !rowId.startsWith("player-") && !rowId.startsWith("shelf-") && !rowId.startsWith("search-")) {
       state.lastMainStageFocusId = focusId;
+      if (state.activeTab === "home") {
+        state.homeReturnFocusId = focusId;
+      }
     }
   }
 
@@ -1705,14 +1781,18 @@ function applyTvFocus(el, shouldScroll = false) {
     const scrollBehavior = isRapidHold ? "auto" : "smooth";
 
     // Smoothly center inside any horizontal scroll rail
-    const rail = el.closest(".horizontal-rail, .show-pills-bar, .player-scroll-strip");
+    const rail = el.closest(".horizontal-rail, .show-pills-bar, .player-scroll-strip, .netflix-detail-episodes-rail");
     if (rail) {
       const elRect = el.getBoundingClientRect();
       const railRect = rail.getBoundingClientRect();
       const offset = elRect.left - railRect.left - railRect.width / 2 + elRect.width / 2;
       rail.scrollBy({ left: offset, behavior: scrollBehavior });
     }
-    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: scrollBehavior });
+    if (rowId !== "row-ensemble") {
+      el.scrollIntoView({ behavior: scrollBehavior, block: "center", inline: "center" });
+    } else {
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
+    }
   }
 }
 
@@ -1762,6 +1842,13 @@ function renderApp() {
     ${state.player.open ? renderPlayerModal() : ""}
   `;
 
+  // Guarantee every focusable card, pill, tab, and episode row has tabIndex=0
+  root.querySelectorAll("[data-focusable]").forEach((node) => {
+    if (!node.hasAttribute("tabindex")) {
+      node.setAttribute("tabindex", "0");
+    }
+  });
+
   if (state.activeTab === "home") {
     requestAnimationFrame(() => centerEnsembleCastTrack());
   }
@@ -1774,6 +1861,8 @@ function renderApp() {
     }
   }
   const defaultTarget =
+    document.querySelector('[data-focus-id="detail-play-latest"]') ||
+    document.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
     document.querySelector('[data-focus-id="hero-primary-btn"]') ||
     document.querySelector("[data-focusable]");
   if (defaultTarget) {
@@ -2036,7 +2125,11 @@ function renderEnsembleInterleavedMarkup(activeChar) {
     `;
   }).join("");
 
-  const hitboxes = HERO_CHARACTERS.map((char, idx) => {
+  // Render interactive slim silhouette hitboxes in strict visual left-to-right order (0..9)
+  // so deterministic Focus Zone traversal steps cleanly left-to-right across all 10 characters.
+  const hitboxes = ENSEMBLE_VISUAL_LR_ORDER.map((idx, visualOrder) => {
+    const char = HERO_CHARACTERS[idx];
+    if (!char) return "";
     const st = computeCrowdSlotStyle(char, idx, activeChar);
     const isBackRow = char.stageRow === 0;
     const rowBottom = isBackRow ? "5%" : "0%";
@@ -2059,7 +2152,15 @@ function renderEnsembleInterleavedMarkup(activeChar) {
         class="ensemble-hitbox-slot ${isBackRow ? "back-body-layer" : "front-body-layer"}"
         style="--slot-left:${char.leftPct}%; --row-bottom:${rowBottom}; --part-x:${st.partX}px; --step-y:${st.stepY}px;"
       >
-        <div class="ensemble-hitbox-body ${isBackRow ? "back" : "front"}" ${handlers}></div>
+        <div
+          class="ensemble-hitbox-body ${isBackRow ? "back" : "front"}"
+          tabindex="0"
+          data-focusable
+          data-focus-row="row-ensemble"
+          data-focus-id="ensemble-char-${idx}"
+          data-ensemble-order="${visualOrder}"
+          ${handlers}
+        ></div>
       </div>
     `;
     const headSlot = isBackRow
@@ -2654,119 +2755,266 @@ function renderShowsHubView() {
       ? state.seasonEpisodes
       : state.episodes.filter((e) => e.showName === state.selectedShow);
 
+  const latestEp = filteredEps.find((e) => !e.isLiveStream) || filteredEps[0] || null;
+  const resumeEntry = filteredEps
+    .map((e) => ({ ep: e, hist: state.watchHistory[e.id] }))
+    .filter((x) => x.hist && x.hist.progressRatio > 0.03 && x.hist.progressRatio < 0.96)
+    .sort((a, b) => (b.hist.updatedAt || 0) - (a.hist.updatedAt || 0))[0];
+  const primaryPlayEp = resumeEntry ? resumeEntry.ep : latestEp;
+  const primaryPlayLabel = resumeEntry ? "Resume" : "Play Latest";
+
+  const tmdbKey = getTmdbCacheKey(state.selectedShow);
+  const cachedArt = getCachedTmdbArtwork(state.selectedShow);
+  const fallbackCover = resolveEpisodeCoverFallback(state.selectedShow) || latestEp?.thumbnailUrl || "";
+  const backdropUrl =
+    (cachedArt && (cachedArt.backdropUrl || cachedArt.posterUrl)) || fallbackCover || "";
+  const showDescription =
+    currentMeta.description ||
+    currentMeta.tagline ||
+    `Watch full HD episodes of ${state.selectedShow} from ${currentMeta.channel || "Tamil TV"} with instant season switching and zero ads.`;
+  const isSavedInWatchlist = Boolean(
+    latestEp && state.myList.some((m) => m.showName === state.selectedShow || m.id === latestEp.id)
+  );
+  const displaySeasons =
+    configuredSeasons.length > 0
+      ? configuredSeasons
+      : [{ id: "1", label: "Season 01" }];
+
   return `
-    <div class="section-header">
-      <div class="section-title-group">
-        <h1 class="section-title" style="font-size:22px;">${ICONS.tv}<span>TV Shows &amp; Seasons Hub</span></h1>
-        <span class="section-badge">${
-          state.loadingSeason ? "Loading Season..." : `${filteredEps.length} Episodes Available`
-        }</span>
+    <section class="netflix-detail-stage" aria-label="${escapeAttr(state.selectedShow)} Details">
+      <div class="netflix-detail-backdrop-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="backdrop">
+        ${
+          backdropUrl
+            ? `<img
+                src="${escapeAttr(backdropUrl)}"
+                alt=""
+                class="netflix-detail-backdrop-img"
+                loading="eager"
+                decoding="async"
+                onerror="this.style.display='none'"
+              />`
+            : ""
+        }
+        <div class="netflix-detail-vignette-left"></div>
+        <div class="netflix-detail-vignette-bottom"></div>
       </div>
-    </div>
 
-    <div class="show-pills-wrap">
-      ${isWebPlatformRuntime() ? `<button class="pills-scroll-paddle left" aria-label="Scroll shows left" onclick="window.__scrollRail('shows-show-pills-bar', -1)">${ICONS.chevronLeft}</button>` : ""}
-      <div class="show-pills-bar" id="shows-show-pills-bar" role="tablist" aria-label="All Shows">
-        ${showKeys
-          .map(
-            (key, idx) => `
-          <button
-            class="show-pill-btn ${state.selectedShow === key ? "active" : ""}"
-            data-show-key="${escapeAttr(key)}"
-            data-focusable
-            data-focus-row="row-shows-pills"
-            data-focus-id="shows-tab-pill-${idx}"
-            onclick="window.__selectShowPill('${escapeAttr(key)}')"
-          >
-            ${ICONS.tv}
-            <span>${escapeHtml(SHOW_METADATA[key]?.shortTitle || key)}</span>
-          </button>
-        `
-          )
-          .join("")}
+      <div class="netflix-detail-upper">
+        <div class="netflix-detail-info">
+          <div class="netflix-detail-kicker-row">
+            <button
+              type="button"
+              class="netflix-back-pill"
+              tabindex="0"
+              data-focusable
+              data-focus-row="detail-actions"
+              data-focus-id="detail-back-btn"
+              onclick="window.__returnFromShowDetail()"
+            >
+              ${ICONS.back}
+              <span>Back</span>
+            </button>
+            <span class="netflix-channel-badge">${escapeHtml(currentMeta.channel || "Tamil TV")}</span>
+            <span class="netflix-meta-dot">•</span>
+            <span class="netflix-meta-text">${escapeHtml(currentMeta.badge || "1080p HD")}</span>
+            <span class="netflix-meta-dot">•</span>
+            <span class="netflix-meta-text">${
+              state.loadingSeason ? "Syncing..." : `${filteredEps.length} Episodes`
+            }</span>
+          </div>
+
+          <h1 class="netflix-detail-title">${escapeHtml(state.selectedShow)}</h1>
+          <p class="netflix-detail-desc">${escapeHtml(showDescription)}</p>
+
+          <div class="netflix-detail-cta-row">
+            <button
+              type="button"
+              class="netflix-play-btn"
+              tabindex="0"
+              data-focusable
+              data-focus-row="detail-actions"
+              data-focus-id="detail-play-latest"
+              ${primaryPlayEp ? `data-prefetch-url="${escapeAttr(primaryPlayEp.episodePageUrl || primaryPlayEp.url || "")}"` : ""}
+              onclick="window.__playShowDetailPrimary()"
+            >
+              ${ICONS.play}
+              <span>${escapeHtml(primaryPlayLabel)}</span>
+            </button>
+
+            <button
+              type="button"
+              class="netflix-glass-btn ${isSavedInWatchlist ? "active" : ""}"
+              tabindex="0"
+              data-focusable
+              data-focus-row="detail-actions"
+              data-focus-id="detail-watchlist-btn"
+              onclick="window.__toggleShowDetailWatchlist()"
+            >
+              ${isSavedInWatchlist ? ICONS.bookmarkFilled : ICONS.bookmark}
+              <span>${isSavedInWatchlist ? "In Watchlist" : "+ Watchlist"}</span>
+            </button>
+
+            <button
+              type="button"
+              class="netflix-glass-btn icon-only"
+              title="Refresh Episodes"
+              aria-label="Refresh Episodes"
+              tabindex="0"
+              data-focusable
+              data-focus-row="detail-actions"
+              data-focus-id="detail-refresh-btn"
+              onclick="window.__refreshCurrentShowDetail()"
+            >
+              ${ICONS.refresh}
+            </button>
+          </div>
+        </div>
+
+        <!-- Netflix-Style Right-Side Vertical Season Selector (TV/Desktop) & Pill Strip (Mobile) -->
+        <nav class="netflix-detail-seasons" aria-label="Seasons">
+          ${displaySeasons
+            .map((sObj, sIdx) => {
+              const isSelected = activeSeasonObj ? activeSeasonObj.id === sObj.id : sIdx === 0;
+              const isEmpty = Boolean(state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`]);
+              const cleanLabel = String(sObj.label || `Season ${sObj.id}`).replace(/\s*\(.*?\)\s*/g, "").trim();
+              return `
+                <button
+                  type="button"
+                  class="netflix-season-btn ${isSelected ? "active" : ""} ${isEmpty ? "season-empty" : ""}"
+                  ${isEmpty ? 'disabled aria-disabled="true"' : 'tabindex="0" data-focusable'}
+                  data-focus-row="detail-seasons"
+                  data-focus-id="season-pill-${escapeAttr(sObj.id)}"
+                  onclick="window.__selectSeason('${escapeAttr(sObj.id)}')"
+                >
+                  <span>${escapeHtml(cleanLabel)}</span>
+                  <span class="netflix-season-dash" aria-hidden="true"></span>
+                </button>
+              `;
+            })
+            .join("")}
+        </nav>
       </div>
-      ${isWebPlatformRuntime() ? `<button class="pills-scroll-paddle right" aria-label="Scroll shows right" onclick="window.__scrollRail('shows-show-pills-bar', 1)">${ICONS.chevronRight}</button>` : ""}
-    </div>
 
-    ${
-      configuredSeasons.length > 0
-        ? `
-      <div class="show-pills-bar" style="padding-top:0;">
-        ${configuredSeasons
-          .map((sObj) => {
-            const isEmpty = Boolean(state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`]);
-            return `
-          <button
-            class="pill-action-btn ${activeSeasonObj && activeSeasonObj.id === sObj.id ? "live-pill" : ""} ${isEmpty ? "season-empty" : ""}"
-            ${isEmpty ? "disabled aria-disabled=\"true\"" : "data-focusable"}
-            data-focus-row="row-season-pills"
-            data-focus-id="season-pill-${escapeAttr(sObj.id)}"
-            onclick="window.__selectSeason('${escapeAttr(sObj.id)}')"
-          >
-            <span>${escapeHtml(sObj.label)}</span>
-          </button>
-        `;
-          })
-          .join("")}
-      </div>
-    `
-        : ""
-    }
+      <!-- Lower ~45% Viewport: Immediate Horizontal Scrollable Episode Rail (TV) / Compact List (Mobile) -->
+      <div class="netflix-detail-episodes-zone">
+        <div class="netflix-episodes-toolbar">
+          <div class="netflix-episodes-heading">
+            <span>${escapeHtml(activeSeasonObj?.label || "Latest Episodes")}</span>
+            <span class="netflix-episodes-count">${
+              state.loadingSeason ? "Loading episodes..." : `${filteredEps.length} Available`
+            }</span>
+          </div>
+          <div class="netflix-rail-arrows">
+            <button
+              type="button"
+              class="netflix-rail-arrow"
+              aria-label="Previous Episodes"
+              onclick="window.__scrollRail('netflix-detail-episodes-rail', -1)"
+            >${ICONS.chevronLeft}</button>
+            <button
+              type="button"
+              class="netflix-rail-arrow"
+              aria-label="Next Episodes"
+              onclick="window.__scrollRail('netflix-detail-episodes-rail', 1)"
+            >${ICONS.chevronRight}</button>
+          </div>
+        </div>
 
-    ${
-      state.loadingSeason
-        ? `
-      <div class="skeleton-episode-grid" aria-label="Loading episodes">
-        ${Array.from({ length: 6 })
-          .map(
-            () => `
-          <div class="skeleton-episode-row">
-            <div class="skeleton-thumb"></div>
-            <div class="skeleton-body">
-              <div class="skeleton-line short"></div>
-              <div class="skeleton-line wide"></div>
-              <div class="skeleton-line mid"></div>
-            </div>
+        ${
+          state.loadingSeason
+            ? `
+          <div class="netflix-detail-episodes-rail" id="netflix-detail-episodes-rail">
+            ${Array.from({ length: 5 })
+              .map(
+                () => `
+              <div class="netflix-ep-skeleton">
+                <div class="skeleton-thumb"></div>
+                <div class="skeleton-line wide"></div>
+                <div class="skeleton-line short"></div>
+              </div>
+            `
+              )
+              .join("")}
           </div>
         `
-          )
-          .join("")}
+            : filteredEps.length === 0
+            ? `
+          <div class="netflix-empty-episodes">
+            <div>No episodes cached for this season yet.</div>
+            <button
+              type="button"
+              class="netflix-glass-btn"
+              tabindex="0"
+              data-focusable
+              data-focus-row="detail-episodes"
+              data-focus-id="hub-ep-0"
+              onclick="window.__refreshCurrentShowDetail()"
+            >${ICONS.refresh}<span>Sync Episodes</span></button>
+          </div>
+        `
+            : `
+          <div class="netflix-detail-episodes-rail" id="netflix-detail-episodes-rail">
+            ${filteredEps
+              .map((ep, idx) =>
+                renderEpisodeCard(ep, `hub-ep-${idx}`, "detail-episodes", undefined, false)
+              )
+              .join("")}
+            ${
+              state.seasonPagination?.nextPageUrl
+                ? `
+              <button
+                type="button"
+                class="netflix-load-older-card"
+                tabindex="0"
+                data-focusable
+                data-focus-row="detail-episodes"
+                data-focus-id="hub-load-older-btn"
+                onclick="window.__loadOlderSeasonEpisodes()"
+              >
+                ${ICONS.refresh}
+                <span>${state.loadingOlderSeason ? "Loading..." : "Load Older Episodes"}</span>
+              </button>
+            `
+                : ""
+            }
+          </div>
+        `
+        }
       </div>
-    `
-        : `
-      <div class="movies-grid-4col">
-        ${filteredEps
-          .map((ep, idx) =>
-            renderEpisodeCard(
-              ep,
-              `hub-ep-${idx}`,
-              `row-hub-grid-${Math.floor(idx / 4)}`,
-              undefined,
-              true
-            )
-          )
-          .join("")}
-      </div>
-    `
-    }
+    </section>
 
-    ${
-      state.seasonPagination?.nextPageUrl
-        ? `
-      <div style="display:flex; justify-content:center; margin-top:20px;">
-        <button
-          class="pill-action-btn"
-          data-focusable
-          data-focus-row="row-hub-pagination"
-          data-focus-id="hub-load-older-btn"
-          onclick="window.__loadOlderSeasonEpisodes()"
-        >
-          <span>${state.loadingOlderSeason ? "Loading Older Episodes..." : "Load Older Episodes"}</span>
-        </button>
+    <!-- Compact Show Switcher Strip below the main viewport -->
+    <section class="netflix-more-shows-strip" aria-label="Switch Tamil TV Show">
+      <div class="section-header" style="margin-bottom:10px;">
+        <div class="section-title-group">
+          <h2 class="section-title" style="font-size:15px;">${ICONS.tv}<span>More Tamil TV Shows</span></h2>
+        </div>
       </div>
-    `
-        : ""
-    }
+      <div class="show-pills-wrap">
+        ${isWebPlatformRuntime() ? `<button class="pills-scroll-paddle left" aria-label="Scroll shows left" onclick="window.__scrollRail('shows-show-pills-bar', -1)">${ICONS.chevronLeft}</button>` : ""}
+        <div class="show-pills-bar" id="shows-show-pills-bar" role="tablist" aria-label="All Shows">
+          ${showKeys
+            .map(
+              (key, idx) => `
+            <button
+              class="show-pill-btn ${state.selectedShow === key ? "active" : ""}"
+              data-show-key="${escapeAttr(key)}"
+              tabindex="0"
+              data-focusable
+              data-focus-row="row-shows-pills"
+              data-focus-id="shows-tab-pill-${idx}"
+              onclick="window.__selectShowPill('${escapeAttr(key)}')"
+            >
+              ${ICONS.tv}
+              <span>${escapeHtml(SHOW_METADATA[key]?.shortTitle || key)}</span>
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+        ${isWebPlatformRuntime() ? `<button class="pills-scroll-paddle right" aria-label="Scroll shows right" onclick="window.__scrollRail('shows-show-pills-bar', 1)">${ICONS.chevronRight}</button>` : ""}
+      </div>
+    </section>
   `;
 }
 
@@ -4189,12 +4437,19 @@ function renderPlayerStageStatusMarkup() {
         <div style="font-size:16px; font-weight:700; color:#fff; margin-bottom:6px;">Stream Mirror Busy</div>
         <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:16px;">${escapeHtml(p.error)}</div>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-          <button class="player-chip-btn crimson-chip" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-proxy" onclick="window.__retryWithProxy()">
+          <button class="player-chip-btn crimson-chip" tabindex="0" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-retry" onclick="window.__retryStreamExtraction()">
+            ${ICONS.refresh}<span>Retry Stream</span>
+          </button>
+          <button class="player-chip-btn" tabindex="0" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-proxy" onclick="window.__retryWithProxy()">
             ${ICONS.shield}<span>Boost with Proxy</span>
           </button>
-          <button class="player-chip-btn" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-next" onclick="window.__switchNextMirror()">
-            ${ICONS.server}<span>Try Backup Source</span>
-          </button>
+          ${
+            p.sources.length > 1
+              ? `<button class="player-chip-btn" tabindex="0" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-next" onclick="window.__switchNextMirror()">
+                  ${ICONS.server}<span>Try Backup Source</span>
+                </button>`
+              : ""
+          }
         </div>
       </div>
     `;
@@ -4350,7 +4605,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
           isLive: true,
         },
       ];
-    } else if (/^https?:\/\//i.test(targetUrl)) {
+    } else if (isDedicatedVideoEmbedPlayerUrl(targetUrl)) {
       state.player.sources = [
         {
           label: "Backup Embed Player",
@@ -4360,6 +4615,9 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
           isLive: false,
         },
       ];
+    } else {
+      state.player.error =
+        "Could not extract a direct video stream from this episode mirror right now. Tap Retry Stream or select another episode.";
     }
   }
 
@@ -4368,8 +4626,20 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   state.player.extractionStalled = false;
   state.player.activeSourceIndex = wasStalled && state.player.sources.length > 1 ? 1 : 0;
   updatePlayerHudInPlace();
-  mountActiveStreamSource();
+  if (state.player.sources.length > 0) {
+    mountActiveStreamSource();
+  }
 }
+
+window.__retryStreamExtraction = function () {
+  const ep = state.player.episode;
+  if (!ep) return;
+  const targetUrl = ep.episodePageUrl || ep.moviePageUrl || ep.url || "";
+  if (targetUrl) {
+    STREAM_PREFETCH_CACHE.delete(targetUrl);
+  }
+  startPlayback(ep, state.lastLaunchedCardFocusId);
+};
 
 window.__tryBackupStreamSource = function () {
   const p = state.player;
@@ -4395,7 +4665,7 @@ window.__tryBackupStreamSource = function () {
         isLive: true,
       },
     ];
-  } else if (/^https?:\/\//i.test(targetUrl)) {
+  } else if (isDedicatedVideoEmbedPlayerUrl(targetUrl)) {
     p.sources = [
       {
         label: "Backup Web Player",
@@ -4405,6 +4675,12 @@ window.__tryBackupStreamSource = function () {
         isLive: false,
       },
     ];
+  } else {
+    p.loadingStream = false;
+    p.error =
+      "This episode mirror did not return an active video stream yet. Tap Retry Stream or try another episode.";
+    updatePlayerHudInPlace();
+    return;
   }
   p.loadingStream = false;
   p.activeSourceIndex = 0;
@@ -4508,6 +4784,12 @@ function mountActiveStreamSource() {
   const iframeSlot = document.getElementById("rasagulla-iframe-slot");
 
   if (srcObj.type === "iframe") {
+    if (isSourceWebpagePortalUrl(srcObj.url)) {
+      p.error =
+        "Blocked an external source webpage from opening inside the player. Tap Retry Stream to resolve the direct HD stream.";
+      updatePlayerHudInPlace();
+      return;
+    }
     if (video) {
       try {
         video.pause();
@@ -4521,7 +4803,7 @@ function mountActiveStreamSource() {
         <iframe
           id="rasagulla-iframe-player"
           src="${escapeAttr(srcObj.url)}"
-          sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowfullscreen
           referrerpolicy="strict-origin-when-cross-origin"
@@ -4885,35 +5167,47 @@ window.__selectHeroChar = function (index, triggerAction = false) {
   }
 };
 
-window.__cycleHero = function (delta) {
-  window.__moveHero2D(delta, 0);
+window.__onEnsembleCharActivate = function (index) {
+  const nextIdx = (index + HERO_CHARACTERS.length) % HERO_CHARACTERS.length;
+  state.heroIndex = nextIdx;
+  const char = HERO_CHARACTERS[nextIdx];
+  if (!char) return;
+  if (char.targetShow && SHOW_METADATA[char.targetShow]) {
+    state.selectedShow = char.targetShow;
+  }
+  state.homeReturnFocusId = `ensemble-char-${nextIdx}`;
+  if (char.targetTab === "movies") {
+    window.__switchTab("movies");
+    return;
+  }
+  if (char.isCustomLibraryNode) {
+    window.__switchTab("mylist");
+    return;
+  }
+  if (char.targetShow && SHOW_METADATA[char.targetShow]) {
+    window.__openShowHub(char.targetShow, `ensemble-char-${nextIdx}`);
+    return;
+  }
+  window.__activateHeroChar();
 };
 
-// True 2D D-Pad Mapping across Back Row (row 0, cols 0..4) & Front Row (row 1, cols 0..4)
-// Returns true if handled within the 2-row stage, or false to drop focus to Open Show / Continue Watching.
-window.__moveHero2D = function (dx, dy) {
-  const cur = HERO_CHARACTERS[state.heroIndex] || HERO_CHARACTERS[7];
-  if (dy !== 0) {
-    const targetRow = cur.stageRow + dy;
-    if (targetRow < 0 || targetRow > 1) return false;
-    const matchIdx = HERO_CHARACTERS.findIndex(
-      (c) => c.stageRow === targetRow && c.stageCol === cur.stageCol
-    );
-    if (matchIdx >= 0) {
-      window.__selectHeroChar(matchIdx, false);
-      return true;
-    }
-    return false;
+window.__cycleHero = function (delta) {
+  const curPos = ENSEMBLE_VISUAL_LR_ORDER.indexOf(state.heroIndex);
+  const nextPos =
+    ((curPos >= 0 ? curPos : 4) + (delta >= 0 ? 1 : -1) + ENSEMBLE_VISUAL_LR_ORDER.length) %
+    ENSEMBLE_VISUAL_LR_ORDER.length;
+  const nextCharIdx = ENSEMBLE_VISUAL_LR_ORDER[nextPos];
+  window.__selectHeroChar(nextCharIdx, false);
+  const el = document.querySelector(`[data-focus-id="ensemble-char-${nextCharIdx}"]`);
+  if (el && (isNativePlatformRuntime() || state.webInputMode === "dpad")) {
+    applyTvFocus(el, false);
   }
+};
+
+window.__moveHero2D = function (dx, _dy) {
   if (dx !== 0) {
-    const nextCol = (cur.stageCol + dx + 5) % 5;
-    const matchIdx = HERO_CHARACTERS.findIndex(
-      (c) => c.stageRow === cur.stageRow && c.stageCol === nextCol
-    );
-    if (matchIdx >= 0) {
-      window.__selectHeroChar(matchIdx, false);
-      return true;
-    }
+    window.__cycleHero(dx);
+    return true;
   }
   return false;
 };
@@ -5031,7 +5325,16 @@ async function autoSelectFirstPopulatedSeason(showName) {
   }
 }
 
-window.__openShowHub = function (showName) {
+window.__openShowHub = function (showName, originFocusId = null) {
+  if (originFocusId) {
+    state.homeReturnFocusId = originFocusId;
+  } else if (state.activeTab === "home") {
+    const currentId =
+      document.querySelector(".tv-focused")?.getAttribute("data-focus-id") ||
+      document.activeElement?.getAttribute?.("data-focus-id") ||
+      state.lastMainStageFocusId;
+    if (currentId) state.homeReturnFocusId = currentId;
+  }
   state.selectedShow = showName;
   state.selectedSeason = null;
   state.seasonEpisodes = null;
@@ -5042,9 +5345,68 @@ window.__openShowHub = function (showName) {
   window.scrollTo({ top: 0, behavior: "smooth" });
   autoSelectFirstPopulatedSeason(showName);
   setTimeout(() => {
-    const firstEp = document.querySelector('[data-focus-id="hub-ep-0"]');
-    if (firstEp) applyTvFocus(firstEp, false);
+    const playBtn =
+      document.querySelector('[data-focus-id="detail-play-latest"]') ||
+      document.querySelector('[data-focus-id="hub-ep-0"]');
+    if (playBtn) applyTvFocus(playBtn, false);
   }, 40);
+};
+
+window.__returnFromShowDetail = function () {
+  const returnId = state.homeReturnFocusId || `ensemble-char-${state.heroIndex}`;
+  state.activeTab = "home";
+  state.shelfOpenForShow = null;
+  renderApp();
+  setTimeout(() => {
+    const target =
+      document.querySelector(`[data-focus-id="${CSS.escape(returnId)}"]`) ||
+      document.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
+      document.querySelector('[data-focus-id="hero-primary-btn"]');
+    if (target) applyTvFocus(target, true);
+  }, 40);
+};
+
+window.__playShowDetailPrimary = function () {
+  const currentMeta = SHOW_METADATA[state.selectedShow];
+  const configuredSeasons = Array.isArray(currentMeta?.seasons) ? currentMeta.seasons : [];
+  const activeSeasonObj =
+    configuredSeasons.find((s) => s.id === state.selectedSeason) || configuredSeasons[0] || null;
+  const filteredEps =
+    state.seasonEpisodes && state.seasonEpisodesKey === `${state.selectedShow}:${activeSeasonObj?.id}`
+      ? state.seasonEpisodes
+      : state.episodes.filter((e) => e.showName === state.selectedShow);
+  const resumeEntry = filteredEps
+    .map((e) => ({ ep: e, hist: state.watchHistory[e.id] }))
+    .filter((x) => x.hist && x.hist.progressRatio > 0.03 && x.hist.progressRatio < 0.96)
+    .sort((a, b) => (b.hist.updatedAt || 0) - (a.hist.updatedAt || 0))[0];
+  const targetEp = resumeEntry ? resumeEntry.ep : filteredEps.find((e) => !e.isLiveStream) || filteredEps[0];
+  if (targetEp) {
+    startPlayback(targetEp, "detail-play-latest");
+  } else {
+    showToast("Syncing latest episodes for this show...");
+    autoSelectFirstPopulatedSeason(state.selectedShow);
+  }
+};
+
+window.__toggleShowDetailWatchlist = function () {
+  const filteredEps =
+    state.seasonEpisodes && state.seasonEpisodesKey?.startsWith(`${state.selectedShow}:`)
+      ? state.seasonEpisodes
+      : state.episodes.filter((e) => e.showName === state.selectedShow);
+  const sampleEp = filteredEps[0] || {
+    id: `show_${state.selectedShow.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+    title: state.selectedShow,
+    showName: state.selectedShow,
+    thumbnailUrl: resolveEpisodeCoverFallback(state.selectedShow),
+    episodePageUrl: SHOW_METADATA[state.selectedShow]?.seasons?.[0]?.categoryUrl || "",
+  };
+  toggleMyList(sampleEp);
+  renderApp();
+};
+
+window.__refreshCurrentShowDetail = function () {
+  showToast(`Refreshing ${state.selectedShow}...`);
+  autoSelectFirstPopulatedSeason(state.selectedShow);
 };
 
 window.__selectShowPill = function (showName) {
@@ -5818,7 +6180,7 @@ function setupSpatialDpadNavigation() {
       }
       if (state.activeTab !== "home") {
         e.preventDefault();
-        window.__switchTab("home");
+        window.__returnFromShowDetail();
         return;
       }
       e.preventDefault();
@@ -5838,36 +6200,6 @@ function setupSpatialDpadNavigation() {
     const currentFocused =
       document.querySelector(".tv-focused") ||
       (activeEl?.hasAttribute?.("data-focusable") ? activeEl : null);
-
-    // True 2D D-Pad & Desktop Keyboard Mapping on Home Ensemble Stage:
-    // Left/Right pans across the 10-character ensemble; Up/Down jumps between Back Row & Front Row
-    const isOnHomeHeroStage =
-      state.activeTab === "home" &&
-      !state.settingsDrawerOpen &&
-      !state.addLinksModalOpen &&
-      !state.searchModalOpen &&
-      !state.shelfOpenForShow &&
-      (!currentFocused || currentFocused.getAttribute("data-focus-id") === "hero-primary-btn");
-
-    if (isOnHomeHeroStage) {
-      if (isLeft || isRight) {
-        e.preventDefault();
-        window.__moveHero2D(isRight ? 1 : -1, 0);
-        return;
-      }
-      if (isUp) {
-        if (window.__moveHero2D(0, -1)) {
-          e.preventDefault();
-          return;
-        }
-      }
-      if (isDown) {
-        if (window.__moveHero2D(0, 1)) {
-          e.preventDefault();
-          return;
-        }
-      }
-    }
 
     // Enter / Android TV DPAD_CENTER (keyCode 23):
     // Support 1200ms Hold-OK Quick-Play on cluster nodes & custom library items
@@ -5987,6 +6319,49 @@ function moveFocusByRow(direction) {
   const colIdx = Math.max(0, currentRowItems.indexOf(current));
   const rowIdx = rowOrder.indexOf(currentRowName);
 
+  // Special vertical Season list navigation on Netflix TV Show Detail (right-hand column)
+  if (currentRowName === "detail-seasons") {
+    if (direction === "up") {
+      if (colIdx > 0) {
+        applyTvFocus(currentRowItems[colIdx - 1], true);
+        return;
+      }
+      const topBar = rowMap.get("row-top-bar");
+      if (topBar && topBar.length > 0) applyTvFocus(topBar[topBar.length - 1], true);
+      return;
+    }
+    if (direction === "down") {
+      if (colIdx + 1 < currentRowItems.length) {
+        applyTvFocus(currentRowItems[colIdx + 1], true);
+        return;
+      }
+      const eps = rowMap.get("detail-episodes");
+      if (eps && eps.length > 0) applyTvFocus(eps[0], true);
+      return;
+    }
+    if (direction === "left") {
+      const actions = rowMap.get("detail-actions");
+      if (actions && actions.length > 0) {
+        const playBtn =
+          actions.find((el) => el.getAttribute("data-focus-id") === "detail-play-latest") ||
+          actions[actions.length - 1];
+        applyTvFocus(playBtn, true);
+      }
+      return;
+    }
+    return;
+  }
+
+  // On Netflix TV Show Detail actions: Right at rightmost edge moves cleanly to vertical Season selector
+  if (currentRowName === "detail-actions" && direction === "right" && colIdx + 1 >= currentRowItems.length) {
+    const seasons = rowMap.get("detail-seasons");
+    if (seasons && seasons.length > 0) {
+      const activeSeasonBtn = seasons.find((s) => s.classList.contains("active")) || seasons[0];
+      applyTvFocus(activeSeasonBtn, true);
+      return;
+    }
+  }
+
   if (direction === "left") {
     if (colIdx > 0) {
       applyTvFocus(currentRowItems[colIdx - 1], true);
@@ -6009,6 +6384,29 @@ function moveFocusByRow(direction) {
   }
 
   if (direction === "up" || direction === "down") {
+    // Deterministic vertical transition on Show Detail: Actions <-> Episodes (skipping right-hand season column on Down)
+    if (currentRowName === "detail-actions" && direction === "down") {
+      const eps = rowMap.get("detail-episodes");
+      if (eps && eps.length > 0) {
+        const rememberedId = state.rowFocusMemory["detail-episodes"];
+        const rem = rememberedId
+          ? eps.find((el) => el.getAttribute("data-focus-id") === rememberedId)
+          : null;
+        applyTvFocus(rem || eps[0], true);
+        return;
+      }
+    }
+    if (currentRowName === "detail-episodes" && direction === "up") {
+      const actions = rowMap.get("detail-actions");
+      if (actions && actions.length > 0) {
+        const playBtn =
+          actions.find((el) => el.getAttribute("data-focus-id") === "detail-play-latest") ||
+          actions[0];
+        applyTvFocus(playBtn, true);
+        return;
+      }
+    }
+
     const targetRowIdx = direction === "down" ? rowIdx + 1 : rowIdx - 1;
     if (targetRowIdx < 0 || targetRowIdx >= rowOrder.length) return;
 
@@ -6016,14 +6414,23 @@ function moveFocusByRow(direction) {
     const targetRowItems = rowMap.get(targetRowName) || [];
     if (targetRowItems.length === 0) return;
 
-    // 1. If target row is a 4-column grid row, preserve the column index (0..3)
+    // 1. Entering the Home Ensemble Stage always lands cleanly on the currently active character
+    if (targetRowName === "row-ensemble") {
+      const activeCharNode = targetRowItems.find(
+        (el) => el.getAttribute("data-focus-id") === `ensemble-char-${state.heroIndex}`
+      );
+      applyTvFocus(activeCharNode || targetRowItems[0], true);
+      return;
+    }
+
+    // 2. If target row is a 4-column grid row, preserve the column index (0..3)
     if (targetRowName.includes("-grid-") && currentRowName.includes("-grid-")) {
       const clampedIdx = Math.min(colIdx, targetRowItems.length - 1);
       applyTvFocus(targetRowItems[clampedIdx], true);
       return;
     }
 
-    // 2. Check row focus memory for horizontal rails / pill bars
+    // 3. Check row focus memory for horizontal rails / pill bars
     const rememberedId = state.rowFocusMemory[targetRowName];
     if (rememberedId) {
       const rememberedNode = targetRowItems.find(
@@ -6035,7 +6442,7 @@ function moveFocusByRow(direction) {
       }
     }
 
-    // 3. Default to primary hero button on Hero row, or first item in row
+    // 4. Default to primary hero button on Hero row, or first item in row
     const heroPrimary = targetRowItems.find(
       (el) => el.getAttribute("data-focus-id") === "hero-primary-btn"
     );
@@ -6297,6 +6704,7 @@ window.__endHoldPointer = function (e, kind, arg) {
 window.__openClusterIndexNormally = function (idx) {
   const char = HERO_CHARACTERS[idx] || HERO_CHARACTERS[state.heroIndex];
   if (!char) return;
+  state.homeReturnFocusId = `ensemble-char-${idx}`;
   if (char.isCustomLibraryNode || char.targetTab === "mylist") {
     state.activeCustomShowId = null;
     window.__switchTab("mylist");
@@ -6306,7 +6714,7 @@ window.__openClusterIndexNormally = function (idx) {
     window.__switchTab("movies");
     return;
   }
-  window.__openShowHub(char.targetShow);
+  window.__openShowHub(char.targetShow, `ensemble-char-${idx}`);
 };
 
 window.__quickPlayClusterIndex = async function (idx) {
@@ -6712,7 +7120,7 @@ window.addEventListener("keyup", (e) => {
   const arg = holdEngine.arg;
   window.__cancelHoldQuickPlay();
   if (!wasCompleted && kind) {
-    if (kind === "cluster-primary") window.__openClusterIndexNormally(Number(arg));
+    if (kind === "cluster-primary" || kind === "cluster") window.__openClusterIndexNormally(Number(arg));
     else if (kind === "custom-show") window.__openCustomShowDetail(arg);
   }
 });
@@ -6768,7 +7176,10 @@ function renderSettingsDrawer() {
               webMode
                 ? `
               <div class="settings-section-card settings-card-fill">
-                <div style="font-size:15px; font-weight:700; color:#fff;">Playback Controls &amp; Shortcuts</div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                  <div style="font-size:15px; font-weight:700; color:#fff;">Playback Controls &amp; Shortcuts</div>
+                  <span class="settings-version-pill" style="background:rgba(16,185,129,0.16); border-color:rgba(16,185,129,0.45); color:#6ee7b7;">Web App · Auto-Synced via Vercel</span>
+                </div>
 
                 <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.55;">
                   Control playback effortlessly on desktop or mobile. Swipe left/right on the Home stage to browse shows, or tap any character to preview episodes.

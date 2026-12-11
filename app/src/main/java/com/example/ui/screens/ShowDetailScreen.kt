@@ -6,11 +6,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -44,19 +49,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.Episode
+import com.example.model.Show
+import com.example.model.ShowSeason
 import com.example.ui.components.EpisodeSkeletonRow
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.QualityBadge
@@ -66,6 +78,7 @@ import com.example.ui.components.tvFocusGlow
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
 import com.example.viewmodel.RasagullaViewModel
+import kotlinx.coroutines.delay
 
 @Composable
 fun ShowDetailScreen(
@@ -87,6 +100,7 @@ fun ShowDetailScreen(
     val isLoadingOlder by viewModel.isLoadingOlderEpisodes.collectAsStateWithLifecycle()
     val error by viewModel.episodesError.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
     val watchedUrls by viewModel.watchedEpisodeUrls.collectAsStateWithLifecycle()
     val emptySeasonIds by viewModel.emptySeasonIds.collectAsStateWithLifecycle()
     val tmdbArtworkMap by viewModel.tmdbArtworkByShow.collectAsStateWithLifecycle()
@@ -108,19 +122,778 @@ fun ShowDetailScreen(
     val showTmdbKey = viewModel.tmdbCacheKey(currentShow.title)
     val showTmdb = tmdbArtworkMap[showTmdbKey]
     val showTmdbUrl = showTmdb?.backdropUrl ?: showTmdb?.posterUrl ?: ""
+    val progressByUrl = remember(watchHistory) {
+        watchHistory.associate { h ->
+            val ratio = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            h.episodeUrl to ratio
+        }
+    }
+    val resumeEpisode = remember(episodes, progressByUrl) {
+        episodes.firstOrNull { ep ->
+            val ratio = progressByUrl[ep.url] ?: 0f
+            ratio in 0.03f..0.95f
+        }
+    }
+    val primaryEpisode = resumeEpisode ?: episodes.firstOrNull()
+    val primaryPlayLabel = when {
+        currentShow.isLive -> stringResource(R.string.watch_live_now)
+        resumeEpisode != null -> "Resume"
+        else -> "Play Latest"
+    }
 
-    LazyColumn(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .testTag("show_detail_screen"),
-        contentPadding = PaddingValues(bottom = 36.dp)
+            .testTag("show_detail_screen")
+    ) {
+        val isTvOrLandscape = maxWidth >= 700.dp || maxWidth > maxHeight
+
+        if (isTvOrLandscape) {
+            NetflixTvShowDetailLayout(
+                currentShow = currentShow,
+                showTmdbUrl = showTmdbUrl,
+                selectedSeason = selectedSeason,
+                episodes = episodes,
+                nextPageUrl = nextPageUrl,
+                isLoading = isLoading,
+                isLoadingOlder = isLoadingOlder,
+                error = error,
+                isSaved = isSaved,
+                primaryEpisode = primaryEpisode,
+                primaryPlayLabel = primaryPlayLabel,
+                watchedUrls = watchedUrls,
+                progressByUrl = progressByUrl,
+                emptySeasonIds = emptySeasonIds,
+                onBack = onBack,
+                onRefresh = { viewModel.refreshCurrentShow() },
+                onToggleWatchlist = { viewModel.toggleWatchlist(currentShow) },
+                onSelectSeason = { viewModel.selectSeason(it) },
+                onPlayEpisode = onPlayEpisode,
+                onLoadOlder = { viewModel.loadOlderEpisodes() },
+                onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) }
+            )
+        } else {
+            MobilePortraitShowDetailLayout(
+                currentShow = currentShow,
+                showTmdbUrl = showTmdbUrl,
+                heroBannerHeight = (maxHeight * 0.31f).coerceIn(190.dp, 250.dp),
+                selectedSeason = selectedSeason,
+                episodes = episodes,
+                nextPageUrl = nextPageUrl,
+                isLoading = isLoading,
+                isLoadingOlder = isLoadingOlder,
+                error = error,
+                isSaved = isSaved,
+                primaryEpisode = primaryEpisode,
+                primaryPlayLabel = primaryPlayLabel,
+                watchedUrls = watchedUrls,
+                progressByUrl = progressByUrl,
+                emptySeasonIds = emptySeasonIds,
+                onBack = onBack,
+                onRefresh = { viewModel.refreshCurrentShow() },
+                onToggleWatchlist = { viewModel.toggleWatchlist(currentShow) },
+                onSelectSeason = { viewModel.selectSeason(it) },
+                onPlayEpisode = onPlayEpisode,
+                onLoadOlder = { viewModel.loadOlderEpisodes() },
+                onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) }
+            )
+        }
+    }
+}
+
+/**
+ * Netflix TV Single-Viewport Show Detail (1920x1080 & Landscape):
+ * - Zero full-screen poster bloat: upper-right ~65% backdrop with heavy OLED #000000 left & bottom vignettes.
+ * - Upper-left info column (max 50% width): Back, channel/HD metadata, 2-line bold title, 2-line synopsis,
+ *   high-contrast white Play Latest/Resume pill + Juicy Glass Watchlist + Refresh.
+ * - Right-side vertical Season selector ("Season 04 — / Season 03 / ...").
+ * - Lower ~45% viewport: immediately visible horizontal scrollable 16:9 Episode rail with deterministic focus.
+ */
+@Composable
+private fun NetflixTvShowDetailLayout(
+    currentShow: Show,
+    showTmdbUrl: String,
+    selectedSeason: ShowSeason?,
+    episodes: List<Episode>,
+    nextPageUrl: String?,
+    isLoading: Boolean,
+    isLoadingOlder: Boolean,
+    error: String?,
+    isSaved: Boolean,
+    primaryEpisode: Episode?,
+    primaryPlayLabel: String,
+    watchedUrls: Set<String>,
+    progressByUrl: Map<String, Float>,
+    emptySeasonIds: Set<String>,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onToggleWatchlist: () -> Unit,
+    onSelectSeason: (ShowSeason) -> Unit,
+    onPlayEpisode: (Episode) -> Unit,
+    onLoadOlder: () -> Unit,
+    onRequestTmdb: () -> Unit
+) {
+    val playFocusRequester = remember { FocusRequester() }
+    val episodeRailFocusRequester = remember { FocusRequester() }
+    val seasonListFocusRequester = remember { FocusRequester() }
+    val visibleSeasons = remember(currentShow.seasons, currentShow.isCustom) {
+        if (!currentShow.isCustom && currentShow.seasons.isNotEmpty()) currentShow.seasons else emptyList()
+    }
+
+    LaunchedEffect(currentShow.id) {
+        delay(60L)
+        runCatching { playFocusRequester.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        // Upper-right ~65% soft backdrop with heavy left & bottom OLED #000000 vignettes
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.66f)
+                .fillMaxHeight(0.74f)
+                .align(Alignment.TopEnd)
+        ) {
+            RasagullaThumbnail(
+                primaryUrl = currentShow.posterUrl,
+                tmdbArtworkUrl = showTmdbUrl,
+                title = currentShow.title,
+                channel = currentShow.channel,
+                showEditorialTitle = false,
+                onRequestTmdb = onRequestTmdb,
+                contentDescription = currentShow.title,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.84f)
+            )
+            // Heavy left vignette blending into solid #000000 behind text column
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0.0f to Color.Black,
+                            0.24f to Color.Black.copy(alpha = 0.94f),
+                            0.55f to Color.Black.copy(alpha = 0.45f),
+                            1.0f to Color.Black.copy(alpha = 0.25f)
+                        )
+                    )
+            )
+            // Heavy bottom vignette melting seamlessly into #000000 behind episode rail
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.30f),
+                            0.42f to Color.Transparent,
+                            0.78f to Color.Black.copy(alpha = 0.86f),
+                            1.0f to Color.Black
+                        )
+                    )
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 36.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // UPPER ~52%: Left Info Column + Right Vertical Netflix Season Selector
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.54f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.52f)
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Compact Top Meta Row: Back + Channel Badge + Quality + Episode Count
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = JuicyGlassSurface,
+                            border = BorderStroke(1.dp, JuicyGlassBorder),
+                            modifier = Modifier
+                                .height(36.dp)
+                                .focusProperties { down = playFocusRequester }
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .focusable()
+                                .clickable(onClick = onBack)
+                                .testTag("detail_back_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.back),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Back",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        if (currentShow.isLive) {
+                            LivePulseBadge(label = currentShow.badge ?: "LIVE")
+                        } else if (!currentShow.badge.isNullOrBlank()) {
+                            QualityBadge(text = currentShow.badge, accent = true)
+                        }
+                        QualityBadge(text = currentShow.channel)
+                        if (episodes.isNotEmpty()) {
+                            Text(
+                                text = "• ${episodes.size} Episodes",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+
+                    // Bold Show Title (max 2 lines)
+                    Text(
+                        text = currentShow.title,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    // Concise 2-Line Synopsis
+                    Text(
+                        text = currentShow.subtitle.ifBlank {
+                            "Stream full HD episodes of ${currentShow.title} from ${currentShow.channel} with instant season switching."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    // Action Pills: High-Contrast White Play Latest/Resume + Juicy Glass Watchlist + Refresh
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { primaryEpisode?.let(onPlayEpisode) },
+                            enabled = primaryEpisode != null,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color.Black,
+                                disabledContainerColor = Color.White.copy(alpha = 0.35f),
+                                disabledContentColor = Color.Black.copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier
+                                .height(46.dp)
+                                .focusRequester(playFocusRequester)
+                                .focusProperties {
+                                    down = episodeRailFocusRequester
+                                }
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .testTag("detail_play_latest_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = primaryPlayLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isSaved) Color.White.copy(alpha = 0.18f) else JuicyGlassSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSaved) Color.White.copy(alpha = 0.72f) else JuicyGlassBorder
+                            ),
+                            modifier = Modifier
+                                .height(46.dp)
+                                .focusProperties {
+                                    down = episodeRailFocusRequester
+                                }
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .focusable()
+                                .clickable(onClick = onToggleWatchlist)
+                                .testTag("detail_watchlist_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isSaved) stringResource(R.string.in_watchlist) else stringResource(R.string.add_watchlist),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = JuicyGlassSurface,
+                            border = BorderStroke(1.dp, JuicyGlassBorder),
+                            modifier = Modifier
+                                .size(46.dp)
+                                .focusProperties {
+                                    down = episodeRailFocusRequester
+                                    if (visibleSeasons.isNotEmpty()) right = seasonListFocusRequester
+                                }
+                                .tvFocusGlow(shape = CircleShape)
+                                .focusable()
+                                .clickable(onClick = onRefresh)
+                                .testTag("detail_refresh_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.refresh),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Right-Side Netflix Vertical Season Selector ("Season 10 — / Season 9 / ...")
+                if (visibleSeasons.isNotEmpty()) {
+                    LazyColumn(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(top = 18.dp, bottom = 8.dp),
+                        modifier = Modifier.width(190.dp)
+                    ) {
+                        itemsIndexed(visibleSeasons, key = { _, s -> s.id }) { idx, season ->
+                            val isSelected = season.id == selectedSeason?.id
+                            val isEmptySeason = emptySeasonIds.contains(season.id)
+                            val isLast = idx == visibleSeasons.lastIndex
+                            val isFirst = idx == 0
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.Transparent,
+                                modifier = Modifier
+                                    .alpha(if (isEmptySeason) 0.32f else 1f)
+                                    .then(if (isSelected || (selectedSeason == null && isFirst)) Modifier.focusRequester(seasonListFocusRequester) else Modifier)
+                                    .focusProperties {
+                                        left = playFocusRequester
+                                        if (isLast) down = episodeRailFocusRequester
+                                    }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .then(
+                                        if (!isEmptySeason) {
+                                            Modifier
+                                                .focusable()
+                                                .clickable { onSelectSeason(season) }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .testTag("season_chip_${season.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = season.label,
+                                        style = if (isSelected) {
+                                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                                        } else {
+                                            MaterialTheme.typography.titleSmall
+                                        },
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.45f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(20.dp)
+                                                .height(2.5.dp)
+                                                .background(Color.White, RoundedCornerShape(999.dp))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // LOWER ~45%: Immediately Visible Horizontal Scrollable Episode Rail (Zero Vertical Bloat)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.46f),
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = selectedSeason?.label ?: stringResource(R.string.section_episodes),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (isLoading) "Syncing..." else "${episodes.size} Available",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                }
+
+                when {
+                    isLoading -> {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(5) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(228.dp)
+                                        .height(176.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(JuicyGlassSurface)
+                                )
+                            }
+                        }
+                    }
+                    !error.isNullOrBlank() -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(JuicyGlassSurface)
+                                .padding(18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = onRefresh,
+                                modifier = Modifier
+                                    .focusRequester(episodeRailFocusRequester)
+                                    .focusProperties { up = playFocusRequester }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .testTag("detail_retry_button")
+                            ) {
+                                Text(text = stringResource(R.string.retry))
+                            }
+                        }
+                    }
+                    episodes.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(JuicyGlassSurface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.no_episodes_found),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(vertical = 6.dp)
+                        ) {
+                            itemsIndexed(episodes, key = { _, ep -> ep.url }) { idx, episode ->
+                                TvEpisodeRailCard(
+                                    episode = episode,
+                                    showChannel = currentShow.channel,
+                                    tmdbBackdropUrl = showTmdbUrl,
+                                    fallbackPosterUrl = currentShow.posterUrl,
+                                    isWatched = watchedUrls.contains(episode.url),
+                                    progressRatio = progressByUrl[episode.url] ?: 0f,
+                                    onRequestTmdb = onRequestTmdb,
+                                    onClick = { onPlayEpisode(episode) },
+                                    modifier = Modifier
+                                        .then(if (idx == 0) Modifier.focusRequester(episodeRailFocusRequester) else Modifier)
+                                        .focusProperties { up = playFocusRequester }
+                                )
+                            }
+
+                            if (!nextPageUrl.isNullOrBlank()) {
+                                item(key = "load_older_card") {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = JuicyGlassSurface,
+                                        border = BorderStroke(1.dp, JuicyGlassBorder),
+                                        modifier = Modifier
+                                            .width(172.dp)
+                                            .height(182.dp)
+                                            .focusProperties { up = playFocusRequester }
+                                            .tvFocusGlow(shape = RoundedCornerShape(14.dp))
+                                            .focusable()
+                                            .clickable(enabled = !isLoadingOlder, onClick = onLoadOlder)
+                                            .testTag("load_older_episodes_button")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            if (isLoadingOlder) {
+                                                CircularProgressIndicator(
+                                                    color = Color.White,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = if (isLoadingOlder) "Loading..." else stringResource(R.string.load_older_episodes),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvEpisodeRailCard(
+    episode: Episode,
+    showChannel: String,
+    tmdbBackdropUrl: String,
+    fallbackPosterUrl: String,
+    isWatched: Boolean,
+    progressRatio: Float,
+    onRequestTmdb: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .width(232.dp)
+            .testTag("episode_row_${episode.id}")
+            .tvFocusGlow(shape = RoundedCornerShape(14.dp), focusedScale = 1.05f)
+            .focusable()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = JuicyGlassSurface),
+        border = BorderStroke(1.dp, JuicyGlassBorder)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(Color(0xFF0E111A))
+            ) {
+                RasagullaThumbnail(
+                    primaryUrl = episode.thumbnailUrl,
+                    tmdbArtworkUrl = tmdbBackdropUrl,
+                    fallbackPosterUrl = fallbackPosterUrl,
+                    title = episode.showTitle.ifBlank { episode.title },
+                    channel = episode.channelBadge.ifBlank { showChannel },
+                    episodeDateBadge = episode.dateLabel.ifBlank { if (episode.isLive) "LIVE" else "HD" },
+                    onRequestTmdb = onRequestTmdb,
+                    contentDescription = episode.title,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
+                            )
+                        )
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.64f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play episode",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                if (episode.isLive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    ) {
+                        LivePulseBadge(label = "LIVE")
+                    }
+                } else if (episode.dateLabel.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = episode.dateLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (progressRatio > 0.02f) {
+                    LinearProgressIndicator(
+                        progress = { progressRatio },
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = episode.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = episode.channelBadge.ifBlank { showChannel },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isWatched) {
+                        WatchedEmeraldDot()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact Mobile Portrait Show Detail:
+ * - Compact hero banner capped at ~31vh (190..250dp) with bottom black fade.
+ * - Immediately followed by Play Latest / Resume, Watchlist, Season pills, and 3-4 visible episodes above the fold.
+ */
+@Composable
+private fun MobilePortraitShowDetailLayout(
+    currentShow: Show,
+    showTmdbUrl: String,
+    heroBannerHeight: androidx.compose.ui.unit.Dp,
+    selectedSeason: ShowSeason?,
+    episodes: List<Episode>,
+    nextPageUrl: String?,
+    isLoading: Boolean,
+    isLoadingOlder: Boolean,
+    error: String?,
+    isSaved: Boolean,
+    primaryEpisode: Episode?,
+    primaryPlayLabel: String,
+    watchedUrls: Set<String>,
+    progressByUrl: Map<String, Float>,
+    emptySeasonIds: Set<String>,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onToggleWatchlist: () -> Unit,
+    onSelectSeason: (ShowSeason) -> Unit,
+    onPlayEpisode: (Episode) -> Unit,
+    onLoadOlder: () -> Unit,
+    onRequestTmdb: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 10.5f)
+                    .height(heroBannerHeight)
             ) {
                 RasagullaThumbnail(
                     primaryUrl = currentShow.posterUrl,
@@ -128,7 +901,7 @@ fun ShowDetailScreen(
                     title = currentShow.title,
                     channel = currentShow.channel,
                     showEditorialTitle = false,
-                    onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) },
+                    onRequestTmdb = onRequestTmdb,
                     contentDescription = currentShow.title,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -138,7 +911,7 @@ fun ShowDetailScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.48f),
                                     Color.Black.copy(alpha = 0.25f),
                                     Color.Black
                                 )
@@ -150,7 +923,7 @@ fun ShowDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -160,10 +933,7 @@ fun ShowDetailScreen(
                             .size(48.dp)
                             .testTag("detail_back_button")
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.55f)
-                        ) {
+                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.back),
@@ -174,15 +944,12 @@ fun ShowDetailScreen(
                     }
 
                     IconButton(
-                        onClick = { viewModel.refreshCurrentShow() },
+                        onClick = onRefresh,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("detail_refresh_button")
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.55f)
-                        ) {
+                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = stringResource(R.string.refresh),
@@ -197,8 +964,8 @@ fun ShowDetailScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -213,13 +980,10 @@ fun ShowDetailScreen(
                     }
                     Text(
                         text = currentShow.title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White
-                    )
-                    Text(
-                        text = currentShow.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -229,17 +993,20 @@ fun ShowDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val firstEpisode = episodes.firstOrNull()
                 Button(
-                    onClick = { firstEpisode?.let(onPlayEpisode) },
-                    enabled = firstEpisode != null,
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = { primaryEpisode?.let(onPlayEpisode) },
+                    enabled = primaryEpisode != null,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color.Black
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                         .testTag("detail_play_latest_button")
                 ) {
                     Icon(
@@ -249,20 +1016,20 @@ fun ShowDetailScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (currentShow.isLive) stringResource(R.string.watch_live_now) else "Play Latest",
-                        style = MaterialTheme.typography.labelLarge
+                        text = primaryPlayLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
 
                 OutlinedButton(
-                    onClick = { viewModel.toggleWatchlist(currentShow) },
-                    shape = RoundedCornerShape(12.dp),
+                    onClick = onToggleWatchlist,
+                    shape = RoundedCornerShape(999.dp),
                     border = BorderStroke(
                         1.dp,
                         if (isSaved) MaterialTheme.colorScheme.secondary else JuicyGlassBorder
                     ),
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(46.dp)
                         .testTag("detail_watchlist_button")
                 ) {
                     Icon(
@@ -284,7 +1051,7 @@ fun ShowDetailScreen(
         if (currentShow.seasons.isNotEmpty() && !currentShow.isCustom) {
             item {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(currentShow.seasons, key = { it.id }) { season ->
@@ -293,18 +1060,18 @@ fun ShowDetailScreen(
                         FilterChip(
                             selected = selected,
                             enabled = !isEmptySeason,
-                            onClick = { viewModel.selectSeason(season) },
+                            onClick = { onSelectSeason(season) },
                             label = {
                                 Text(
                                     text = if (isEmptySeason) "${season.label} (Empty)" else season.label,
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = Color.White,
+                                selectedContainerColor = Color.White,
+                                selectedLabelColor = Color.Black,
                                 containerColor = JuicyGlassSurface,
-                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                labelColor = Color.White.copy(alpha = 0.8f),
                                 disabledContainerColor = Color.White.copy(alpha = 0.04f),
                                 disabledLabelColor = Color.White.copy(alpha = 0.34f)
                             ),
@@ -321,13 +1088,13 @@ fun ShowDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = stringResource(R.string.section_episodes),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = Color.White
                 )
                 if (episodes.isNotEmpty()) {
@@ -343,7 +1110,7 @@ fun ShowDetailScreen(
         if (isLoading) {
             items(5) {
                 EpisodeSkeletonRow(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
                 )
             }
         } else if (!error.isNullOrBlank()) {
@@ -356,12 +1123,12 @@ fun ShowDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = error.orEmpty(),
+                        text = error,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
                     Button(
-                        onClick = { viewModel.refreshCurrentShow() },
+                        onClick = onRefresh,
                         modifier = Modifier.testTag("detail_retry_button")
                     ) {
                         Text(text = stringResource(R.string.retry))
@@ -390,10 +1157,11 @@ fun ShowDetailScreen(
                     showChannel = currentShow.channel,
                     tmdbBackdropUrl = showTmdbUrl,
                     fallbackPosterUrl = currentShow.posterUrl,
-                    onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) },
+                    onRequestTmdb = onRequestTmdb,
                     isWatched = watchedUrls.contains(episode.url),
+                    progressRatio = progressByUrl[episode.url] ?: 0f,
                     onClick = { onPlayEpisode(episode) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
                 )
             }
 
@@ -402,11 +1170,11 @@ fun ShowDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 14.dp, bottom = 10.dp),
+                            .padding(top = 12.dp, bottom = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         OutlinedButton(
-                            onClick = { viewModel.loadOlderEpisodes() },
+                            onClick = onLoadOlder,
                             enabled = !isLoadingOlder,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, JuicyGlassBorder),
@@ -440,6 +1208,7 @@ private fun EpisodeListRow(
     fallbackPosterUrl: String,
     onRequestTmdb: () -> Unit,
     isWatched: Boolean,
+    progressRatio: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -447,7 +1216,7 @@ private fun EpisodeListRow(
         modifier = modifier
             .fillMaxWidth()
             .testTag("episode_row_${episode.id}")
-            .tvFocusGlow(shape = MaterialTheme.shapes.medium, focusedScale = 1.015f)
+            .tvFocusGlow(shape = MaterialTheme.shapes.medium, focusedScale = 1.02f)
             .focusable()
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
@@ -500,6 +1269,17 @@ private fun EpisodeListRow(
                         )
                     }
                 }
+                if (progressRatio > 0.02f) {
+                    LinearProgressIndicator(
+                        progress = { progressRatio },
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .align(Alignment.BottomCenter)
+                    )
+                }
             }
 
             Column(
@@ -531,7 +1311,7 @@ private fun EpisodeListRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (episode.channelBadge.isNotBlank()) "${episode.channelBadge} • JW / Plyr Auto-Failover" else "Tap to stream HD",
+                    text = if (episode.channelBadge.isNotBlank()) "${episode.channelBadge} • 1080p HD" else "Tap to stream HD",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

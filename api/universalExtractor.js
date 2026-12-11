@@ -8,7 +8,7 @@
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-const EXTRACTION_WATCHDOG_MS = 8000;
+const EXTRACTION_WATCHDOG_MS = 10000;
 
 const KNOWN_EMBED_HOST_PATTERNS = [
   /playallu\.xyz/i,
@@ -37,6 +37,33 @@ const KNOWN_EMBED_HOST_PATTERNS = [
   /spirituallifewell\.com|namtamil\.com/i,
   /vibrantpulselab\.com/i,
 ];
+
+const SOURCE_WEBPAGE_PORTAL_PATTERNS = [
+  /arivumani\.net/i,
+  /tamildhool\./i,
+  /tamiltvserial\./i,
+  /5movierulz\./i,
+  /1tamilcrow\./i,
+  /tamilgun\./i,
+  /tamilvip\./i,
+  /tamildbox\./i,
+  /tamilblasters\./i,
+  /vtech-fu\.site/i,
+  /tamils\.click\/watch/i,
+];
+
+function isSourceWebpagePortal(url) {
+  return SOURCE_WEBPAGE_PORTAL_PATTERNS.some((rx) => rx.test(String(url || "")));
+}
+
+function isDedicatedVideoEmbedUrl(url) {
+  const s = String(url || "").trim();
+  if (!/^https?:\/\//i.test(s) || isSourceWebpagePortal(s)) return false;
+  return (
+    KNOWN_EMBED_HOST_PATTERNS.some((rx) => rx.test(s)) ||
+    /\/(?:embed|play|player|e|v|videoplayer)\//i.test(s)
+  );
+}
 
 const GENERIC_TITLES = new Set([
   "",
@@ -1088,13 +1115,29 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
     // 3C. Nested <iframe> & known embed host links (recursively fed back into Stage 2 up to depth 2)
     if (depth < 2 && Date.now() < deadlineMs - 1000) {
       const embedCandidates = [];
-      const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
+      const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src|data-litespeed-src|data-embed|data-video)=["']([^"']+)["']/gi;
       while ((m = iframeRe.exec(cleanedHtml)) !== null) {
         let src = m[1].replace(/[\r\n\t]+/g, "").trim();
         if (src.startsWith("//")) src = `https:${src}`;
         if (!/^https?:\/\//i.test(src)) continue;
         if (/doubleclick|googlesyndication|facebook|twitter|recaptcha|analytics|ads/i.test(src)) continue;
         if (!embedCandidates.includes(src)) embedCandidates.push(src);
+      }
+      const dataEmbedRe = /\bdata-(?:embed|video|player|src)=["'](https?:\/\/[^"']+)["']/gi;
+      while ((m = dataEmbedRe.exec(cleanedHtml)) !== null) {
+        const src = m[1].replace(/[\r\n\t]+/g, "").trim();
+        if (isDedicatedVideoEmbedUrl(src) && !embedCandidates.includes(src)) {
+          embedCandidates.push(src);
+        }
+      }
+      if (unpacked) {
+        const scriptIframeRe = /https?:\/\/[^\s"'<>\\]+/gi;
+        while ((m = scriptIframeRe.exec(unpacked.replace(/\\\//g, "/"))) !== null) {
+          const cand = m[0].replace(/[),;]+$/, "").trim();
+          if (isKnownEmbedHost(cand) && !embedCandidates.includes(cand)) {
+            embedCandidates.push(cand);
+          }
+        }
       }
       // Also inspect <a> links pointing directly to known embed hosts (e.g. 5MovieRulz / blog mirror buttons)
       const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["']/gi;
@@ -1163,9 +1206,10 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
   // Sort direct streams first, embeds last
   sources.sort((a, b) => Number(a.isEmbed) - Number(b.isEmbed));
 
-  // STAGE 5: Seamless Sandboxed Embed Fallback if zero direct streams resolved
+  // STAGE 5: Seamless Sandboxed Embed Fallback ONLY for dedicated video player URLs.
+  // NEVER embed raw source/blog webpages inside the player iframe.
   const hasDirect = sources.some((s) => !s.isEmbed);
-  if (!hasDirect && sources.length === 0) {
+  if (!hasDirect && sources.length === 0 && isDedicatedVideoEmbedUrl(cleanUrl)) {
     pushUnique(
       buildSourceObject({
         name: `${getHostLabel(cleanUrl)} • Web Embed`,
@@ -1342,6 +1386,8 @@ module.exports = {
   parseM3uPlaylist,
   isDirectMediaUrl,
   isKnownEmbedHost,
+  isSourceWebpagePortal,
+  isDedicatedVideoEmbedUrl,
   isLivePlatformUrl,
   isReadableTitle,
   stripTitleSuffixes,

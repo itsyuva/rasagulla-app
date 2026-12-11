@@ -49,19 +49,21 @@ function isPrivateOrReservedIp(ip: string): boolean {
   return true;
 }
 
-async function validatePublicStreamUrl(rawUrl: string): Promise<{ ok: boolean; parsed?: URL; error?: string }> {
+async function validatePublicStreamUrl(
+  rawUrl: string
+): Promise<{ ok: boolean; statusCode?: number; parsed?: URL; error?: string }> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return { ok: false, error: "Invalid stream URL" };
+    return { ok: false, statusCode: 400, error: "Invalid stream URL" };
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, error: "Only http:// and https:// stream URLs are permitted" };
+    return { ok: false, statusCode: 400, error: "Only http:// and https:// stream URLs are permitted" };
   }
   if (parsed.username || parsed.password) {
-    return { ok: false, error: "Credentials in stream URL are not allowed" };
+    return { ok: false, statusCode: 400, error: "Credentials in stream URL are not allowed" };
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -73,16 +75,16 @@ async function validatePublicStreamUrl(rawUrl: string): Promise<{ ok: boolean; p
     host.endsWith(".internal") ||
     host === "metadata.google.internal"
   ) {
-    return { ok: false, error: "Blocked private or local stream host" };
+    return { ok: false, statusCode: 403, error: "Blocked private or local stream host" };
   }
 
   if (host === "api.themoviedb.org" || host.endsWith(".themoviedb.org") || host.endsWith(".tmdb.org")) {
-    return { ok: false, error: "TMDB endpoints must be requested directly over HTTPS" };
+    return { ok: false, statusCode: 403, error: "TMDB endpoints must be requested directly over HTTPS" };
   }
 
   if (net.isIP(host)) {
     if (isPrivateOrReservedIp(host)) {
-      return { ok: false, error: "Blocked private or loopback stream IP" };
+      return { ok: false, statusCode: 403, error: "Blocked private or loopback stream IP" };
     }
     return { ok: true, parsed };
   }
@@ -90,15 +92,15 @@ async function validatePublicStreamUrl(rawUrl: string): Promise<{ ok: boolean; p
   try {
     const records = await dns.lookup(host, { all: true });
     if (!records || records.length === 0) {
-      return { ok: false, error: "Unable to resolve stream hostname" };
+      return { ok: false, statusCode: 400, error: "Unable to resolve stream hostname" };
     }
     for (const rec of records) {
       if (isPrivateOrReservedIp(rec.address)) {
-        return { ok: false, error: "Stream hostname resolves to a blocked private IP" };
+        return { ok: false, statusCode: 403, error: "Stream hostname resolves to a blocked private IP" };
       }
     }
   } catch {
-    return { ok: false, error: "DNS lookup failed for stream hostname" };
+    return { ok: false, statusCode: 502, error: "DNS lookup failed for stream hostname" };
   }
 
   return { ok: true, parsed };
@@ -261,7 +263,7 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
 
   const check = await validatePublicStreamUrl(rawUrl);
   if (!check.ok || !check.parsed) {
-    res.statusCode = 400;
+    res.statusCode = check.statusCode || 400;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.end(JSON.stringify({ error: check.error || "Invalid stream URL" }));
     return;
@@ -287,20 +289,36 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
   });
 
   try {
-    const upstream = await fetch(check.parsed.toString(), {
-      method: req.method === "HEAD" ? "HEAD" : "GET",
-      headers: outboundHeaders,
-      redirect: "follow",
-      signal: controller.signal,
-    });
-
-    if (upstream.url && upstream.url !== check.parsed.toString()) {
-      const redirectCheck = await validatePublicStreamUrl(upstream.url);
-      if (!redirectCheck.ok) {
-        res.statusCode = 403;
-        res.end("Blocked unsafe stream redirect");
+    let currentUrl = check.parsed.toString();
+    let upstream: Response | null = null;
+    for (let hop = 0; hop < 5; hop += 1) {
+      const hopCheck = await validatePublicStreamUrl(currentUrl);
+      if (!hopCheck.ok || !hopCheck.parsed) {
+        res.statusCode = hopCheck.statusCode || 403;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ error: hopCheck.error || "Blocked unsafe stream redirect" }));
         return;
       }
+      upstream = await fetch(hopCheck.parsed.toString(), {
+        method: req.method === "HEAD" ? "HEAD" : "GET",
+        headers: outboundHeaders,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const location = upstream.headers.get("location");
+        if (!location) break;
+        currentUrl = new URL(location, hopCheck.parsed.toString()).toString();
+        continue;
+      }
+      break;
+    }
+
+    if (!upstream) {
+      res.statusCode = 502;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ error: "No upstream stream response received" }));
+      return;
     }
 
     if (!upstream.ok && upstream.status !== 206) {
@@ -310,7 +328,7 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
       return;
     }
 
-    const finalUrl = upstream.url || check.parsed.toString();
+    const finalUrl = currentUrl || check.parsed.toString();
     const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
     const contentLengthHeader = upstream.headers.get("content-length");
     const contentLengthNum = contentLengthHeader ? parseInt(contentLengthHeader, 10) : NaN;
