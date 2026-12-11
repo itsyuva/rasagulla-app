@@ -11,6 +11,9 @@ const USER_AGENT =
 const EXTRACTION_WATCHDOG_MS = 8000;
 
 const KNOWN_EMBED_HOST_PATTERNS = [
+  /playallu\.xyz/i,
+  /abyssplayer\.com|abysscdn\.com/i,
+  /youtube\.com|youtu\.be|youtube-nocookie\.com/i,
   /luplaylu\.com/i,
   /lulustream\./i,
   /luluvdo\./i,
@@ -121,9 +124,8 @@ function isIptvPlaylistUrl(url) {
 function isLivePlatformUrl(url) {
   const s = String(url || "");
   return (
-    /(?:youtube\.com\/(?:live\/|watch\?.*live|@[^/]+\/live)|youtu\.be\/)/i.test(s) ||
-    /(?:twitch\.tv\/[a-zA-Z0-9_]+|kick\.com\/[a-zA-Z0-9_-]+)/i.test(s) ||
-    /live\d*channel|watch-live-stream/i.test(s)
+    /youtube\.com\/(?:live\/|watch\?.*live|@[^/]+\/live)/i.test(s) ||
+    /(?:twitch\.tv\/[a-zA-Z0-9_]+|kick\.com\/[a-zA-Z0-9_-]+)/i.test(s)
   );
 }
 
@@ -228,12 +230,16 @@ function extractPageMetadata(html, targetUrl, unpackedText = "", fallbackIndex =
   }
 
   const titleTag = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "";
+  const metaDesc =
+    (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i) || [])[1] ||
+    "";
 
   // Also check JSON-LD VideoObject name
   const jsonLdName =
     (html.match(/"@type"\s*:\s*"VideoObject"[\s\S]{0,600}?"name"\s*:\s*"([^"]+)"/i) || [])[1] || "";
 
-  const orderedCandidates = [ogTitle, semanticH1, ...h1Candidates, jsonLdName, titleTag];
+  const orderedCandidates = [ogTitle, semanticH1, ...h1Candidates, jsonLdName, titleTag, metaDesc];
   let title = "";
   let needsUserTitle = false;
 
@@ -339,7 +345,11 @@ function extractStreamUrlsFromText(text, baseUrl) {
 
   const pushUrl = (raw, qualityHint = "HD", kindHint = "") => {
     if (!raw) return;
-    let clean = String(raw).trim().replace(/^["']|["']$/g, "").replace(/[,;)\]]+$/, "");
+    let clean = String(raw)
+      .replace(/[\r\n\t]+/g, "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/[,;)\]]+$/, "");
     if (clean.startsWith("//")) clean = `https:${clean}`;
     if (!/^https?:\/\//i.test(clean)) {
       try {
@@ -457,42 +467,9 @@ async function fetchTextWithTimeout(targetUrl, referer = "", timeoutMs = 6000) {
 }
 
 async function fetchHtmlSmart(targetUrl, referer = "", timeoutMs = 5500) {
-  const isTamilDhool = /tamildhool\.tech/i.test(targetUrl);
   const effectiveReferer = referer || `${getOriginSafe(targetUrl)}/`;
-  const directPromise = fetchTextWithTimeout(targetUrl, effectiveReferer, timeoutMs);
-
-  if (!isTamilDhool) {
-    const res = await directPromise;
-    return { html: res.ok ? res.text : "", finalUrl: res.finalUrl || targetUrl };
-  }
-
-  const jinaPromise = fetchTextWithTimeout(`https://r.jina.ai/${targetUrl}`, "", timeoutMs).then((r) => ({
-    ...r,
-    finalUrl: targetUrl,
-  }));
-
-  const winner = await new Promise((resolve) => {
-    let pending = 2;
-    let settled = false;
-    [directPromise, jinaPromise].forEach((p) => {
-      p.then((val) => {
-        if (!settled && val && val.ok && val.text) {
-          settled = true;
-          resolve(val);
-        }
-      })
-        .catch(() => {})
-        .finally(() => {
-          pending -= 1;
-          if (!settled && pending === 0) {
-            settled = true;
-            resolve(null);
-          }
-        });
-    });
-  });
-
-  return winner ? { html: winner.text, finalUrl: winner.finalUrl || targetUrl } : { html: "", finalUrl: targetUrl };
+  const res = await fetchTextWithTimeout(targetUrl, effectiveReferer, timeoutMs);
+  return { html: res.ok ? res.text : "", finalUrl: res.finalUrl || targetUrl };
 }
 
 /**
@@ -640,6 +617,38 @@ async function resolveKnownEmbedHost(embedUrl, parentReferer = "", deadlineMs = 
   const hostLabel = getHostLabel(embedUrl);
   const sources = [];
 
+  // YouTube VOD & Embed normalization
+  if (/youtube\.com|youtu\.be|youtube-nocookie\.com/i.test(embedUrl)) {
+    const ytMatch = embedUrl.match(
+      /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([a-zA-Z0-9_-]{11})/i
+    );
+    if (ytMatch && ytMatch[1]) {
+      const ytId = ytMatch[1];
+      const isLiveYt = /\/live(?:$|[/?#])|[?&]live=/i.test(embedUrl);
+      sources.push(
+        buildSourceObject({
+          name: isLiveYt ? "YouTube • Live HD" : "YouTube • 1080p HD",
+          url: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`,
+          type: "iframe",
+          hostPortal: "YouTube",
+          isLive: isLiveYt,
+          playerRole: "primary",
+          playerEngine: "YouTube Embed",
+          extractionStage: "stage-2-embed-host",
+        })
+      );
+      return {
+        sources,
+        title: "",
+        thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+        isLive: isLiveYt,
+        stage: "stage-2-embed-host",
+        httpOk: true,
+        httpStatus: 200,
+      };
+    }
+  }
+
   // Dailymotion fast metadata API
   if (/dailymotion\.com|dai\.ly/i.test(embedUrl)) {
     const dmMatch = embedUrl.match(/(?:\/video\/|\/embed\/video\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
@@ -671,6 +680,8 @@ async function resolveKnownEmbedHost(embedUrl, parentReferer = "", deadlineMs = 
               thumbnailUrl: data?.posters?.["720"] || data?.posters?.["480"] || "",
               isLive: Boolean(data?.mode === "live"),
               stage: "stage-2-embed-host",
+              httpOk: true,
+              httpStatus: 200,
             };
           }
         } catch {}
@@ -709,7 +720,15 @@ async function resolveKnownEmbedHost(embedUrl, parentReferer = "", deadlineMs = 
             );
           });
           if (sources.length > 0) {
-            return { sources, title: "", thumbnailUrl: "", isLive: false, stage: "stage-2-embed-host" };
+            return {
+              sources,
+              title: "",
+              thumbnailUrl: "",
+              isLive: false,
+              stage: "stage-2-embed-host",
+              httpOk: true,
+              httpStatus: 200,
+            };
           }
         } catch {}
       }
@@ -723,7 +742,15 @@ async function resolveKnownEmbedHost(embedUrl, parentReferer = "", deadlineMs = 
   const finalReferer = finalOrigin ? `${finalOrigin}/` : embedUrl;
 
   if (!html) {
-    return { sources: [], title: "", thumbnailUrl: "", isLive: false, stage: "stage-5-iframe-fallback" };
+    return {
+      sources: [],
+      title: "",
+      thumbnailUrl: "",
+      isLive: false,
+      stage: "stage-5-iframe-fallback",
+      httpOk: false,
+      httpStatus: fetched.status || 0,
+    };
   }
 
   // Vimeo avc_url HLS extraction
@@ -814,6 +841,8 @@ async function resolveKnownEmbedHost(embedUrl, parentReferer = "", deadlineMs = 
     thumbnailUrl: meta.thumbnailUrl,
     isLive: false,
     stage: sources.length > 0 ? "stage-2-embed-host" : "stage-5-iframe-fallback",
+    httpOk: Boolean(fetched.ok),
+    httpStatus: fetched.status || 200,
   };
 }
 
@@ -927,22 +956,27 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
     };
   }
 
-  // STAGE 2: Known Embed Hosts (luplaylu.com, lulustream, streamwish, filemoon, vidhide, doodstream, voe, etc.)
+  // STAGE 2: Known Embed Hosts (playallu.xyz, abyssplayer.com, YouTube VOD, luplaylu.com, lulustream, etc.)
   if (isKnownEmbedHost(cleanUrl)) {
     const res = await resolveKnownEmbedHost(cleanUrl, options.referer || "", deadlineMs);
     const sources = [...res.sources];
-    // Always append Stage 5 sandboxed iframe fallback as lowest-priority backup
-    sources.push(
-      buildSourceObject({
-        name: `${getHostLabel(cleanUrl)} • Embed Fallback`,
-        url: cleanUrl,
-        type: "iframe",
-        hostPortal: getHostLabel(cleanUrl),
-        playerRole: "backup",
-        playerEngine: "Web Embed",
-        extractionStage: "stage-5-iframe-fallback",
-      })
-    );
+    const isYouTube = /youtube\.com|youtu\.be|youtube-nocookie\.com/i.test(cleanUrl);
+    if (!isYouTube) {
+      sources.push(
+        buildSourceObject({
+          name:
+            res.sources.length === 0 && res.httpOk
+              ? `${getHostLabel(cleanUrl)} • HD Player`
+              : `${getHostLabel(cleanUrl)} • Embed Fallback`,
+          url: cleanUrl,
+          type: "iframe",
+          hostPortal: getHostLabel(cleanUrl),
+          playerRole: res.sources.length === 0 && res.httpOk ? "primary" : "backup",
+          playerEngine: "Web Embed",
+          extractionStage: "stage-5-iframe-fallback",
+        })
+      );
+    }
     return {
       sources,
       stage: res.sources.length > 0 ? "stage-2-embed-host" : "stage-5-iframe-fallback",
@@ -1056,7 +1090,7 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
       const embedCandidates = [];
       const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
       while ((m = iframeRe.exec(cleanedHtml)) !== null) {
-        let src = m[1].trim();
+        let src = m[1].replace(/[\r\n\t]+/g, "").trim();
         if (src.startsWith("//")) src = `https:${src}`;
         if (!/^https?:\/\//i.test(src)) continue;
         if (/doubleclick|googlesyndication|facebook|twitter|recaptcha|analytics|ads/i.test(src)) continue;
@@ -1065,7 +1099,7 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
       // Also inspect <a> links pointing directly to known embed hosts (e.g. 5MovieRulz / blog mirror buttons)
       const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["']/gi;
       while ((m = anchorRe.exec(cleanedHtml)) !== null) {
-        const href = m[1].trim();
+        const href = m[1].replace(/[\r\n\t]+/g, "").trim();
         if (isKnownEmbedHost(href) && !embedCandidates.includes(href)) {
           embedCandidates.push(href);
         }
@@ -1073,6 +1107,7 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
 
       const vimeoCount = embedCandidates.filter((u) => /vimeo\.com/i.test(u)).length;
       let vimeoPartCounter = 0;
+      const deadEmbedFallbacks = [];
 
       await Promise.all(
         embedCandidates.slice(0, 6).map(async (embedUrl) => {
@@ -1088,17 +1123,24 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
               );
             });
             if (sub.sources.length === 0) {
-              pushUnique(
-                buildSourceObject({
-                  name: partNum ? `Part ${partNum} (${getHostLabel(embedUrl)})` : `${getHostLabel(embedUrl)} • Embed`,
-                  url: embedUrl,
-                  type: "iframe",
-                  hostPortal: getHostLabel(embedUrl),
-                  playerRole: "backup",
-                  partNumber: partNum,
-                  extractionStage: "stage-5-iframe-fallback",
-                })
-              );
+              const fb = buildSourceObject({
+                name: partNum
+                  ? `Part ${partNum} (${getHostLabel(embedUrl)})`
+                  : sub.httpOk
+                  ? `${getHostLabel(embedUrl)} • HD Player`
+                  : `${getHostLabel(embedUrl)} • Embed`,
+                url: embedUrl,
+                type: "iframe",
+                hostPortal: getHostLabel(embedUrl),
+                playerRole: sub.httpOk ? "primary" : "backup",
+                partNumber: partNum,
+                extractionStage: "stage-5-iframe-fallback",
+              });
+              if (sub.httpOk) {
+                pushUnique(fb);
+              } else {
+                deadEmbedFallbacks.push(fb);
+              }
             }
           } else if (depth + 1 < 2) {
             const nested = await resolveUniversalStreams(embedUrl, {
@@ -1111,6 +1153,10 @@ async function resolveUniversalStreams(targetUrl, options = {}) {
           }
         })
       );
+
+      if (sources.length === 0 && deadEmbedFallbacks.length > 0) {
+        deadEmbedFallbacks.forEach((s) => pushUnique(s));
+      }
     }
   }
 

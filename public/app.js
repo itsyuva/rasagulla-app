@@ -588,7 +588,7 @@ function hasNewEpisodeForShow(showName) {
   );
 }
 
-// 100% Verified HTTP-200 Official Posters & Unified Multi-Season Catalog (Silent Mirror Failover)
+// Verified HTTP-200 Official Posters & Unified Multi-Season Catalog (Silent Mirror Failover)
 const SHOW_METADATA = {
   "Bigg Boss Tamil": {
     id: "Bigg Boss Tamil",
@@ -597,19 +597,33 @@ const SHOW_METADATA = {
     tagline: "Vijay Sethupathi • 24/7 Live & Daily Episodes",
     eyebrow: "SEASON 10 · VIJAY SETHUPATHI",
     badge: "Vijay TV • 24/7 Live & S10",
-    poster: "https://www.1tamilcrow.net/wp-content/uploads/2026/09/biggboss10-768x432.jpg",
+    poster: "https://arivumani.net/wp-content/uploads/2026/09/bigg-boss-live--230x150.jpg",
     accent: "#FF3B30",
     seasons: [
       {
         id: "s10",
         label: "Season 10",
-        categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/",
-        mirrorUrls: ["https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/"],
+        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+        mirrorUrls: [
+          "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
+        ],
         year: "2026",
       },
-      { id: "s9", label: "Season 9", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-season-9/", mirrorUrls: [], year: "2025" },
-      { id: "s8", label: "Season 8", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-season-8/", mirrorUrls: [], year: "2024" },
-      { id: "s7", label: "Season 7", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-7-live/", mirrorUrls: [], year: "2023" },
+      {
+        id: "s9",
+        label: "Season 9",
+        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-9/",
+        mirrorUrls: [],
+        year: "2025",
+      },
+      {
+        id: "bb_common",
+        label: "Common Man Specials",
+        categoryUrl: "https://arivumani.net/categories/bigg-boss-the-common-man/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   "Super Singer Season 12": {
@@ -619,13 +633,30 @@ const SHOW_METADATA = {
     tagline: "Anirudh Ravichander • Musical Battle Season 12",
     eyebrow: "SEASON 12 · ANIRUDH RAVICHANDER",
     badge: "Vijay TV • Season 12",
-    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F05%2Fssj11.jpg&w=540&q=82",
+    poster: "https://arivumani.net/wp-content/uploads/2026/11/sss12.jpg-230x150.webp",
     accent: "#00E5FF",
     seasons: [
-      { id: "ss12_p1", label: "Season 12", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/", mirrorUrls: [], year: "2026" },
-      { id: "ss12_p2", label: "Season 12 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/page/2/", mirrorUrls: [], year: "2026" },
-      { id: "ssj_11", label: "Super Singer Jr 11", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/", mirrorUrls: [], year: "2026" },
-      { id: "ss_10", label: "Super Singer 10", categoryUrl: "https://www.1tamilcrow.net/category/super-singer-10/", mirrorUrls: [], year: "2025" },
+      {
+        id: "ss12_p1",
+        label: "Season 12 (Latest)",
+        categoryUrl: "https://arivumani.net/categories/super-singer-s12/",
+        mirrorUrls: ["https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/"],
+        year: "2026",
+      },
+      {
+        id: "ss_11",
+        label: "Super Singer 11",
+        categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
+        mirrorUrls: [],
+        year: "2025",
+      },
+      {
+        id: "ssj_11",
+        label: "Super Singer Jr 11",
+        categoryUrl: "https://arivumani.net/categories/super-singer-junior-11/",
+        mirrorUrls: ["https://tamildhool.online/vijay-tv/vijay-tv-show/super-singer-junior-s11/"],
+        year: "2026",
+      },
     ],
   },
   "Second Love": {
@@ -635,11 +666,23 @@ const SHOW_METADATA = {
     tagline: "Samantha • Vijay TV Romantic Reality Show",
     eyebrow: "VIJAY TV · SAMANTHA",
     badge: "Vijay TV • Show",
-    poster: "",
+    poster: "https://arivumani.net/wp-content/uploads/2026/07/2nd-love-230x150.jpg",
     accent: "#FF4D94",
     seasons: [
-      { id: "sl_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/", mirrorUrls: [], year: "2026" },
-      { id: "sl_p2", label: "Older Episodes", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/", mirrorUrls: [], year: "2026" },
+      {
+        id: "sl_p1",
+        label: "Latest Episodes",
+        categoryUrl: "https://arivumani.net/categories/second-love/",
+        mirrorUrls: [],
+        year: "2026",
+      },
+      {
+        id: "sl_p2",
+        label: "Older Episodes (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/second-love/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   "SaReGaMaPa Seniors": {
@@ -649,11 +692,30 @@ const SHOW_METADATA = {
     tagline: "Ilaiyaraaja • Zee Tamil Classic Vocal Showdown",
     eyebrow: "ZEE TAMIL · ILAIYARAAJA",
     badge: "Zee Tamil • Seniors",
-    poster: "",
+    poster: "https://arivumani.net/wp-content/uploads/2026/10/images-3-230x150.jpeg",
     accent: "#FFB300",
     seasons: [
-      { id: "srgmp_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/", mirrorUrls: [], year: "2026" },
-      { id: "srgmp_p2", label: "Older Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/page/2/", mirrorUrls: [], year: "2026" },
+      {
+        id: "srgmp_s6",
+        label: "Season 6 (Latest)",
+        categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s6/",
+        mirrorUrls: [],
+        year: "2026",
+      },
+      {
+        id: "srgmp_s5",
+        label: "Season 5",
+        categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s5/",
+        mirrorUrls: [],
+        year: "2025",
+      },
+      {
+        id: "srgmp_lc5",
+        label: "Little Champs S5",
+        categoryUrl: "https://arivumani.net/categories/saregamapa-little-champs-s5/",
+        mirrorUrls: [],
+        year: "2025",
+      },
     ],
   },
   "Tamizha Tamizha S3": {
@@ -663,11 +725,26 @@ const SHOW_METADATA = {
     tagline: "Suriya • Zee Tamil High-Impact Social Debates",
     eyebrow: "SEASON 3 · SURIYA",
     badge: "Zee Tamil • Season 3",
-    poster: "",
+    poster: "https://arivumani.net/wp-content/uploads/2025/10/Tamizha-Tamizha-S3-12-10-2025-230x150.webp",
     accent: "#38BDF8",
     seasons: [
-      { id: "tt3_p1", label: "Season 3", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/", mirrorUrls: [], year: "2026" },
-      { id: "tt3_p2", label: "Season 3 (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/", mirrorUrls: [], year: "2026" },
+      {
+        id: "tt3_p1",
+        label: "Season 3 (Latest)",
+        categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/",
+        mirrorUrls: [
+          "https://tamildhool.online/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+          "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/tamizha-tamizha/",
+        ],
+        year: "2026",
+      },
+      {
+        id: "tt3_p2",
+        label: "Season 3 (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   "Tamil Idol": {
@@ -677,11 +754,23 @@ const SHOW_METADATA = {
     tagline: "A.R. Rahman • Sony Vizha Premier Singing Arena",
     eyebrow: "SONY VIZHA · A.R. RAHMAN",
     badge: "Sony Vizha • Music",
-    poster: "",
+    poster: "https://i.ytimg.com/vi/YRAmpYpc6_U/hqdefault.jpg",
     accent: "#A855F7",
     seasons: [
-      { id: "ti_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/", mirrorUrls: [], year: "2026" },
-      { id: "ti_p2", label: "Older Episodes", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/page/2/", mirrorUrls: [], year: "2026" },
+      {
+        id: "ti_p1",
+        label: "Full Episodes",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLUNoh9IdYwmQ",
+        mirrorUrls: ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I"],
+        year: "2026",
+      },
+      {
+        id: "ti_p2",
+        label: "Auditions & Performances",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I",
+        mirrorUrls: ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLCYO7Y7_mTMI"],
+        year: "2026",
+      },
     ],
   },
   "Cooku with Comali": {
@@ -691,18 +780,26 @@ const SHOW_METADATA = {
     tagline: "Vadivelu • Non-Stop Kitchen Comedy Madness",
     eyebrow: "SEASON 7 · VADIVELU",
     badge: "Vijay TV • Season 7",
-    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F04%2Fcwc7.jpg&w=540&q=82",
+    poster: "https://arivumani.net/wp-content/uploads/2026/04/COOKU-WITH-COMALI-230x150.webp",
     accent: "#FF7A00",
     seasons: [
       {
         id: "cwc_s7",
         label: "Season 7",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-        mirrorUrls: ["https://www.1tamilcrow.net/category/cooku-with-comali-season-7/"],
+        categoryUrl: "https://arivumani.net/categories/cooku-with-comali-season-7/",
+        mirrorUrls: [
+          "https://tamildhool.online/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/cooku-with-comali/",
+        ],
         year: "2026",
       },
-      { id: "cwc_s6", label: "Season 6", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/cooku-with-comali/", mirrorUrls: [], year: "2025" },
-      { id: "cwc_s5", label: "Season 5", categoryUrl: "https://www.1tamilcrow.net/category/season-5-cooku-with-comali/", mirrorUrls: [], year: "2024" },
+      {
+        id: "cwc_archive",
+        label: "Earlier Seasons",
+        categoryUrl: "https://arivumani.net/categories/cooku-with-comali/",
+        mirrorUrls: [],
+        year: "2025",
+      },
     ],
   },
   "Neeya Naana": {
@@ -712,18 +809,26 @@ const SHOW_METADATA = {
     tagline: "Kamal Haasan • Iconic Unfiltered Social Debates",
     eyebrow: "VIJAY TV · KAMAL HAASAN",
     badge: "Vijay TV • Debates",
-    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2025%2F07%2Fnn.jpg&w=540&q=82",
+    poster: "https://arivumani.net/wp-content/uploads/2025/11/neeja-nana-230x150.webp",
     accent: "#60A5FA",
     seasons: [
       {
         id: "nn_2026",
-        label: "2026 Debates",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
-        mirrorUrls: ["https://www.1tamilcrow.net/category/neeya-naana-2/"],
+        label: "2026 Latest Debates",
+        categoryUrl: "https://arivumani.net/categories/neeya-naana/",
+        mirrorUrls: [
+          "https://tamildhool.online/vijay-tv/vijay-tv-show/neeya-naana/",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/neeya-naana/",
+        ],
         year: "2026",
       },
-      { id: "nn_2026_p2", label: "2026 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/", mirrorUrls: [], year: "2026" },
-      { id: "nn_classic", label: "Classic Archive", categoryUrl: "https://www.1tamilcrow.net/category/neeya-naana-2/", mirrorUrls: [], year: "2024" },
+      {
+        id: "nn_2026_p2",
+        label: "2026 Debates (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/neeya-naana/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   "Dance Jodi Dance": {
@@ -732,11 +837,26 @@ const SHOW_METADATA = {
     channel: "Zee Tamil",
     tagline: "Zee Tamil • High-Octane Dance Competition",
     badge: "Zee Tamil • Dance",
-    poster: "",
+    poster: "https://arivumani.net/wp-content/uploads/2026/08/djd-230x150.webp",
     accent: "#F43F5E",
     seasons: [
-      { id: "djd_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/", year: "2026" },
-      { id: "djd_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/", year: "2026" },
+      {
+        id: "djd_p1",
+        label: "Latest Episodes",
+        categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/",
+        mirrorUrls: [
+          "https://tamildhool.online/zee-tamil/zee-tamil-show/dance-jodi-dance/",
+          "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/dance-jodi-dance/",
+        ],
+        year: "2026",
+      },
+      {
+        id: "djd_p2",
+        label: "Older Episodes (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   "Celebrity MasterChef Tamil": {
@@ -745,11 +865,23 @@ const SHOW_METADATA = {
     channel: "Sony Vizha",
     tagline: "Culinary Battles • High-Heat Kitchen Drama",
     badge: "Sony Vizha • 2026 HD",
-    poster: "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F10%2Fchef.jpg&w=540&q=82",
+    poster: "https://i.ytimg.com/vi/gHXYs5Tjnxs/hqdefault.jpg",
     accent: "#FF8A00",
     seasons: [
-      { id: "cmc_s1", label: "Season 1 (Latest)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/", year: "2026" },
-      { id: "cmc_s1_p2", label: "Season 1 (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/page/2/", year: "2026" },
+      {
+        id: "cmc_s1",
+        label: "Season 1 (Full Episodes)",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLMe34SE8ZYjE",
+        mirrorUrls: [],
+        year: "2026",
+      },
+      {
+        id: "cmc_clips",
+        label: "Kitchen Highlights & Challenges",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLS5EjVKHs7Eo",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
 };
@@ -927,14 +1059,14 @@ function renderSpriteLoop(spriteUrl, mode = "paused", rimGlow = "") {
   `;
 }
 
-// Exact 2026 Initial Episodes from VijayTvRepository.kt (lines 176-426)
+// Verified 2026 Initial Episodes & Movies across all 10 shows (replaced immediately by live /api/catalog sync)
 const INITIAL_EPISODES = [
   {
     id: "bb-live-24x7-main",
     showName: "Bigg Boss Tamil",
     title: "Watch Live Stream: Bigg Boss Tamil Season 10 24/7",
     date: "24/7 LIVE • 1080P HD",
-    thumbnailUrl: "https://www.1tamilcrow.net/wp-content/uploads/2026/09/bigg-boss-season-10-live-2026-768x432-1-420x237.jpg",
+    thumbnailUrl: SHOW_METADATA["Bigg Boss Tamil"].poster,
     episodePageUrl: "https://newcdn.tamils.click/live1channel/index.m3u8",
     seasonNumber: 10,
     isLiveStream: true,
@@ -950,113 +1082,103 @@ const INITIAL_EPISODES = [
     isLiveStream: true,
   },
   {
-    id: "bb-ep-day66",
+    id: "bb-ep-latest",
     showName: "Bigg Boss Tamil",
-    title: "Bigg Boss 10 Tamil 11-11-2026 | Episode 67 : Day 66 – Vijay TV Show",
-    date: "11-11-2026 • Day 66",
+    title: "Bigg Boss Day 99 — 10-12-2026",
+    date: "10-12-2026 • Day 99",
     thumbnailUrl: SHOW_METADATA["Bigg Boss Tamil"].poster,
-    episodePageUrl: "https://www.1tamilcrow.net/bigg-boss-10-tamil-11-11-2026-episode-67-day-66/",
+    episodePageUrl: "https://arivumani.net/bigg-boss-day-99-10-12-2026-all-promo/",
     seasonNumber: 10,
     isLiveStream: false,
   },
   {
-    id: "bb-ep-day65",
-    showName: "Bigg Boss Tamil",
-    title: "Bigg Boss 10 Tamil 10-11-2026 | Episode 66 : Day 65 – Vijay TV Show",
-    date: "10-11-2026 • Day 65",
-    thumbnailUrl: SHOW_METADATA["Bigg Boss Tamil"].poster,
-    episodePageUrl: "https://www.1tamilcrow.net/bigg-boss-10-tamil-10-11-2026-episode-66-day-65/",
-    seasonNumber: 10,
-    isLiveStream: false,
-  },
-  {
-    id: "mc-ep-11-11-2026",
-    showName: "Celebrity MasterChef Tamil",
-    title: "Celebrity Master Chef Tamil | 11-11-2026 | Sony Vizha Show",
-    date: "11-11-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Celebrity MasterChef Tamil"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/celebrity-master-chef-tamil-11-11-2026-sony-vizha-show/",
-    seasonNumber: 1,
-    isLiveStream: false,
-  },
-  {
-    id: "mc-ep-10-11-2026",
-    showName: "Celebrity MasterChef Tamil",
-    title: "Celebrity Master Chef Tamil | 10-11-2026 | Sony Vizha Show",
-    date: "10-11-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Celebrity MasterChef Tamil"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/celebrity-master-chef-tamil-10-11-2026-sony-vizha-show/",
-    seasonNumber: 1,
-    isLiveStream: false,
-  },
-  {
-    id: "mc-ep-09-11-2026",
-    showName: "Celebrity MasterChef Tamil",
-    title: "Celebrity Master Chef Tamil | 09-11-2026 | Sony Vizha Show",
-    date: "09-11-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Celebrity MasterChef Tamil"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/celebrity-master-chef-tamil-09-11-2026-sony-vizha-show/",
-    seasonNumber: 1,
-    isLiveStream: false,
-  },
-  {
-    id: "cwc-ep-nonstop",
-    showName: "Cooku with Comali",
-    title: "Cooku with Comali S7 | Non Stop Laughs | 30-08-2026 Vijay Tv Show",
-    date: "30-08-2026 • S7 Special",
-    thumbnailUrl: SHOW_METADATA["Cooku with Comali"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/cooku-with-comali-s7-non-stop-laughs-30-08-2026-vijay-tv-show/",
-    seasonNumber: 7,
-    isLiveStream: false,
-  },
-  {
-    id: "cwc-ep-finale",
-    showName: "Cooku with Comali",
-    title: "Cooku with Comali S7 | Grand Finale Showdown | 30-08-2026 Vijay Tv Show",
-    date: "30-08-2026 • Grand Finale",
-    thumbnailUrl: SHOW_METADATA["Cooku with Comali"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/cooku-with-comali-s7-grand-finale-30-08-2026-vijay-tv-show/",
-    seasonNumber: 7,
-    isLiveStream: false,
-  },
-  {
-    id: "ss-ep-07-11-2026",
+    id: "ss-ep-latest",
     showName: "Super Singer Season 12",
-    title: "Super Singer Junior | 07-11-2026 | Vijay Tv Show",
-    date: "07-11-2026 • 1080p HD",
+    title: "Super Singer Season 12 — 06-12-2026",
+    date: "06-12-2026 • 1080p HD",
     thumbnailUrl: SHOW_METADATA["Super Singer Season 12"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/super-singer-junior-07-11-2026-vijay-tv-show/",
+    episodePageUrl: "https://arivumani.net/video/super-singer-season-12-06-12-2026-vijay-tv-show/",
     seasonNumber: 12,
     isLiveStream: false,
   },
   {
-    id: "ss-ep-01-11-2026",
-    showName: "Super Singer Season 12",
-    title: "Super Singer Junior | 01-11-2026 | Vijay Tv Show",
-    date: "01-11-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Super Singer Season 12"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/super-singer-junior-01-11-2026-vijay-tv-show/",
-    seasonNumber: 12,
+    id: "sl-ep-latest",
+    showName: "Second Love",
+    title: "Second Love — Grand Final Episode",
+    date: "GRAND FINAL • 1080p HD",
+    thumbnailUrl: SHOW_METADATA["Second Love"].poster,
+    episodePageUrl: "https://arivumani.net/video/second-love-grand-final-episode-vijay-tv-show/",
+    seasonNumber: 1,
     isLiveStream: false,
   },
   {
-    id: "nn-ep-01-11-2026",
+    id: "srgmp-ep-latest",
+    showName: "SaReGaMaPa Seniors",
+    title: "SaReGaMaPa Seniors — 06-12-2026",
+    date: "06-12-2026 • 1080p HD",
+    thumbnailUrl: SHOW_METADATA["SaReGaMaPa Seniors"].poster,
+    episodePageUrl: "https://arivumani.net/video/saregamapa-seniors-06-12-2026-zee-tamil-show/",
+    seasonNumber: 6,
+    isLiveStream: false,
+  },
+  {
+    id: "tt3-ep-latest",
+    showName: "Tamizha Tamizha S3",
+    title: "Tamizha Tamizha S3 — 06-12-2026",
+    date: "06-12-2026 • 1080p HD",
+    thumbnailUrl: SHOW_METADATA["Tamizha Tamizha S3"].poster,
+    episodePageUrl: "https://arivumani.net/video/tamizha-tamizha-s3-06-12-2026-zee-tamil-show/",
+    seasonNumber: 3,
+    isLiveStream: false,
+  },
+  {
+    id: "ti-ep-latest",
+    showName: "Tamil Idol",
+    title: "Blockbuster Diwali Special - Part 1 | Tamil Idol | Ep 5",
+    date: "Ep 5 • 1080p HD",
+    thumbnailUrl: SHOW_METADATA["Tamil Idol"].poster,
+    episodePageUrl: "https://www.youtube.com/watch?v=YRAmpYpc6_U",
+    seasonNumber: 1,
+    isLiveStream: false,
+  },
+  {
+    id: "cwc-ep-latest",
+    showName: "Cooku with Comali",
+    title: "Cooku with Comali S7 — 23-08-2026",
+    date: "23-08-2026 • S7",
+    thumbnailUrl: SHOW_METADATA["Cooku with Comali"].poster,
+    episodePageUrl: "https://arivumani.net/video/cooku-with-comali-s7-23-08-2026-vijay-tv-show/",
+    seasonNumber: 7,
+    isLiveStream: false,
+  },
+  {
+    id: "nn-ep-latest",
     showName: "Neeya Naana",
-    title: "Neeya Naana | 01-11-2026 | Vijay Tv Show",
-    date: "01-11-2026 • 1080p HD",
+    title: "Neeya Naana — 06-12-2026",
+    date: "06-12-2026 • 1080p HD",
     thumbnailUrl: SHOW_METADATA["Neeya Naana"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/neeya-naana-01-11-2026-vijay-tv-show/",
+    episodePageUrl: "https://arivumani.net/video/neeya-naana-06-12-2026-vijay-tv-show/",
     seasonNumber: 2026,
     isLiveStream: false,
   },
   {
-    id: "nn-ep-25-10-2026",
-    showName: "Neeya Naana",
-    title: "Neeya Naana | 25-10-2026 | Vijay Tv Show",
-    date: "25-10-2026 • 1080p HD",
-    thumbnailUrl: SHOW_METADATA["Neeya Naana"].poster,
-    episodePageUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/neeya-naana-25-10-2026-vijay-tv-show/",
-    seasonNumber: 2026,
+    id: "djd-ep-latest",
+    showName: "Dance Jodi Dance",
+    title: "Dance Jodi Dance — 20-09-2026",
+    date: "20-09-2026 • 1080p HD",
+    thumbnailUrl: SHOW_METADATA["Dance Jodi Dance"].poster,
+    episodePageUrl: "https://arivumani.net/video/dance-jodi-dance-20-09-2026-zee-tamil-show-2/",
+    seasonNumber: 1,
+    isLiveStream: false,
+  },
+  {
+    id: "mc-ep-latest",
+    showName: "Celebrity MasterChef Tamil",
+    title: "Pair Challenge | Celebrity Master Chef - Tamil | Ep 32",
+    date: "Ep 32 • 1080p HD",
+    thumbnailUrl: SHOW_METADATA["Celebrity MasterChef Tamil"].poster,
+    episodePageUrl: "https://www.youtube.com/watch?v=gHXYs5Tjnxs",
+    seasonNumber: 1,
     isLiveStream: false,
   },
 ];
@@ -1064,36 +1186,36 @@ const INITIAL_EPISODES = [
 // Initial active 2026 Tamil movies (replaced immediately by live /api/catalog sync)
 const INITIAL_MOVIES = [
   {
-    id: "mov-maaya-oviyan",
-    title: "Maaya Oviyan (2026) HDRip [Tamil]",
+    id: "mov-john-doe",
+    title: "John Doe (2026) HDRip [Tamil]",
     languageAndYear: "2026 • HDRip",
     qualityBadge: "HDRip 1080p",
-    posterUrl: "https://www.5movierulz.dentist/uploads/Maaya-Oviyan-Tamil.jpg",
-    moviePageUrl: "https://www.5movierulz.dentist/maaya-oviyan-2026-hdrip-tamil-7765.html",
+    posterUrl: "https://www.5movierulz.training/uploads/John-Doe-Tamil.jpg",
+    moviePageUrl: "https://www.5movierulz.training/john-doe-2026-hdrip-tamil-7890.html",
   },
   {
-    id: "mov-ranabaali",
-    title: "Ranabaali (2026) HDRip [Tamil]",
+    id: "mov-niram",
+    title: "Niram (2026) HDRip [Tamil]",
     languageAndYear: "2026 • HDRip",
     qualityBadge: "HDRip 1080p",
-    posterUrl: "https://www.5movierulz.dentist/uploads/Ranabaali-Tamil.jpg",
-    moviePageUrl: "https://www.5movierulz.dentist/ranabaali-2026-hdrip-tamil-7763.html",
+    posterUrl: "https://www.5movierulz.training/uploads/Niram-Tamil.jpg",
+    moviePageUrl: "https://www.5movierulz.training/niram-2026-hdrip-tamil-7886.html",
   },
   {
-    id: "mov-sandakari",
-    title: "Sandakari (2026) HDRip [Tamil]",
+    id: "mov-bouma",
+    title: "Bouma (2026) HDRip [Tamil]",
     languageAndYear: "2026 • HDRip",
     qualityBadge: "HDRip 1080p",
-    posterUrl: "https://www.5movierulz.dentist/uploads/Sandakari-Tamil.jpg",
-    moviePageUrl: "https://www.5movierulz.dentist/sandakari-2026-hdrip-tamil-7757.html",
+    posterUrl: "https://www.5movierulz.training/uploads/Bouma-Tamil.jpg",
+    moviePageUrl: "https://www.5movierulz.training/bouma-2026-hdrip-tamil-7881.html",
   },
   {
-    id: "mov-adaikalam",
-    title: "Adaikalam (2026) HDRip [Tamil]",
+    id: "mov-singgaramm",
+    title: "Singgaramm (2026) HDRip [Tamil]",
     languageAndYear: "2026 • HDRip",
     qualityBadge: "HDRip 1080p",
-    posterUrl: "https://www.5movierulz.dentist/uploads/Adaikalam-Tamil.jpg",
-    moviePageUrl: "https://www.5movierulz.dentist/adaikalam-2026-hdrip-tamil-7736.html",
+    posterUrl: "https://www.5movierulz.training/uploads/Singgaramm-Tamil.jpg",
+    moviePageUrl: "https://www.5movierulz.training/singgaramm-2026-hdrip-tamil-7873.html",
   },
 ];
 
@@ -1294,10 +1416,12 @@ function resolveDirectScrapedImageUrl(rawUrl) {
     const refOrigin = /1tamilcrow/i.test(normalized)
       ? "https://www.1tamilcrow.net/"
       : /5movierulz/i.test(normalized)
-      ? "https://www.5movierulz.dentist/"
+      ? "https://www.5movierulz.training/"
       : /arivumani/i.test(normalized)
-      ? "https://www.arivumani.net/"
-      : "https://www.tamildhool.tech/";
+      ? "https://arivumani.net/"
+      : /tamildhool/i.test(normalized)
+      ? "https://tamildhool.online/"
+      : "https://arivumani.net/";
     return `/api/image?url=${encodeURIComponent(normalized)}&ref=${encodeURIComponent(refOrigin)}`;
   }
   return normalized;
@@ -3981,7 +4105,7 @@ function renderPlayerModal() {
           autoplay
         ></video>
         <div id="rasagulla-brightness-veil" class="player-brightness-veil" style="opacity:${veilOpacity.toFixed(2)};"></div>
-        <div id="rasagulla-iframe-slot" style="display:none; position:absolute; inset:0; width:100%; height:100%;"></div>
+        <div id="rasagulla-iframe-slot" style="display:none; position:absolute; inset:0; width:100%; height:100%; z-index:6;"></div>
         <div id="rasagulla-gesture-badge-slot"></div>
         <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:8;">
           ${renderPlayerStageStatusMarkup()}
@@ -3989,7 +4113,7 @@ function renderPlayerModal() {
         ${renderFailoverTelemetryPillMarkup()}
       </div>
 
-      <div class="player-hud-overlay ${p.hudVisible ? "" : "hud-hidden"}" id="rasagulla-player-hud">
+      <div class="player-hud-overlay ${p.hudVisible ? "" : "hud-hidden"} ${p.sources[p.activeSourceIndex]?.type === "iframe" ? "iframe-mode" : ""}" id="rasagulla-player-hud">
         ${renderPlayerHudMarkup()}
       </div>
 
@@ -4088,7 +4212,8 @@ function updatePlayerHudInPlace() {
     const prevFocusId =
       document.activeElement?.getAttribute("data-focus-id") ||
       document.querySelector("#rasagulla-player-hud .tv-focused")?.getAttribute("data-focus-id");
-    hudEl.className = `player-hud-overlay ${state.player.hudVisible ? "" : "hud-hidden"}`;
+    const activeSrc = state.player.sources[state.player.activeSourceIndex];
+    hudEl.className = `player-hud-overlay ${state.player.hudVisible ? "" : "hud-hidden"} ${activeSrc?.type === "iframe" ? "iframe-mode" : ""}`;
     hudEl.innerHTML = renderPlayerHudMarkup();
     if (prevFocusId) {
       const restored = hudEl.querySelector(`[data-focus-id="${CSS.escape(prevFocusId)}"]`);
@@ -4195,7 +4320,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
     }
   }, 8000);
 
-  const targetUrl = mediaItem.episodePageUrl || mediaItem.moviePageUrl || "";
+  const targetUrl = mediaItem.episodePageUrl || mediaItem.moviePageUrl || mediaItem.url || "";
   const resolved = await resolveStreamWithCache(targetUrl, mediaItem.title || mediaItem.showName || "");
   clearTimeout(stage2Timer);
   clearTimeout(state.player.extractionWatchdogTimer);
@@ -4396,10 +4521,10 @@ function mountActiveStreamSource() {
         <iframe
           id="rasagulla-iframe-player"
           src="${escapeAttr(srcObj.url)}"
-          sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups allow-popups-to-escape-sandbox"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowfullscreen
-          referrerpolicy="no-referrer"
+          referrerpolicy="strict-origin-when-cross-origin"
           style="width:100%; height:100%; border:none;"
         ></iframe>
       `;
@@ -5169,6 +5294,8 @@ window.__onVideoTouchEnd = function () {
 };
 
 window.__onVideoStageTap = function (event) {
+  const activeSrc = state.player.sources[state.player.activeSourceIndex];
+  if (activeSrc?.type === "iframe") return;
   const now = Date.now();
   const rect = event.currentTarget.getBoundingClientRect();
   const relX = (event.clientX - rect.left) / Math.max(1, rect.width);
@@ -6222,7 +6349,12 @@ window.__quickPlayClusterIndex = async function (idx) {
       if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
         data = await window.RasagullaExtractor.scrapeShowEpisodesPage(catUrl, char.targetShow);
       } else {
-        const res = await fetch(`/api/catalog?url=${encodeURIComponent(catUrl)}`);
+        const s0 = meta?.seasons?.[0];
+        const params = new URLSearchParams({ url: catUrl });
+        if (Array.isArray(s0?.mirrorUrls) && s0.mirrorUrls.length > 0) {
+          params.set("mirrors", s0.mirrorUrls.join("|"));
+        }
+        const res = await fetch(`/api/catalog?${params.toString()}`);
         data = await res.json();
       }
       const ep = Array.isArray(data.episodes) ? data.episodes[0] : null;

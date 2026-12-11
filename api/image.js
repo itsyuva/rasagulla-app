@@ -128,14 +128,14 @@ function resolveReferer(rawUrl, explicitRef) {
       return `${new URL(explicitRef).origin}/`;
     } catch {}
   }
-  if (/tamildhool/i.test(rawUrl)) return "https://www.tamildhool.tech/";
-  if (/5movierulz/i.test(rawUrl)) return "https://www.5movierulz.green/";
+  if (/tamildhool/i.test(rawUrl)) return "https://tamildhool.online/";
+  if (/5movierulz/i.test(rawUrl)) return "https://www.5movierulz.training/";
   if (/1tamilcrow/i.test(rawUrl)) return "https://www.1tamilcrow.net/";
-  if (/arivumani/i.test(rawUrl)) return "https://www.arivumani.net/";
+  if (/arivumani/i.test(rawUrl)) return "https://arivumani.net/";
   try {
     return `${new URL(rawUrl).origin}/`;
   } catch {
-    return "https://www.tamildhool.tech/";
+    return "https://arivumani.net/";
   }
 }
 

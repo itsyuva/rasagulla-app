@@ -1,24 +1,19 @@
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-// 100% Verified HTTP-200 High-Res Official Show Posters (Mirrors VijayTvRepository.kt)
+// Verified HTTP-200 High-Res Show Posters (Arivumani / YouTube / Image Proxy safe)
 const POSTERS = {
-  biggBoss: "https://www.1tamilcrow.net/wp-content/uploads/2026/09/biggboss10-768x432.jpg",
-  biggBossLive:
-    "https://www.1tamilcrow.net/wp-content/uploads/2026/09/bigg-boss-season-10-live-2026-768x432-1-420x237.jpg",
-  masterchef:
-    "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F10%2Fchef.jpg&w=540&q=82",
-  cooku:
-    "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F04%2Fcwc7.jpg&w=540&q=82",
-  superSinger:
-    "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2026%2F05%2Fssj11.jpg&w=540&q=82",
-  neeyaNaana:
-    "https://wsrv.nl/?url=https%3A%2F%2Fwww.tamildhool.tech%2Fwp-content%2Fuploads%2F2025%2F07%2Fnn.jpg&w=540&q=82",
-  secondLove: "",
-  danceJodi: "",
-  saregama: "",
-  tamizha: "",
-  tamilIdol: "",
+  biggBoss: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F09%2Fbigg-boss-live--230x150.jpg&ref=https%3A%2F%2Farivumani.net%2F",
+  biggBossLive: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F09%2Fbigg-boss-live--230x150.jpg&ref=https%3A%2F%2Farivumani.net%2F",
+  masterchef: "https://i.ytimg.com/vi/gHXYs5Tjnxs/hqdefault.jpg",
+  cooku: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F04%2FCOOKU-WITH-COMALI-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
+  superSinger: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F11%2Fsss12.jpg-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
+  neeyaNaana: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2025%2F11%2Fneeja-nana-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
+  secondLove: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F07%2F2nd-love-230x150.jpg&ref=https%3A%2F%2Farivumani.net%2F",
+  danceJodi: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F08%2Fdjd-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
+  saregama: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F10%2Fimages-3-230x150.jpeg&ref=https%3A%2F%2Farivumani.net%2F",
+  tamizha: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2025%2F10%2FTamizha-Tamizha-S3-12-10-2025-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
+  tamilIdol: "https://i.ytimg.com/vi/YRAmpYpc6_U/hqdefault.jpg",
 };
 
 const CATALOG_CACHE = new Map();
@@ -30,150 +25,282 @@ const CATALOG_SHOWS = [
     id: "Bigg Boss Tamil",
     title: "Bigg Boss Tamil",
     channel: "Vijay TV",
-    categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/",
+    categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
     posterUrl: POSTERS.biggBoss,
     badge: "VIJAY TV • 24/7 LIVE & S10",
     seasons: [
       {
         id: "s10",
         label: "Season 10",
-        categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil/",
-        mirrorUrls: ["https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/"],
+        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+        mirrorUrls: [
+          "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
+        ],
         year: "2026",
       },
-      { id: "s9", label: "Season 9", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-season-9/", mirrorUrls: [], year: "2025" },
-      { id: "s8", label: "Season 8", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-season-8/", mirrorUrls: [], year: "2024" },
-      { id: "s7", label: "Season 7", categoryUrl: "https://www.1tamilcrow.net/category/bigg-boss-tamil-7-live/", mirrorUrls: [], year: "2023" },
+      {
+        id: "s9",
+        label: "Season 9",
+        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-9/",
+        mirrorUrls: [],
+        year: "2025",
+      },
+      {
+        id: "bb_common",
+        label: "Common Man Specials",
+        categoryUrl: "https://arivumani.net/categories/bigg-boss-the-common-man/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   {
     id: "Super Singer Season 12",
     title: "Super Singer Season 12",
     channel: "Vijay TV",
-    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
+    categoryUrl: "https://arivumani.net/categories/super-singer-s12/",
     posterUrl: POSTERS.superSinger,
     badge: "VIJAY TV • SEASON 12",
     seasons: [
-      { id: "ss12_p1", label: "Season 12 (Latest)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/", year: "2026" },
-      { id: "ss12_p2", label: "Season 12 (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/page/2/", year: "2026" },
-      { id: "ssj_11", label: "Super Singer Jr 11", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/", year: "2026" },
-      { id: "ss_10", label: "Super Singer 10", categoryUrl: "https://www.1tamilcrow.net/category/super-singer-10/", year: "2025" },
+      {
+        id: "ss12_p1",
+        label: "Season 12 (Latest)",
+        categoryUrl: "https://arivumani.net/categories/super-singer-s12/",
+        mirrorUrls: ["https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/"],
+        year: "2026",
+      },
+      {
+        id: "ss_11",
+        label: "Super Singer 11",
+        categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
+        mirrorUrls: [],
+        year: "2025",
+      },
+      {
+        id: "ssj_11",
+        label: "Super Singer Jr 11",
+        categoryUrl: "https://arivumani.net/categories/super-singer-junior-11/",
+        mirrorUrls: ["https://tamildhool.online/vijay-tv/vijay-tv-show/super-singer-junior-s11/"],
+        year: "2026",
+      },
     ],
   },
   {
     id: "Second Love",
     title: "Second Love",
     channel: "Vijay TV",
-    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
+    categoryUrl: "https://arivumani.net/categories/second-love/",
     posterUrl: POSTERS.secondLove,
     badge: "VIJAY TV • SHOW",
     seasons: [
-      { id: "sl_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/", year: "2026" },
-      { id: "sl_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/", year: "2026" },
+      {
+        id: "sl_p1",
+        label: "Latest Episodes",
+        categoryUrl: "https://arivumani.net/categories/second-love/",
+        mirrorUrls: [],
+        year: "2026",
+      },
+      {
+        id: "sl_p2",
+        label: "Older Episodes (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/second-love/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   {
     id: "SaReGaMaPa Seniors",
     title: "SaReGaMaPa Seniors",
     channel: "Zee Tamil",
-    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
+    categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s6/",
     posterUrl: POSTERS.saregama,
     badge: "ZEE TAMIL • SENIORS",
     seasons: [
-      { id: "srgmp_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/", year: "2026" },
-      { id: "srgmp_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/page/2/", year: "2026" },
+      {
+        id: "srgmp_s6",
+        label: "Season 6 (Latest)",
+        categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s6/",
+        mirrorUrls: [],
+        year: "2026",
+      },
+      {
+        id: "srgmp_s5",
+        label: "Season 5",
+        categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s5/",
+        mirrorUrls: [],
+        year: "2025",
+      },
+      {
+        id: "srgmp_lc5",
+        label: "Little Champs S5",
+        categoryUrl: "https://arivumani.net/categories/saregamapa-little-champs-s5/",
+        mirrorUrls: [],
+        year: "2025",
+      },
     ],
   },
   {
     id: "Tamizha Tamizha S3",
     title: "Tamizha Tamizha S3",
     channel: "Zee Tamil",
-    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+    categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/",
     posterUrl: POSTERS.tamizha,
     badge: "ZEE TAMIL • SEASON 3",
     seasons: [
-      { id: "tt3_p1", label: "Season 3 (Latest)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/", year: "2026" },
-      { id: "tt3_p2", label: "Season 3 (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/", year: "2026" },
+      {
+        id: "tt3_p1",
+        label: "Season 3 (Latest)",
+        categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/",
+        mirrorUrls: [
+          "https://tamildhool.online/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+          "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/tamizha-tamizha/",
+        ],
+        year: "2026",
+      },
+      {
+        id: "tt3_p2",
+        label: "Season 3 (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   {
     id: "Tamil Idol",
     title: "Tamil Idol",
     channel: "Sony Vizha",
-    categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
+    categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLUNoh9IdYwmQ",
     posterUrl: POSTERS.tamilIdol,
     badge: "SONY VIZHA • MUSIC",
     seasons: [
-      { id: "ti_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/", year: "2026" },
-      { id: "ti_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/page/2/", year: "2026" },
+      {
+        id: "ti_p1",
+        label: "Full Episodes",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLUNoh9IdYwmQ",
+        mirrorUrls: ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I"],
+        year: "2026",
+      },
+      {
+        id: "ti_p2",
+        label: "Auditions & Performances",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I",
+        mirrorUrls: ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLCYO7Y7_mTMI"],
+        year: "2026",
+      },
     ],
   },
   {
     id: "Cooku with Comali",
     title: "Cooku with Comali",
     channel: "Vijay TV",
-    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+    categoryUrl: "https://arivumani.net/categories/cooku-with-comali-season-7/",
     posterUrl: POSTERS.cooku,
     badge: "VIJAY TV • SEASON 7",
     seasons: [
       {
         id: "cwc_s7",
         label: "Season 7",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-        mirrorUrls: ["https://www.1tamilcrow.net/category/cooku-with-comali-season-7/"],
+        categoryUrl: "https://arivumani.net/categories/cooku-with-comali-season-7/",
+        mirrorUrls: [
+          "https://tamildhool.online/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/cooku-with-comali/",
+        ],
         year: "2026",
       },
-      { id: "cwc_s6", label: "Season 6", categoryUrl: "https://www.1tamilcrow.net/category/vijay-tv-shows/cooku-with-comali/", mirrorUrls: [], year: "2025" },
-      { id: "cwc_s5", label: "Season 5", categoryUrl: "https://www.1tamilcrow.net/category/season-5-cooku-with-comali/", mirrorUrls: [], year: "2024" },
+      {
+        id: "cwc_archive",
+        label: "Earlier Seasons",
+        categoryUrl: "https://arivumani.net/categories/cooku-with-comali/",
+        mirrorUrls: [],
+        year: "2025",
+      },
     ],
   },
   {
     id: "Neeya Naana",
     title: "Neeya Naana",
     channel: "Vijay TV",
-    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
+    categoryUrl: "https://arivumani.net/categories/neeya-naana/",
     posterUrl: POSTERS.neeyaNaana,
     badge: "VIJAY TV • DEBATES",
     seasons: [
       {
         id: "nn_2026",
         label: "2026 Latest Debates",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
-        mirrorUrls: ["https://www.1tamilcrow.net/category/neeya-naana-2/"],
+        categoryUrl: "https://arivumani.net/categories/neeya-naana/",
+        mirrorUrls: [
+          "https://tamildhool.online/vijay-tv/vijay-tv-show/neeya-naana/",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/neeya-naana/",
+        ],
         year: "2026",
       },
-      { id: "nn_2026_p2", label: "2026 Debates (Page 2)", categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/", mirrorUrls: [], year: "2026" },
-      { id: "nn_classic", label: "Classic Archive", categoryUrl: "https://www.1tamilcrow.net/category/neeya-naana-2/", mirrorUrls: [], year: "2024" },
+      {
+        id: "nn_2026_p2",
+        label: "2026 Debates (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/neeya-naana/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   {
     id: "Dance Jodi Dance",
     title: "Dance Jodi Dance",
     channel: "Zee Tamil",
-    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
+    categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/",
     posterUrl: POSTERS.danceJodi,
     badge: "ZEE TAMIL • DANCE",
     seasons: [
-      { id: "djd_p1", label: "Latest Episodes", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/", year: "2026" },
-      { id: "djd_p2", label: "Older Episodes (Page 2)", categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/", year: "2026" },
+      {
+        id: "djd_p1",
+        label: "Latest Episodes",
+        categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/",
+        mirrorUrls: [
+          "https://tamildhool.online/zee-tamil/zee-tamil-show/dance-jodi-dance/",
+          "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/dance-jodi-dance/",
+        ],
+        year: "2026",
+      },
+      {
+        id: "djd_p2",
+        label: "Older Episodes (Page 2)",
+        categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
   {
     id: "Celebrity MasterChef Tamil",
     title: "Celebrity MasterChef Tamil",
     channel: "Sony Vizha",
-    categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
+    categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLMe34SE8ZYjE",
     posterUrl: POSTERS.masterchef,
     badge: "SONY VIZHA • 2026",
     seasons: [
-      { id: "cmc_s1", label: "Season 1 (Latest)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/", year: "2026" },
-      { id: "cmc_s1_p2", label: "Season 1 (Page 2)", categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/page/2/", year: "2026" },
+      {
+        id: "cmc_s1",
+        label: "Season 1 (Full Episodes)",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLMe34SE8ZYjE",
+        mirrorUrls: [],
+        year: "2026",
+      },
+      {
+        id: "cmc_clips",
+        label: "Kitchen Highlights & Challenges",
+        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLS5EjVKHs7Eo",
+        mirrorUrls: [],
+        year: "2026",
+      },
     ],
   },
 ];
 
 function decodeHtmlEntities(str = "") {
-  return str
+  return String(str)
     .replace(/&#8211;|&ndash;/g, "–")
     .replace(/&#8212;|&mdash;/g, "—")
     .replace(/&#8217;|&rsquo;/g, "’")
@@ -181,7 +308,10 @@ function decodeHtmlEntities(str = "") {
     .replace(/&#8220;|&ldquo;/g, "“")
     .replace(/&#8221;|&rdquo;/g, "”")
     .replace(/&#038;|&amp;/g, "&")
+    .replace(/&#039;|&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10) || 32))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16) || 32))
     .replace(/<[^>]*>/g, "")
     .trim();
 }
@@ -398,69 +528,33 @@ function raceValidResults(promises) {
 }
 
 /**
- * Races direct HTTP fetch and r.jina.ai raw-HTML relay for tamildhool.tech
- * so Cloudflare datacenter blocks or tarpits resolve on whichever responds first.
+ * Direct HTTP fetch with fast timeout and Cloudflare block detection.
  */
-async function fetchHtmlWithTimeout(url, referer, timeoutMs = 5500) {
-  const isTamilDhool = /tamildhool\.tech/i.test(url);
-
-  const directPromise = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const resp = await fetch(url, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9",
-          ...(referer ? { Referer: referer } : {}),
-        },
-        redirect: "follow",
-        signal: controller.signal,
-      });
-      if (!resp.ok) return null;
-      const text = await resp.text();
-      if (!text || text.includes("<title>Just a moment") || text.includes("cf-browser-verification")) {
-        return null;
-      }
-      return { html: text, finalUrl: resp.url || url };
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
+async function fetchHtmlWithTimeout(url, referer, timeoutMs = 5200) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "text/html,application/xhtml+xml,application/xml,application/atom+xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        ...(referer ? { Referer: referer } : {}),
+      },
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    if (!resp.ok) return { html: "", finalUrl: url };
+    const text = await resp.text();
+    if (!text || text.includes("<title>Just a moment") || text.includes("cf-browser-verification")) {
+      return { html: "", finalUrl: url };
     }
-  })();
-
-  if (!isTamilDhool) {
-    const res = await directPromise;
-    return res || { html: "", finalUrl: url };
+    return { html: text, finalUrl: resp.url || url };
+  } catch {
+    return { html: "", finalUrl: url };
+  } finally {
+    clearTimeout(timer);
   }
-
-  const jinaPromise = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const resp = await fetch(`https://r.jina.ai/${url}`, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          "X-Return-Format": "html",
-        },
-        redirect: "follow",
-        signal: controller.signal,
-      });
-      if (!resp.ok) return null;
-      const text = await resp.text();
-      if (!text || text.includes("<title>Just a moment")) return null;
-      return { html: text, finalUrl: url };
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  })();
-
-  const winner = await raceValidResults([directPromise, jinaPromise]);
-  return winner || { html: "", finalUrl: url };
 }
 
 function normalizeEpisodeItem(ep, idx = 0) {
@@ -517,54 +611,65 @@ function normalizeMovieItem(mov, idx = 0) {
   };
 }
 
-// Exact 1:1 Port of VijayTvRepository.getInitialEpisodes(showUrl) (lines 176-426)
+// Curated Initial Episodes for all 10 shows + Live 24/7 streams (used only as instant/offline fallback)
 function getInitialEpisodesForUrl(showUrl = "") {
-  if (/celebrity-master-chef/i.test(showUrl)) {
+  if (/celebrity-master-chef|PLMe34SE8ZYjE|PLS5EjVKHs7Eo/i.test(showUrl)) {
     const items = [
-      ["Celebrity Master Chef Tamil | 11-11-2026 | Sony Vizha Show", "11-11-2026"],
-      ["Celebrity Master Chef Tamil | 10-11-2026 | Sony Vizha Show", "10-11-2026"],
-      ["Celebrity Master Chef Tamil | 09-11-2026 | Sony Vizha Show", "09-11-2026"],
-      ["Celebrity Master Chef Tamil | 08-11-2026 | Sony Vizha Show", "08-11-2026"],
+      ["Pair Challenge | Celebrity Master Chef - Tamil | Ep 32 | Full Episode", "gHXYs5Tjnxs", "08-12-2026"],
+      ["Celebrity MasterChef Tamil | Immunity Pin Task | Full Episode", "PLMe34SE8ZYjE", "07-12-2026"],
     ];
-    return items.map(([title, d], idx) =>
+    return items
+      .filter(([, vid]) => vid.length === 11)
+      .map(([title, vid, d], idx) =>
+        normalizeEpisodeItem(
+          {
+            title,
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            dateStr: `${d} • 1080p HD`,
+            thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            isLiveStream: false,
+            season: "1",
+            qualityBadge: "1080p HD",
+            showTitle: "Celebrity MasterChef Tamil",
+            enrichedMetadata: enrichMetadata(
+              title,
+              "Celebrity MasterChef Tamil",
+              false,
+              `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+            ),
+          },
+          idx
+        )
+      );
+  }
+
+  if (/tamil-idol|PLUNoh9IdYwmQ|PLaT-G1REBs7I|PLCYO7Y7_mTMI/i.test(showUrl)) {
+    const title = "Tamil Idol | Full Episode | Sony Vizha Music";
+    const vid = "YRAmpYpc6_U";
+    return [
       normalizeEpisodeItem(
         {
           title,
-          url: `https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/celebrity-master-chef-tamil-${d}-sony-vizha-show/`,
-          dateStr: `${d} • 1080p HD`,
-          thumbnailUrl: POSTERS.masterchef,
+          url: `https://www.youtube.com/watch?v=${vid}`,
+          dateStr: "Sony Vizha • 1080p HD",
+          thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
           isLiveStream: false,
           season: "1",
           qualityBadge: "1080p HD",
-          showTitle: "Celebrity MasterChef Tamil",
-          enrichedMetadata: enrichMetadata(title, "Celebrity MasterChef Tamil", false, POSTERS.masterchef),
+          showTitle: "Tamil Idol",
+          enrichedMetadata: enrichMetadata(title, "Tamil Idol", false, POSTERS.tamilIdol),
         },
-        idx
-      )
-    );
+        0
+      ),
+    ];
   }
 
   if (/cooku-with-comali/i.test(showUrl)) {
     const items = [
       [
-        "Cooku with Comali S7 | Non Stop Laughs | 30-08-2026 Vijay Tv Show",
-        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/cooku-with-comali-s7-non-stop-laughs-30-08-2026-vijay-tv-show/",
-        "30-08-2026 • S7 Special",
-      ],
-      [
-        "Cooku with Comali S7 | Laughter Horror Awards | 30-08-2026 Vijay Tv Show",
-        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/cooku-with-comali-s7-30-08-2026-vijay-tv-show/",
-        "30-08-2026 • S7 Awards",
-      ],
-      [
-        "Cooku with Comali S7 | Grand Finale Showdown | 30-08-2026 Vijay Tv Show",
-        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/cooku-with-comali-s7-grand-finale-30-08-2026-vijay-tv-show/",
-        "30-08-2026 • Grand Finale",
-      ],
-      [
-        "Cooku with Comali S7 | 29-08-2026 | Vijay Tv Show",
-        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/cooku-with-comali-s7-29-08-2026-vijay-tv-show/",
-        "29-08-2026 • 1080p HD",
+        "Cooku with Comali S7 | 23-08-2026 Vijay Tv Show",
+        "https://arivumani.net/video/cooku-with-comali-s7-23-08-2026-vijay-tv-show/",
+        "23-08-2026 • S7",
       ],
     ];
     return items.map(([title, url, dateStr], idx) =>
@@ -587,42 +692,123 @@ function getInitialEpisodesForUrl(showUrl = "") {
 
   if (/super-singer/i.test(showUrl)) {
     const items = [
-      ["Super Singer Junior | 07-11-2026 | Vijay Tv Show", "07-11-2026"],
-      ["Super Singer Junior | 01-11-2026 | Vijay Tv Show", "01-11-2026"],
-      ["Super Singer Junior | 31-10-2026 | Vijay Tv Show", "31-10-2026"],
-      ["Super Singer Junior | 25-10-2026 | Vijay Tv Show", "25-10-2026"],
+      [
+        "Super Singer Season 12 | 06-12-2026 | Vijay Tv Show",
+        "https://arivumani.net/video/super-singer-season-12-06-12-2026-vijay-tv-show/",
+        "06-12-2026 • S12",
+      ],
+      [
+        "Super Singer Junior 11 | 16-11-2026 | Vijay Tv Show",
+        "https://arivumani.net/video/super-singer-junior-11-16-11-2026-vijay-tv-show/",
+        "16-11-2026 • Jr 11",
+      ],
     ];
-    return items.map(([title, d], idx) =>
+    return items.map(([title, url, dateStr], idx) =>
       normalizeEpisodeItem(
         {
           title,
-          url: `https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior/super-singer-junior-${d}-vijay-tv-show/`,
-          dateStr: `${d} • 1080p HD`,
+          url,
+          dateStr,
           thumbnailUrl: POSTERS.superSinger,
           isLiveStream: false,
-          season: "11",
+          season: "12",
           qualityBadge: "1080p HD",
-          showTitle: "Super Singer",
-          enrichedMetadata: enrichMetadata(title, "Super Singer", false, POSTERS.superSinger),
+          showTitle: "Super Singer Season 12",
+          enrichedMetadata: enrichMetadata(title, "Super Singer Season 12", false, POSTERS.superSinger),
         },
         idx
       )
     );
   }
 
-  if (/neeya-naana/i.test(showUrl)) {
-    const items = [
-      ["Neeya Naana | 01-11-2026 | Vijay Tv Show", "01-11-2026"],
-      ["Neeya Naana | 25-10-2026 | Vijay Tv Show", "25-10-2026"],
-      ["Neeya Naana | 18-10-2026 | Vijay Tv Show", "18-10-2026"],
-      ["Neeya Naana | 11-10-2026 | Vijay Tv Show", "11-10-2026"],
-    ];
-    return items.map(([title, d], idx) =>
+  if (/second-love/i.test(showUrl)) {
+    const title = "Second Love | Grand Final Episode | Vijay Tv Show";
+    return [
       normalizeEpisodeItem(
         {
           title,
-          url: `https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/neeya-naana-${d}-vijay-tv-show/`,
-          dateStr: `${d} • 1080p HD`,
+          url: "https://arivumani.net/video/second-love-grand-final-episode-vijay-tv-show/",
+          dateStr: "Latest • 1080p HD",
+          thumbnailUrl: POSTERS.secondLove,
+          isLiveStream: false,
+          season: "1",
+          qualityBadge: "1080p HD",
+          showTitle: "Second Love",
+          enrichedMetadata: enrichMetadata(title, "Second Love", false, POSTERS.secondLove),
+        },
+        0
+      ),
+    ];
+  }
+
+  if (/saregamapa/i.test(showUrl)) {
+    const title = "SaReGaMaPa Seniors | 06-12-2026 | Zee Tamil Show";
+    return [
+      normalizeEpisodeItem(
+        {
+          title,
+          url: "https://arivumani.net/video/saregamapa-seniors-06-12-2026-zee-tamil-show/",
+          dateStr: "06-12-2026 • S6",
+          thumbnailUrl: POSTERS.saregama,
+          isLiveStream: false,
+          season: "6",
+          qualityBadge: "1080p HD",
+          showTitle: "SaReGaMaPa Seniors",
+          enrichedMetadata: enrichMetadata(title, "SaReGaMaPa Seniors", false, POSTERS.saregama),
+        },
+        0
+      ),
+    ];
+  }
+
+  if (/tamizha-tamizha/i.test(showUrl)) {
+    const title = "Tamizha Tamizha S3 | 06-12-2026 | Zee Tamil Show";
+    return [
+      normalizeEpisodeItem(
+        {
+          title,
+          url: "https://arivumani.net/video/tamizha-tamizha-s3-06-12-2026-zee-tamil-show/",
+          dateStr: "06-12-2026 • S3",
+          thumbnailUrl: POSTERS.tamizha,
+          isLiveStream: false,
+          season: "3",
+          qualityBadge: "1080p HD",
+          showTitle: "Tamizha Tamizha S3",
+          enrichedMetadata: enrichMetadata(title, "Tamizha Tamizha S3", false, POSTERS.tamizha),
+        },
+        0
+      ),
+    ];
+  }
+
+  if (/dance-jodi-dance/i.test(showUrl)) {
+    const title = "Dance Jodi Dance | 20-09-2026 | Zee Tamil Show";
+    return [
+      normalizeEpisodeItem(
+        {
+          title,
+          url: "https://arivumani.net/video/dance-jodi-dance-20-09-2026-zee-tamil-show-2/",
+          dateStr: "20-09-2026 • Zee Tamil",
+          thumbnailUrl: POSTERS.danceJodi,
+          isLiveStream: false,
+          season: "1",
+          qualityBadge: "1080p HD",
+          showTitle: "Dance Jodi Dance",
+          enrichedMetadata: enrichMetadata(title, "Dance Jodi Dance", false, POSTERS.danceJodi),
+        },
+        0
+      ),
+    ];
+  }
+
+  if (/neeya-naana/i.test(showUrl)) {
+    const title = "Neeya Naana | 06-12-2026 | Vijay Tv Show";
+    return [
+      normalizeEpisodeItem(
+        {
+          title,
+          url: "https://arivumani.net/video/neeya-naana-06-12-2026-vijay-tv-show/",
+          dateStr: "06-12-2026 • 1080p HD",
           thumbnailUrl: POSTERS.neeyaNaana,
           isLiveStream: false,
           season: "2026",
@@ -630,106 +816,58 @@ function getInitialEpisodesForUrl(showUrl = "") {
           showTitle: "Neeya Naana",
           enrichedMetadata: enrichMetadata(title, "Neeya Naana", false, POSTERS.neeyaNaana),
         },
-        idx
-      )
-    );
+        0
+      ),
+    ];
   }
 
-  // Default: Bigg Boss Season 10 (Live + Latest 2026 Episodes)
-  const bbItems = [
-    {
-      title: "Watch Live Stream: Bigg Boss Tamil Season 10 24/7",
-      url: "https://newcdn.tamils.click/live1channel/index.m3u8",
-      dateStr: "24/7 LIVE • 1080P HD",
-      thumbnailUrl: POSTERS.biggBossLive,
-      isLiveStream: true,
-      season: "10",
-      qualityBadge: "24/7 LIVE HD",
-      showTitle: "Bigg Boss Tamil",
-    },
-    {
-      title: "Bigg Boss Tamil Season 10 — Live Uncut Feed 2",
-      url: "https://newcdn.tamils.click/live2channel/index.m3u8",
-      dateStr: "LIVE CAM 2 • 1080P HD",
-      thumbnailUrl: POSTERS.biggBoss,
-      isLiveStream: true,
-      season: "10",
-      qualityBadge: "24/7 LIVE HD",
-      showTitle: "Bigg Boss Tamil",
-    },
-    {
-      title: "Bigg Boss 10 Tamil 11-11-2026 | Episode 67 : Day 66 – Vijay TV Show",
-      url: "https://www.1tamilcrow.net/bigg-boss-10-tamil-11-11-2026-episode-67-day-66/",
-      dateStr: "11-11-2026 • Day 66",
-      thumbnailUrl: POSTERS.biggBoss,
-      isLiveStream: false,
-      season: "10",
-      qualityBadge: "1080p HD",
-      showTitle: "Bigg Boss Tamil",
-    },
-    {
-      title: "Bigg Boss 10 Tamil 10-11-2026 | Episode 66 : Day 65 – Vijay TV Show",
-      url: "https://www.1tamilcrow.net/bigg-boss-10-tamil-10-11-2026-episode-66-day-65/",
-      dateStr: "10-11-2026 • Day 65",
-      thumbnailUrl: POSTERS.biggBoss,
-      isLiveStream: false,
-      season: "10",
-      qualityBadge: "1080p HD",
-      showTitle: "Bigg Boss Tamil",
-    },
-    {
-      title: "Bigg Boss 10 Tamil 09-11-2026 | Episode 65 : Day 64 – Vijay TV Show",
-      url: "https://www.1tamilcrow.net/bigg-boss-10-tamil-09-11-2026-episode-65-day-64/",
-      dateStr: "09-11-2026 • Day 64",
-      thumbnailUrl: POSTERS.biggBoss,
-      isLiveStream: false,
-      season: "10",
-      qualityBadge: "1080p HD",
-      showTitle: "Bigg Boss Tamil",
-    },
-    {
-      title: "Bigg Boss 10 Tamil 08-11-2026 | Episode 64 : Day 63 – Vijay TV Show",
-      url: "https://www.1tamilcrow.net/bigg-boss-10-tamil-08-11-2026-episode-64-day-63/",
-      dateStr: "08-11-2026 • Day 63",
-      thumbnailUrl: POSTERS.biggBoss,
-      isLiveStream: false,
-      season: "10",
-      qualityBadge: "1080p HD",
-      showTitle: "Bigg Boss Tamil",
-    },
-  ];
-  return bbItems.map((it, idx) => normalizeEpisodeItem(it, idx));
+  if (/bigg-boss/i.test(showUrl) || !showUrl) {
+    const bbItems = [
+      {
+        title: "Watch Live Stream: Bigg Boss Tamil Season 10 24/7",
+        url: "https://newcdn.tamils.click/live1channel/index.m3u8",
+        dateStr: "24/7 LIVE • 1080P HD",
+        thumbnailUrl: POSTERS.biggBossLive,
+        isLiveStream: true,
+        season: "10",
+        qualityBadge: "24/7 LIVE HD",
+        showTitle: "Bigg Boss Tamil",
+      },
+      {
+        title: "Bigg Boss Tamil Season 10 — Live Uncut Feed 2",
+        url: "https://newcdn.tamils.click/live2channel/index.m3u8",
+        dateStr: "LIVE CAM 2 • 1080P HD",
+        thumbnailUrl: POSTERS.biggBoss,
+        isLiveStream: true,
+        season: "10",
+        qualityBadge: "24/7 LIVE HD",
+        showTitle: "Bigg Boss Tamil",
+      },
+      {
+        title: "Bigg Boss Tamil Day 99 — 10-12-2026",
+        url: "https://arivumani.net/bigg-boss-day-99-10-12-2026-all-promo/",
+        dateStr: "10-12-2026 • Day 99",
+        thumbnailUrl: POSTERS.biggBoss,
+        isLiveStream: false,
+        season: "10",
+        qualityBadge: "1080p HD",
+        showTitle: "Bigg Boss Tamil",
+      },
+    ];
+    return bbItems.map((it, idx) => normalizeEpisodeItem(it, idx));
+  }
+
+  return [];
 }
 
-// Initial fallback movies using active 2026 releases
+// Initial fallback movies using active 5movierulz.training releases
 function getInitialMovies() {
   const list = [
     [
-      "Maaya Oviyan (2026) HDRip [Tamil]",
-      "https://www.5movierulz.dentist/maaya-oviyan-2026-hdrip-tamil-7765.html",
+      "John Doe (2026) HDRip [Tamil]",
+      "https://www.5movierulz.training/john-doe-2026-hdrip-tamil-7890.html",
       "2026 • HDRip",
-      "https://www.5movierulz.dentist/uploads/Maaya-Oviyan-Tamil.jpg",
-      "HDRip 1080p",
-    ],
-    [
-      "Ranabaali (2026) HDRip [Tamil]",
-      "https://www.5movierulz.dentist/ranabaali-2026-hdrip-tamil-7763.html",
-      "2026 • HDRip",
-      "https://www.5movierulz.dentist/uploads/Ranabaali-Tamil.jpg",
-      "HDRip 1080p",
-    ],
-    [
-      "Sandakari (2026) HDRip [Tamil]",
-      "https://www.5movierulz.dentist/sandakari-2026-hdrip-tamil-7757.html",
-      "2026 • HDRip",
-      "https://www.5movierulz.dentist/uploads/Sandakari-Tamil.jpg",
-      "HDRip 1080p",
-    ],
-    [
-      "Adaikalam (2026) HDRip [Tamil]",
-      "https://www.5movierulz.dentist/adaikalam-2026-hdrip-tamil-7736.html",
-      "2026 • HDRip",
-      "https://www.5movierulz.dentist/uploads/Adaikalam-Tamil.jpg",
+      "/api/image?url=https%3A%2F%2Fwww.5movierulz.training%2Fuploads%2FJohn-Doe-Tamil.jpg&ref=https%3A%2F%2Fwww.5movierulz.training%2F",
       "HDRip 1080p",
     ],
   ];
@@ -874,10 +1012,20 @@ function inferShowMetaFromUrl(targetUrl = "") {
   const matched = CATALOG_SHOWS.find(
     (s) =>
       targetUrl.includes(s.categoryUrl.replace(/\/+$/, "")) ||
-      (s.seasons || []).some((se) => targetUrl.includes(se.categoryUrl.replace(/\/+$/, "")))
+      (s.seasons || []).some(
+        (se) =>
+          targetUrl.includes(se.categoryUrl.replace(/\/+$/, "")) ||
+          (se.mirrorUrls || []).some((m) => targetUrl.includes(String(m || "").replace(/\/+$/, "")))
+      )
   );
   if (matched) {
     return { showTitle: matched.title, channel: matched.channel || "Vijay TV", defaultPoster: matched.posterUrl };
+  }
+  if (/PLUNoh9IdYwmQ|PLaT-G1REBs7I|PLCYO7Y7_mTMI|tamil-idol/i.test(targetUrl)) {
+    return { showTitle: "Tamil Idol", channel: "Sony Vizha", defaultPoster: POSTERS.tamilIdol };
+  }
+  if (/PLMe34SE8ZYjE|PLS5EjVKHs7Eo|master-chef/i.test(targetUrl)) {
+    return { showTitle: "Celebrity MasterChef Tamil", channel: "Sony Vizha", defaultPoster: POSTERS.masterchef };
   }
   const slug = targetUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "").split("/").pop() || "Tamil Show";
   const prettyTitle = slug
@@ -890,7 +1038,60 @@ function inferShowMetaFromUrl(targetUrl = "") {
   };
 }
 
+function parseYouTubeAtomFeed(xmlText = "", targetUrl = "") {
+  const meta = inferShowMetaFromUrl(targetUrl);
+  const episodes = [];
+  const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+  let match;
+  while ((match = entryRegex.exec(xmlText)) !== null) {
+    const block = match[1];
+    const videoId = (block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1]?.trim();
+    if (!videoId) continue;
+    const rawTitle = decodeHtmlEntities((block.match(/<title>([^<]+)<\/title>/i) || [])[1] || "");
+    if (!rawTitle) continue;
+    const publishedRaw = (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || "";
+    const thumbRaw =
+      (block.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1] ||
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+    let dateStr = "1080p HD";
+    if (publishedRaw) {
+      const dt = new Date(publishedRaw);
+      if (!Number.isNaN(dt.getTime())) {
+        const dd = String(dt.getDate()).padStart(2, "0");
+        const mm = String(dt.getMonth() + 1).padStart(2, "0");
+        const yyyy = dt.getFullYear();
+        dateStr = `${dd}-${mm}-${yyyy}`;
+      }
+    }
+
+    const epMatch = (rawTitle.match(/(?:Ep|Episode)\s*(\d+)/i) || [])[1];
+    const badgeDate = epMatch ? `Ep ${epMatch} • ${dateStr}` : dateStr;
+
+    episodes.push({
+      title: rawTitle,
+      rawTitle,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      dateStr: badgeDate,
+      thumbnailUrl: thumbRaw,
+      isLiveStream: false,
+      season: "1",
+      channel: meta.channel || "Sony Vizha",
+      description: `${meta.showTitle} (${badgeDate}) • Official Sony Vizha Full HD.`,
+      qualityBadge: "1080p HD",
+      showTitle: meta.showTitle,
+      isMovie: false,
+      enrichedMetadata: enrichMetadata(rawTitle, meta.showTitle, false, thumbRaw),
+    });
+  }
+  return episodes;
+}
+
 function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
+  if (/youtube\.com\/feeds\/videos\.xml/i.test(targetUrl) || /^\s*<\?xml|<feed\b/i.test(html)) {
+    return parseYouTubeAtomFeed(html, targetUrl);
+  }
+
   const episodes = [];
   const meta = inferShowMetaFromUrl(targetUrl);
   const defaultPoster = meta.defaultPoster;
@@ -916,7 +1117,17 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
       href = `${new URL(pageUrl).origin}${href}`;
     }
 
-    const rawTitle = decodeHtmlEntities(headingLink[2]);
+    let rawTitle = decodeHtmlEntities(headingLink[2]);
+    if (!rawTitle || /^(?:episode\s*\d+|watch\s*now)$/i.test(rawTitle.trim())) {
+      const altTitle =
+        (block.match(/<a[^>]+title=["']([^"']+)["']/i) || [])[1] ||
+        (block.match(/<img[^>]+alt=["']([^"']+)["']/i) || [])[1] ||
+        "";
+      const decodedAlt = decodeHtmlEntities(altTitle);
+      if (decodedAlt && decodedAlt.length > rawTitle.length) {
+        rawTitle = decodedAlt;
+      }
+    }
     if (!rawTitle) continue;
 
     const parsedTitle = parseTamilDhoolEpisodeTitle(rawTitle, inferredShowTitle, meta.channel);
@@ -954,12 +1165,21 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
 
 async function scrapeShowCategory(targetUrl, returnMeta = false) {
   const cleanBase = targetUrl.replace(/\/+$/, "");
-  const isSinglePageFetch = cleanBase.includes("/page/") || /tamildhool\.tech/i.test(cleanBase);
-  const pageUrls = isSinglePageFetch ? [`${cleanBase}/`] : [`${cleanBase}/`, `${cleanBase}/page/2/`];
+  const isFeed = /youtube\.com\/feeds\/videos\.xml/i.test(cleanBase);
+  const isSinglePageFetch = isFeed || cleanBase.includes("/page/") || /tamildhool\./i.test(cleanBase);
+  const pageUrls = isFeed
+    ? [targetUrl]
+    : isSinglePageFetch
+    ? [`${cleanBase}/`]
+    : [`${cleanBase}/`, `${cleanBase}/page/2/`];
 
-  const referer = /tamildhool/i.test(targetUrl)
-    ? "https://www.tamildhool.tech/"
-    : "https://www.1tamilcrow.net/";
+  const referer = /arivumani/i.test(targetUrl)
+    ? "https://arivumani.net/"
+    : /tamildhool/i.test(targetUrl)
+    ? "https://tamildhool.online/"
+    : /tamiltvserial/i.test(targetUrl)
+    ? "https://www.tamiltvserial.com/"
+    : "";
 
   const htmlPages = await Promise.all(pageUrls.map((u) => fetchHtmlWithTimeout(u, referer)));
   const episodes = [];
@@ -1012,7 +1232,7 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
   const isGenericHeading = (text) => {
     const cleaned = String(text || "").trim().toLowerCase();
     if (!cleaned || cleaned.length < 3) return true;
-    return /^(tamildhool|1tamilcrow|tamilcrow|5movierulz|movierulz|home|archives?|vijay\s*tv|zee\s*tamil|sun\s*tv|sony\s*vizha|colors\s*tamil|kalaignar\s*tv|tamil\s*tv\s*shows?|tamil\s*serials?)$/i.test(
+    return /^(tamildhool|1tamilcrow|tamilcrow|arivumani|5movierulz|movierulz|home|archives?|vijay\s*tv|zee\s*tamil|sun\s*tv|sony\s*vizha|colors\s*tamil|kalaignar\s*tv|tamil\s*tv\s*shows?|tamil\s*serials?)$/i.test(
       cleaned
     );
   };
@@ -1020,13 +1240,12 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
   const cleanHeadingText = (raw) =>
     decodeHtmlEntities(String(raw || "").replace(/<[^>]+>/g, " "))
       .replace(/\s+/g, " ")
-      .replace(/\s*[-|–:]\s*(TamilDhool|1TamilCrow|TamilCrow|5MovieRulz).*$/i, "")
+      .replace(/\s*[-|–:]\s*(TamilDhool|1TamilCrow|TamilCrow|Arivumani|5MovieRulz).*$/i, "")
       .replace(/\s*\b(Archives?|Category|Watch\s+Online|Full\s+Episodes?)\b.*$/i, "")
       .trim();
 
   const extractReliableShowTitle = (html) => {
     if (!html) return "";
-    // 1. Prefer explicit content/archive H1 classes (skips site-logo header <h1>TamilDhool</h1>)
     const semanticRe =
       /<h1[^>]*class=["'][^"']*(?:page-title|entry-title|archive-title|td-page-title|jeg_cat_title|category-title|cat-title)[^"']*["'][^>]*>([\s\S]*?)<\/h1>/gi;
     let m;
@@ -1034,7 +1253,6 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
       const candidate = cleanHeadingText(m[1]);
       if (!isGenericHeading(candidate)) return candidate;
     }
-    // 2. Scan all H1 tags and pick the first non-generic show title
     const allH1Re = /<h1[^>]*>([\s\S]*?)<\/h1>/gi;
     while ((m = allH1Re.exec(html)) !== null) {
       const candidate = cleanHeadingText(m[1]);
@@ -1043,13 +1261,15 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
     return "";
   };
 
+  const inferred = inferShowMetaFromUrl(targetUrl);
+
   htmlPages.forEach((page, pIdx) => {
     if (!page || !page.html) return;
-    if (pIdx === 0) {
+    if (pIdx === 0 && !isFeed) {
       pagination = extractPaginationUrls(page.html, page.finalUrl || targetUrl);
       detectedPageTitle = extractReliableShowTitle(page.html);
       const ogImg = (page.html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1] || "";
-      if (ogImg) detectedCover = sanitizeImageUrl(ogImg, POSTERS.biggBoss);
+      if (ogImg) detectedCover = sanitizeImageUrl(ogImg, inferred.defaultPoster, page.finalUrl || targetUrl);
     }
     const parsed = parseEpisodesFromHtml(page.html, page.finalUrl || targetUrl, targetUrl);
     parsed.forEach((ep, i) => {
@@ -1072,7 +1292,6 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
   }
 
   if (returnMeta) {
-    const inferred = inferShowMetaFromUrl(targetUrl);
     const finalTitle = !isGenericHeading(detectedPageTitle) ? detectedPageTitle : inferred.showTitle;
     const coverArtwork = detectedCover || episodes[0]?.thumbnailUrl || inferred.defaultPoster;
     return {
@@ -1091,16 +1310,16 @@ async function scrapeDynamicShow(targetUrl) {
   return scrapeShowCategory(targetUrl, true);
 }
 
-async function scrapeMoviesCatalog(baseUrl = "https://www.5movierulz.green/category/tamil-featured") {
+async function scrapeMoviesCatalog(baseUrl = "https://www.5movierulz.training/category/tamil-featured") {
   const candidateUrls = [
     baseUrl.replace(/\/+$/, ""),
+    "https://www.5movierulz.training/category/tamil-featured",
+    "https://www.5movierulz.training/category/tamil-movies-2026",
     "https://www.5movierulz.green/category/tamil-featured",
-    "https://www.5movierulz.green/category/tamil-movies-2026",
-    "https://www.5movierulz.supplies/category/tamil-movies-2026",
   ];
   const uniqueUrls = [...new Set(candidateUrls)].slice(0, 3);
   const pages = await Promise.all(
-    uniqueUrls.map((u) => fetchHtmlWithTimeout(u, "https://www.5movierulz.green/"))
+    uniqueUrls.map((u) => fetchHtmlWithTimeout(u, "https://www.5movierulz.training/"))
   );
 
   const allMovies = [];
@@ -1129,10 +1348,34 @@ async function scrapeWithMirrorFailover(primaryUrl, mirrorUrls = []) {
       const scraped = await scrapeShowCategory(url, true);
       lastScraped = scraped;
       const realEps = (scraped.episodes || []).filter((e) => !e.isLiveStream);
-      if (realEps.length > 0 || (scraped.episodes || []).length > 0) {
+      if (realEps.length > 0) {
         return scraped;
       }
     } catch (_) {}
+  }
+  const fallbackEps = getInitialEpisodesForUrl(primaryUrl);
+  if (fallbackEps.length > 0 && (!lastScraped || (lastScraped.episodes || []).filter((e) => !e.isLiveStream).length === 0)) {
+    const existing = lastScraped?.episodes || [];
+    const seen = new Set(existing.map((e) => e.url));
+    fallbackEps.forEach((fe) => {
+      if (!seen.has(fe.url)) {
+        seen.add(fe.url);
+        existing.push(fe);
+      }
+    });
+    if (lastScraped) {
+      lastScraped.episodes = existing;
+      return lastScraped;
+    }
+    const meta = inferShowMetaFromUrl(primaryUrl);
+    return {
+      title: meta.showTitle,
+      channel: meta.channel,
+      coverArtwork: meta.defaultPoster,
+      sourceUrl: primaryUrl,
+      episodes: existing,
+      pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+    };
   }
   return lastScraped || { title: "", channel: "Tamil TV", coverArtwork: "", sourceUrl: primaryUrl, episodes: [], pagination: {} };
 }

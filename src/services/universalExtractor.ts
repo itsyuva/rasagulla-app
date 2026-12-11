@@ -77,6 +77,9 @@ export interface StreamResolutionResult {
 }
 
 const KNOWN_EMBED_HOST_PATTERNS: RegExp[] = [
+  /playallu\.xyz/i,
+  /abyssplayer\.com|abysscdn\.com/i,
+  /youtube\.com|youtu\.be|youtube-nocookie\.com/i,
   /luplaylu\.com/i,
   /lulustream\./i,
   /luluvdo\./i,
@@ -190,9 +193,8 @@ export function isIptvPlaylistUrl(url: string): boolean {
 export function isLivePlatformUrl(url: string): boolean {
   const s = String(url || "");
   return (
-    /(?:youtube\.com\/(?:live\/|watch\?.*live|@[^/]+\/live)|youtu\.be\/)/i.test(s) ||
-    /(?:twitch\.tv\/[a-zA-Z0-9_]+|kick\.com\/[a-zA-Z0-9_-]+)/i.test(s) ||
-    /live\d*channel|watch-live-stream/i.test(s)
+    /youtube\.com\/(?:live\/|watch\?.*live|@[^/]+\/live)/i.test(s) ||
+    /(?:twitch\.tv\/[a-zA-Z0-9_]+|kick\.com\/[a-zA-Z0-9_-]+)/i.test(s)
   );
 }
 
@@ -323,10 +325,14 @@ export function extractPageMetadata(
   }
 
   const titleTag = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "";
+  const metaDesc =
+    (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i) || [])[1] ||
+    "";
   const jsonLdName =
     (html.match(/"@type"\s*:\s*"VideoObject"[\s\S]{0,600}?"name"\s*:\s*"([^"]+)"/i) || [])[1] || "";
 
-  const orderedCandidates = [ogTitle, semanticH1, ...h1Candidates, jsonLdName, titleTag];
+  const orderedCandidates = [ogTitle, semanticH1, ...h1Candidates, jsonLdName, titleTag, metaDesc];
   let title = "";
   let needsUserTitle = false;
 
@@ -439,7 +445,11 @@ export function extractStreamUrlsFromText(
 
   const pushUrl = (raw: string, qualityHint = "HD", kindHint = "") => {
     if (!raw) return;
-    let clean = String(raw).trim().replace(/^["']|["']$/g, "").replace(/[,;)\]]+$/, "");
+    let clean = String(raw)
+      .replace(/[\r\n\t]+/g, "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/[,;)\]]+$/, "");
     if (clean.startsWith("//")) clean = `https:${clean}`;
     if (!/^https?:\/\//i.test(clean)) {
       try {
@@ -706,12 +716,46 @@ async function resolveKnownEmbedHost(
   thumbnailUrl: string;
   isLive: boolean;
   stage: string;
+  httpOk: boolean;
+  httpStatus: number;
 }> {
   const remaining = Math.max(1500, deadlineMs - Date.now());
   const hostOrigin = getOriginSafe(embedUrl);
   const hostReferer = parentReferer || (hostOrigin ? `${hostOrigin}/` : embedUrl);
   const hostLabel = getHostLabel(embedUrl);
   const sources: StreamSource[] = [];
+
+  // YouTube VOD & Embed normalization
+  if (/youtube\.com|youtu\.be|youtube-nocookie\.com/i.test(embedUrl)) {
+    const ytMatch = embedUrl.match(
+      /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([a-zA-Z0-9_-]{11})/i
+    );
+    if (ytMatch && ytMatch[1]) {
+      const ytId = ytMatch[1];
+      const isLiveYt = /\/live(?:$|[/?#])|[?&]live=/i.test(embedUrl);
+      sources.push(
+        buildSourceObject({
+          name: isLiveYt ? "YouTube • Live HD" : "YouTube • 1080p HD",
+          url: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`,
+          type: "iframe",
+          hostPortal: "YouTube",
+          isLive: isLiveYt,
+          playerRole: "primary",
+          playerEngine: "YouTube Embed",
+          extractionStage: "stage-2-embed-host",
+        })
+      );
+      return {
+        sources,
+        title: "",
+        thumbnailUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+        isLive: isLiveYt,
+        stage: "stage-2-embed-host",
+        httpOk: true,
+        httpStatus: 200,
+      };
+    }
+  }
 
   // Dailymotion fast metadata API
   if (/dailymotion\.com|dai\.ly/i.test(embedUrl)) {
@@ -747,6 +791,8 @@ async function resolveKnownEmbedHost(
               thumbnailUrl: data?.posters?.["720"] || data?.posters?.["480"] || "",
               isLive: Boolean(data?.mode === "live"),
               stage: "stage-2-embed-host",
+              httpOk: true,
+              httpStatus: 200,
             };
           }
         } catch {
@@ -792,7 +838,15 @@ async function resolveKnownEmbedHost(
             );
           });
           if (sources.length > 0) {
-            return { sources, title: "", thumbnailUrl: "", isLive: false, stage: "stage-2-embed-host" };
+            return {
+              sources,
+              title: "",
+              thumbnailUrl: "",
+              isLive: false,
+              stage: "stage-2-embed-host",
+              httpOk: true,
+              httpStatus: 200,
+            };
           }
         } catch {
           // fall through
@@ -812,7 +866,15 @@ async function resolveKnownEmbedHost(
   const finalReferer = finalOrigin ? `${finalOrigin}/` : embedUrl;
 
   if (!html) {
-    return { sources: [], title: "", thumbnailUrl: "", isLive: false, stage: "stage-5-iframe-fallback" };
+    return {
+      sources: [],
+      title: "",
+      thumbnailUrl: "",
+      isLive: false,
+      stage: "stage-5-iframe-fallback",
+      httpOk: false,
+      httpStatus: fetched.status || 0,
+    };
   }
 
   // Vimeo avc_url HLS extraction
@@ -906,6 +968,8 @@ async function resolveKnownEmbedHost(
     thumbnailUrl: meta.thumbnailUrl,
     isLive: false,
     stage: sources.length > 0 ? "stage-2-embed-host" : "stage-5-iframe-fallback",
+    httpOk: Boolean(fetched.ok),
+    httpStatus: fetched.status || 200,
   };
 }
 
@@ -1028,21 +1092,27 @@ export async function resolveUniversalStreams(
     };
   }
 
-  // STAGE 2: Known Embed Hosts (luplaylu.com, lulustream, streamwish, filemoon, vidhide, doodstream, etc.)
+  // STAGE 2: Known Embed Hosts (playallu.xyz, abyssplayer.com, YouTube VOD, luplaylu.com, lulustream, etc.)
   if (isKnownEmbedHost(cleanUrl)) {
     const res = await resolveKnownEmbedHost(cleanUrl, options.referer || "", deadlineMs);
     const sources = [...res.sources];
-    sources.push(
-      buildSourceObject({
-        name: `${getHostLabel(cleanUrl)} • Embed Fallback`,
-        url: cleanUrl,
-        type: "iframe",
-        hostPortal: getHostLabel(cleanUrl),
-        playerRole: "backup",
-        playerEngine: "Web Embed",
-        extractionStage: "stage-5-iframe-fallback",
-      })
-    );
+    const isYouTube = /youtube\.com|youtu\.be|youtube-nocookie\.com/i.test(cleanUrl);
+    if (!isYouTube) {
+      sources.push(
+        buildSourceObject({
+          name:
+            res.sources.length === 0 && res.httpOk
+              ? `${getHostLabel(cleanUrl)} • HD Player`
+              : `${getHostLabel(cleanUrl)} • Embed Fallback`,
+          url: cleanUrl,
+          type: "iframe",
+          hostPortal: getHostLabel(cleanUrl),
+          playerRole: res.sources.length === 0 && res.httpOk ? "primary" : "backup",
+          playerEngine: "Web Embed",
+          extractionStage: "stage-5-iframe-fallback",
+        })
+      );
+    }
     return {
       sources,
       stage: res.sources.length > 0 ? "stage-2-embed-host" : "stage-5-iframe-fallback",
@@ -1165,7 +1235,7 @@ export async function resolveUniversalStreams(
       const embedCandidates: string[] = [];
       const iframeRe = /<iframe[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
       while ((m = iframeRe.exec(cleanedHtml)) !== null) {
-        let src = m[1].trim();
+        let src = m[1].replace(/[\r\n\t]+/g, "").trim();
         if (src.startsWith("//")) src = `https:${src}`;
         if (!/^https?:\/\//i.test(src)) continue;
         if (/doubleclick|googlesyndication|facebook|twitter|recaptcha|analytics|ads/i.test(src)) continue;
@@ -1174,7 +1244,7 @@ export async function resolveUniversalStreams(
 
       const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["']/gi;
       while ((m = anchorRe.exec(cleanedHtml)) !== null) {
-        const href = m[1].trim();
+        const href = m[1].replace(/[\r\n\t]+/g, "").trim();
         if (isKnownEmbedHost(href) && !embedCandidates.includes(href)) {
           embedCandidates.push(href);
         }
@@ -1182,6 +1252,7 @@ export async function resolveUniversalStreams(
 
       const vimeoCount = embedCandidates.filter((u) => /vimeo\.com/i.test(u)).length;
       let vimeoPartCounter = 0;
+      const deadEmbedFallbacks: StreamSource[] = [];
 
       await Promise.all(
         embedCandidates.slice(0, 6).map(async (embedUrl) => {
@@ -1202,17 +1273,24 @@ export async function resolveUniversalStreams(
               );
             });
             if (sub.sources.length === 0) {
-              pushUnique(
-                buildSourceObject({
-                  name: partNum ? `Part ${partNum} (${getHostLabel(embedUrl)})` : `${getHostLabel(embedUrl)} • Embed`,
-                  url: embedUrl,
-                  type: "iframe",
-                  hostPortal: getHostLabel(embedUrl),
-                  playerRole: "backup",
-                  partNumber: partNum,
-                  extractionStage: "stage-5-iframe-fallback",
-                })
-              );
+              const fb = buildSourceObject({
+                name: partNum
+                  ? `Part ${partNum} (${getHostLabel(embedUrl)})`
+                  : sub.httpOk
+                  ? `${getHostLabel(embedUrl)} • HD Player`
+                  : `${getHostLabel(embedUrl)} • Embed`,
+                url: embedUrl,
+                type: "iframe",
+                hostPortal: getHostLabel(embedUrl),
+                playerRole: sub.httpOk ? "primary" : "backup",
+                partNumber: partNum,
+                extractionStage: "stage-5-iframe-fallback",
+              });
+              if (sub.httpOk) {
+                pushUnique(fb);
+              } else {
+                deadEmbedFallbacks.push(fb);
+              }
             }
           } else if (depth + 1 < 2) {
             const nested = await resolveUniversalStreams(embedUrl, {
@@ -1225,6 +1303,10 @@ export async function resolveUniversalStreams(
           }
         })
       );
+
+      if (sources.length === 0 && deadEmbedFallbacks.length > 0) {
+        deadEmbedFallbacks.forEach((s) => pushUnique(s));
+      }
     }
   }
 
@@ -1359,6 +1441,53 @@ export async function scrapeShowEpisodesPage(
 
   const html = res.text;
   const finalUrl = res.finalUrl || cleanUrl;
+
+  if (/youtube\.com\/feeds\/videos\.xml/i.test(cleanUrl) || /^\s*<\?xml|<feed\b/i.test(html)) {
+    const feedTitle = decodeHtmlEntities((html.match(/<feed[\s\S]*?<title>([^<]+)<\/title>/i) || [])[1] || "");
+    const showTitle = showNameOverride || feedTitle || "Sony Vizha";
+    const episodes: ExtractedEpisode[] = [];
+    const entryRe = /<entry>([\s\S]*?)<\/entry>/gi;
+    let mEntry: RegExpExecArray | null;
+    while ((mEntry = entryRe.exec(html)) !== null) {
+      const blk = mEntry[1];
+      const videoId = ((blk.match(/<yt:videoId>([^<]+)<\/yt:videoId>/i) || [])[1] || "").trim();
+      if (!videoId) continue;
+      const epTitle = decodeHtmlEntities((blk.match(/<title>([^<]+)<\/title>/i) || [])[1] || "");
+      if (!epTitle) continue;
+      const pubRaw = (blk.match(/<published>([^<]+)<\/published>/i) || [])[1] || "";
+      let dateStr = "1080p HD";
+      if (pubRaw) {
+        const dt = new Date(pubRaw);
+        if (!Number.isNaN(dt.getTime())) {
+          const dd = String(dt.getDate()).padStart(2, "0");
+          const mm = String(dt.getMonth() + 1).padStart(2, "0");
+          dateStr = `${dd}-${mm}-${dt.getFullYear()}`;
+        }
+      }
+      const thumb =
+        (blk.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1] ||
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+      const epUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      episodes.push({
+        id: `ep_${makeHashId(epUrl)}`,
+        title: epTitle,
+        episodePageUrl: epUrl,
+        url: epUrl,
+        date: dateStr,
+        thumbnailUrl: thumb,
+        showName: showTitle,
+        isLiveStream: false,
+      });
+    }
+    return {
+      title: showTitle,
+      channel: "Sony Vizha",
+      coverArtwork: episodes[0]?.thumbnailUrl || "",
+      episodes,
+      pagination: { currentPage: 1, nextPageUrl: null, pages: [] },
+    };
+  }
+
   const meta = extractPageMetadata(html, finalUrl);
   const showTitle =
     showNameOverride ||
@@ -1387,9 +1516,19 @@ export async function scrapeShowEpisodesPage(
     }
     if (seenUrls.has(href)) continue;
 
-    const rawTitle = decodeHtmlEntities(headingLink[2].replace(/<[^>]+>/g, " "))
+    let rawTitle = decodeHtmlEntities(headingLink[2].replace(/<[^>]+>/g, " "))
       .replace(/\s+/g, " ")
       .trim();
+    if (!rawTitle || /^(?:episode\s*\d+|watch\s*now)$/i.test(rawTitle)) {
+      const altCandidate =
+        (block.match(/<a[^>]+title=["']([^"']+)["']/i) || [])[1] ||
+        (block.match(/<img[^>]+alt=["']([^"']+)["']/i) || [])[1] ||
+        "";
+      const decodedAlt = decodeHtmlEntities(altCandidate).replace(/\s+/g, " ").trim();
+      if (decodedAlt && decodedAlt.length > rawTitle.length) {
+        rawTitle = decodedAlt;
+      }
+    }
     if (!rawTitle) continue;
 
     seenUrls.add(href);
