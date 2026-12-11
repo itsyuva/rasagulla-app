@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -15,6 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import java.io.ByteArrayInputStream
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +34,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +62,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -90,7 +94,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -112,11 +122,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
@@ -176,7 +189,7 @@ fun PlayerScreen(
     var isLandscape by remember { mutableStateOf(false) }
     var failoverState by remember { mutableStateOf(FailoverTelemetryState.HIDDEN) }
 
-    // Aspect Ratio, Playback Speed, Sleep Timer & 3-Second Inactivity Auto-Hide HUD
+    // Aspect Ratio, Playback Speed, Sleep Timer, 5s HUD Auto-Hide & 10-Min Pause Burn-In Guard
     var aspectMode by remember(defaultAspectMode) { mutableStateOf(defaultAspectMode) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var sleepTimerMode by remember { mutableStateOf(SleepTimerMode.OFF) }
@@ -184,8 +197,10 @@ fun PlayerScreen(
     var hudVisible by remember { mutableStateOf(true) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var isActivelyPlaying by remember { mutableStateOf(false) }
+    var isPausedBurnInDimmed by remember { mutableStateOf(false) }
+    var activeResolutionLabel by remember(episodeUrl, selectedIndex) { mutableStateOf("") }
 
-    // Mobile Touch Gesture & D-pad Feedback State
+    // Mobile Touch Gesture & 2-Zone TV D-Pad Focus State
     var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
     var currentBrightness by remember {
         val initial = activity?.window?.attributes?.screenBrightness
@@ -193,6 +208,10 @@ fun PlayerScreen(
     }
     var activeExoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     val rootFocusRequester = remember { FocusRequester() }
+    val scrubberFocusRequester = remember { FocusRequester() }
+    val topBarPrimaryFocusRequester = remember { FocusRequester() }
+    var isScrubberFocused by remember { mutableStateOf(false) }
+    var isTopBarFocused by remember { mutableStateOf(false) }
 
     val streams: List<StreamSource> = (resolveState as? StreamResolveState.Ready)?.streams.orEmpty()
     val currentSource = streams.getOrNull(selectedIndex)
@@ -207,6 +226,7 @@ fun PlayerScreen(
         viewModel.findClusterNodeForShow(nextEpisode?.showTitle?.ifBlank { showTitle } ?: showTitle)
     }
     var currentPosMs by remember(episodeUrl) { mutableLongStateOf(0L) }
+    var bufferedPosMs by remember(episodeUrl) { mutableLongStateOf(0L) }
     var totalDurMs by remember(episodeUrl) { mutableLongStateOf(0L) }
     var playbackEnded by remember(episodeUrl) { mutableStateOf(false) }
     var upNextDismissed by remember(episodeUrl) { mutableStateOf(false) }
@@ -228,8 +248,78 @@ fun PlayerScreen(
         (playbackEnded || (totalDurMs > 60_000L && (totalDurMs - currentPosMs) in 1L..30_000L))
 
     fun bumpHudActivity(reveal: Boolean = true) {
+        isPausedBurnInDimmed = false
         if (reveal) hudVisible = true
         hudInteractionTick += 1
+    }
+
+    fun seekRelative(deltaMs: Long) {
+        val player = activeExoPlayer ?: return
+        if (effectiveIsLive) return
+        val dur = player.duration.coerceAtLeast(0L)
+        val raw = (player.currentPosition + deltaMs).coerceAtLeast(0L)
+        val target = if (dur > 0L) raw.coerceAtMost(dur) else raw
+        player.seekTo(target)
+        currentPosMs = target
+        gestureFeedbackText = if (deltaMs < 0L) "⏪ -10s" else "⏩ +10s"
+    }
+
+    fun togglePlayPause() {
+        val player = activeExoPlayer ?: return
+        if (player.isPlaying) {
+            player.pause()
+            gestureFeedbackText = "❚❚ Paused"
+            bumpHudActivity(reveal = true)
+        } else {
+            player.play()
+            gestureFeedbackText = "▶ Playing"
+            bumpHudActivity(reveal = true)
+        }
+    }
+
+    // Hardware/TV Back button: hides HUD first if visible during active playback; otherwise exits player cleanly
+    BackHandler(enabled = !showServerSheet) {
+        if (isPausedBurnInDimmed) {
+            isPausedBurnInDimmed = false
+            bumpHudActivity(reveal = true)
+        } else if (hudVisible && isActivelyPlaying && playbackError == null && currentSource?.isDirectVideo == true) {
+            hudVisible = false
+            runCatching { rootFocusRequester.requestFocus() }
+        } else {
+            onBack()
+        }
+    }
+
+    // Smart Wake-Lock & 10-Minute Pause Burn-In Guard:
+    // Keep screen awake ONLY while actively playing; when paused for 10 minutes with no remote input,
+    // clear FLAG_KEEP_SCREEN_ON so Android TV screensaver/timeout kicks in and dim the OLED overlay.
+    LaunchedEffect(isActivelyPlaying, hudInteractionTick) {
+        val win = activity?.window
+        if (isActivelyPlaying) {
+            isPausedBurnInDimmed = false
+            win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            // Keep awake briefly while user interacts with paused HUD, then release after 10 min idle
+            win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            delay(10 * 60 * 1000L)
+            if (!isActivelyPlaying) {
+                win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                isPausedBurnInDimmed = true
+                hudVisible = false
+            }
+        }
+    }
+
+    // Focus the bottom progress bar cleanly whenever HUD is revealed on a direct stream
+    LaunchedEffect(hudVisible, currentSource?.isDirectVideo) {
+        if (hudVisible && currentSource?.isDirectVideo == true && !showServerSheet) {
+            delay(50L)
+            if (!isTopBarFocused) {
+                runCatching { scrubberFocusRequester.requestFocus() }
+            }
+        } else if (!hudVisible) {
+            runCatching { rootFocusRequester.requestFocus() }
+        }
     }
 
     LaunchedEffect(episodeUrl) {
@@ -240,6 +330,7 @@ fun PlayerScreen(
         upNextDismissed = false
         upNextCountdown = 10
         prefetchedNextUrl = null
+        isPausedBurnInDimmed = false
         bumpHudActivity(reveal = true)
         val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
         viewModel.resolveStreamsFor(
@@ -268,10 +359,10 @@ fun PlayerScreen(
         }
     }
 
-    // 3-Second Inactivity Auto-Hide for Player Overlay Controls during active playback
+    // 5-Second Inactivity Auto-Hide for Player Overlay Controls during active playback (reset on any key press)
     LaunchedEffect(hudVisible, isActivelyPlaying, hudInteractionTick, showServerSheet, playbackError) {
         if (hudVisible && isActivelyPlaying && !showServerSheet && playbackError == null) {
-            delay(3_000L)
+            delay(5_000L)
             hudVisible = false
         }
     }
@@ -309,6 +400,7 @@ fun PlayerScreen(
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.window?.let { win ->
+                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val lp = win.attributes
                 lp.screenBrightness = -1f // restore system brightness
                 win.attributes = lp
@@ -332,49 +424,64 @@ fun PlayerScreen(
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown || showServerSheet) return@onPreviewKeyEvent false
-                val player = activeExoPlayer
-                when (keyEvent.key) {
-                    Key.DirectionLeft -> {
-                        if (player != null && !effectiveIsLive) {
-                            val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
-                            player.seekTo(target)
-                            gestureFeedbackText = "⏪ -10s"
-                            bumpHudActivity(reveal = false)
+
+                // Wake immediately from 10-minute pause burn-in dim on any key press
+                if (isPausedBurnInDimmed) {
+                    isPausedBurnInDimmed = false
+                    bumpHudActivity(reveal = true)
+                    return@onPreviewKeyEvent true
+                }
+
+                // Reset 5-second HUD auto-hide timer on ANY key press while HUD is visible
+                if (hudVisible) {
+                    hudInteractionTick += 1
+                }
+
+                // When HUD is HIDDEN: handle remote seek, play/pause + reveal, and Up/Down reveal directly
+                if (!hudVisible) {
+                    return@onPreviewKeyEvent when (keyEvent.key) {
+                        Key.DirectionLeft -> {
+                            seekRelative(-10_000L)
+                            hudInteractionTick += 1
                             true
-                        } else false
-                    }
-                    Key.DirectionRight -> {
-                        if (player != null && !effectiveIsLive) {
-                            val dur = player.duration.coerceAtLeast(0L)
-                            val target = (player.currentPosition + 10_000L)
-                                .let { if (dur > 0L) it.coerceAtMost(dur) else it }
-                            player.seekTo(target)
-                            gestureFeedbackText = "⏩ +10s"
-                            bumpHudActivity(reveal = false)
-                            true
-                        } else false
-                    }
-                    Key.DirectionUp, Key.DirectionDown -> {
-                        if (hudVisible) {
-                            hudVisible = false
-                        } else {
-                            bumpHudActivity(reveal = true)
                         }
-                        true
-                    }
-                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                        if (player != null && !showUpNextCard) {
-                            if (player.isPlaying) {
-                                player.pause()
-                                gestureFeedbackText = "❚❚ Paused"
-                                bumpHudActivity(reveal = true)
+                        Key.DirectionRight -> {
+                            seekRelative(10_000L)
+                            hudInteractionTick += 1
+                            true
+                        }
+                        Key.DirectionUp, Key.DirectionDown -> {
+                            bumpHudActivity(reveal = true)
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                            if (activeExoPlayer != null && !showUpNextCard) {
+                                togglePlayPause()
+                                true
                             } else {
-                                player.play()
-                                gestureFeedbackText = "▶ Playing"
-                                bumpHudActivity(reveal = false)
+                                bumpHudActivity(reveal = true)
+                                true
                             }
+                        }
+                        else -> false
+                    }
+                }
+
+                // When HUD is VISIBLE: let focused Top Zone buttons & Bottom Scrubber handle keys natively!
+                // Only handle Spacebar play/pause globally and recover focus if nothing in HUD is focused.
+                when (keyEvent.key) {
+                    Key.Spacebar -> {
+                        if (activeExoPlayer != null) {
+                            togglePlayPause()
                             true
                         } else false
+                    }
+                    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                        if (!isTopBarFocused && !isScrubberFocused && currentSource?.isDirectVideo == true) {
+                            runCatching { scrubberFocusRequester.requestFocus() }.isSuccess
+                        } else {
+                            false
+                        }
                     }
                     else -> false
                 }
@@ -453,9 +560,13 @@ fun PlayerScreen(
                             onLiveDetected = { detected ->
                                 if (detected) exoDetectedLive = true
                             },
-                            onPositionTick = { pos, dur ->
+                            onResolutionDetected = { resLabel ->
+                                activeResolutionLabel = resLabel
+                            },
+                            onPositionTick = { pos, dur, buffered ->
                                 currentPosMs = pos
                                 totalDurMs = dur
+                                bufferedPosMs = buffered
                                 // Silent Up Next pre-fetch during the final 2 minutes for zero-wait launch
                                 val upcoming = nextEpisode
                                 if (
@@ -666,7 +777,7 @@ fun PlayerScreen(
             }
         }
 
-        // Top Overlay Bar (3-second inactivity auto-hide; reveal on tap or D-pad Up/Down)
+        // Top Overlay Bar (Top Zone: 5-second inactivity auto-hide; Down returns focus cleanly to Bottom Progress Bar)
         AnimatedVisibility(
             visible = hudVisible,
             enter = fadeIn(tween(180)),
@@ -677,15 +788,30 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .background(Color.Black.copy(alpha = 0.54f))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
+                        )
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .onFocusChanged { isTopBarFocused = it.hasFocus }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        if (keyEvent.key == Key.DirectionDown && currentSource?.isDirectVideo == true) {
+                            bumpHudActivity(reveal = true)
+                            runCatching { scrubberFocusRequester.requestFocus() }.isSuccess
+                        } else false
+                    },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
                         .size(48.dp)
+                        .focusProperties {
+                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                        }
                         .tvFocusGlow(shape = CircleShape)
                         .testTag("player_back_button")
                 ) {
@@ -712,7 +838,8 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    val sub = currentSource?.let { "${it.label} • ${it.engineLabel}" } ?: showTitle
+                    val resSuffix = if (activeResolutionLabel.isNotBlank()) " • $activeResolutionLabel" else ""
+                    val sub = currentSource?.let { "${it.label} • ${it.engineLabel}$resSuffix" } ?: showTitle
                     Text(
                         text = sub,
                         style = MaterialTheme.typography.bodySmall,
@@ -730,6 +857,8 @@ fun PlayerScreen(
                         border = BorderStroke(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.7f)),
                         modifier = Modifier
                             .height(38.dp)
+                            .focusRequester(topBarPrimaryFocusRequester)
+                            .focusProperties { down = scrubberFocusRequester }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .focusable()
                             .clickable {
@@ -769,6 +898,8 @@ fun PlayerScreen(
                         ),
                         modifier = Modifier
                             .height(38.dp)
+                            .focusRequester(topBarPrimaryFocusRequester)
+                            .focusProperties { down = scrubberFocusRequester }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .focusable()
                             .clickable {
@@ -824,6 +955,7 @@ fun PlayerScreen(
                         ),
                         modifier = Modifier
                             .height(38.dp)
+                            .focusProperties { down = scrubberFocusRequester }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .focusable()
                             .clickable {
@@ -871,6 +1003,7 @@ fun PlayerScreen(
                         border = BorderStroke(1.dp, JuicyGlassBorder),
                         modifier = Modifier
                             .height(38.dp)
+                            .focusProperties { down = scrubberFocusRequester }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .focusable()
                             .clickable {
@@ -912,6 +1045,9 @@ fun PlayerScreen(
                     },
                     modifier = Modifier
                         .size(48.dp)
+                        .focusProperties {
+                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                        }
                         .tvFocusGlow(shape = CircleShape)
                         .testTag("player_rotate_button")
                 ) {
@@ -933,6 +1069,9 @@ fun PlayerScreen(
                         },
                         modifier = Modifier
                             .size(48.dp)
+                            .focusProperties {
+                                if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                            }
                             .tvFocusGlow(shape = CircleShape)
                             .testTag("player_servers_button")
                     ) {
@@ -945,6 +1084,281 @@ fun PlayerScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Bottom Zone: High-Contrast Focusable Video Progress Bar & Scrubber (Left/Right -10s/+10s, OK Play/Pause, Up -> Top Bar)
+        AnimatedVisibility(
+            visible = hudVisible && currentSource?.isDirectVideo == true && playbackError == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Play/Pause status badge (also clickable on touch)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isScrubberFocused) Color.White else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable { togglePlayPause() }
+                            .testTag("player_play_pause_badge")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isActivelyPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isActivelyPlaying) "Pause" else "Play",
+                                tint = if (isScrubberFocused) Color.Black else Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    if (effectiveIsLive) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .focusRequester(scrubberFocusRequester)
+                                .focusProperties { up = topBarPrimaryFocusRequester }
+                                .onFocusChanged { isScrubberFocused = it.isFocused }
+                                .tvFocusGlow(shape = RoundedCornerShape(10.dp), focusedScale = 1.02f)
+                                .focusable()
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (keyEvent.key) {
+                                        Key.DirectionUp -> {
+                                            bumpHudActivity(reveal = true)
+                                            runCatching { topBarPrimaryFocusRequester.requestFocus() }.isSuccess
+                                        }
+                                        Key.DirectionCenter, Key.Enter -> {
+                                            togglePlayPause()
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                                .padding(horizontal = 14.dp)
+                                .testTag("player_live_progress_bar"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LivePulseBadge(label = "LIVE")
+                                Text(
+                                    text = if (activeResolutionLabel.isNotBlank()) "Live Broadcast • $activeResolutionLabel" else "Live HD Broadcast",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White
+                                )
+                            }
+                            Text(
+                                text = "Press ▲ for Controls",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                    } else {
+                        val safeDuration = totalDurMs.coerceAtLeast(1L)
+                        val playedFraction = (currentPosMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                        val bufferedFraction = (bufferedPosMs.toFloat() / safeDuration.toFloat()).coerceIn(playedFraction, 1f)
+                        val accentColor = MaterialTheme.colorScheme.primary
+
+                        Text(
+                            text = formatPlayerTime(currentPosMs),
+                            style = MaterialTheme.typography.labelMedium.merge(TabularNumTextStyle),
+                            color = Color.White,
+                            modifier = Modifier.testTag("player_current_time")
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .focusRequester(scrubberFocusRequester)
+                                .focusProperties { up = topBarPrimaryFocusRequester }
+                                .onFocusChanged { isScrubberFocused = it.isFocused }
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
+                                .focusable()
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (keyEvent.key) {
+                                        Key.DirectionLeft -> {
+                                            seekRelative(-10_000L)
+                                            bumpHudActivity(reveal = true)
+                                            true
+                                        }
+                                        Key.DirectionRight -> {
+                                            seekRelative(10_000L)
+                                            bumpHudActivity(reveal = true)
+                                            true
+                                        }
+                                        Key.DirectionUp -> {
+                                            bumpHudActivity(reveal = true)
+                                            runCatching { topBarPrimaryFocusRequester.requestFocus() }.isSuccess
+                                        }
+                                        Key.DirectionCenter, Key.Enter -> {
+                                            togglePlayPause()
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                                .pointerInput(activeExoPlayer, totalDurMs) {
+                                    detectTapGestures { offset ->
+                                        val player = activeExoPlayer ?: return@detectTapGestures
+                                        if (totalDurMs > 0L && size.width > 0) {
+                                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            val target = (totalDurMs * frac).toLong()
+                                            player.seekTo(target)
+                                            currentPosMs = target
+                                            bumpHudActivity(reveal = true)
+                                        }
+                                    }
+                                }
+                                .pointerInput(activeExoPlayer, totalDurMs) {
+                                    detectHorizontalDragGestures { change, _ ->
+                                        val player = activeExoPlayer ?: return@detectHorizontalDragGestures
+                                        if (totalDurMs > 0L && size.width > 0) {
+                                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            val target = (totalDurMs * frac).toLong()
+                                            player.seekTo(target)
+                                            currentPosMs = target
+                                            bumpHudActivity(reveal = true)
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 8.dp)
+                                .testTag("player_progress_scrubber"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val trackHeight = if (isScrubberFocused) 7.dp.toPx() else 5.dp.toPx()
+                                val centerY = size.height / 2f
+                                val trackTop = centerY - trackHeight / 2f
+                                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+                                // Background track
+                                drawRoundRect(
+                                    color = Color.White.copy(alpha = 0.24f),
+                                    topLeft = Offset(0f, trackTop),
+                                    size = Size(size.width, trackHeight),
+                                    cornerRadius = corner
+                                )
+                                // Buffered track
+                                if (bufferedFraction > 0f) {
+                                    drawRoundRect(
+                                        color = Color.White.copy(alpha = 0.48f),
+                                        topLeft = Offset(0f, trackTop),
+                                        size = Size(size.width * bufferedFraction, trackHeight),
+                                        cornerRadius = corner
+                                    )
+                                }
+                                // Played progress track
+                                val playedWidth = (size.width * playedFraction).coerceAtLeast(0f)
+                                if (playedWidth > 0f) {
+                                    drawRoundRect(
+                                        color = accentColor,
+                                        topLeft = Offset(0f, trackTop),
+                                        size = Size(playedWidth, trackHeight),
+                                        cornerRadius = corner
+                                    )
+                                }
+                                // High-contrast focusable scrubber thumb
+                                val thumbRadius = if (isScrubberFocused) 10.dp.toPx() else 7.dp.toPx()
+                                val thumbX = playedWidth.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
+                                if (isScrubberFocused) {
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = 0.32f),
+                                        radius = thumbRadius + 5.dp.toPx(),
+                                        center = Offset(thumbX, centerY)
+                                    )
+                                }
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = thumbRadius,
+                                    center = Offset(thumbX, centerY)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = formatPlayerTime(totalDurMs),
+                            style = MaterialTheme.typography.labelMedium.merge(TabularNumTextStyle),
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.testTag("player_total_duration")
+                        )
+                    }
+                }
+
+                // Helpful 10-foot remote hint strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (effectiveIsLive) "OK Play/Pause • ▲ Top Controls" else "◀ ▶ Seek ±10s • OK Play/Pause • ▲ Speed / Sleep / Aspect",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.62f)
+                    )
+                    if (activeResolutionLabel.isNotBlank()) {
+                        Text(
+                            text = activeResolutionLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiveEmerald
+                        )
+                    }
+                }
+            }
+        }
+
+        // OLED Burn-In Protection Dim Overlay after 10 minutes paused with no remote input
+        if (isPausedBurnInDimmed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .clickable {
+                        isPausedBurnInDimmed = false
+                        bumpHudActivity(reveal = true)
+                    }
+                    .testTag("player_burnin_dim_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xCC0A0B14),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                ) {
+                    Text(
+                        text = "Paused • Screen dimmed to protect display • Press any key to wake",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.82f),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
                 }
             }
         }
@@ -1379,6 +1793,18 @@ private fun formatSleepCountdown(remainingMs: Long): String {
     return "${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
 }
 
+private fun formatPlayerTime(ms: Long): String {
+    val totalSecs = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSecs / 3600L
+    val mins = (totalSecs % 3600L) / 60L
+    val secs = totalSecs % 60L
+    return if (hours > 0L) {
+        "${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+    } else {
+        "${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun DirectExoPlayerSurface(
@@ -1390,7 +1816,8 @@ private fun DirectExoPlayerSurface(
     onPlayerReady: (ExoPlayer?) -> Unit,
     onPlayingChanged: (Boolean) -> Unit,
     onLiveDetected: (Boolean) -> Unit,
-    onPositionTick: (positionMs: Long, durationMs: Long) -> Unit,
+    onResolutionDetected: (String) -> Unit,
+    onPositionTick: (positionMs: Long, durationMs: Long, bufferedMs: Long) -> Unit,
     onProgressSnapshot: (positionMs: Long, durationMs: Long) -> Unit,
     onPlaybackEnded: (durationMs: Long) -> Unit,
     onPlaybackLocked: () -> Unit,
@@ -1413,7 +1840,21 @@ private fun DirectExoPlayerSurface(
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
+        // Force highest HD resolution/bitrate variant immediately on Android TV & Wi-Fi
+        val trackSelector = DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters()
+                    .setForceHighestSupportedBitrate(true)
+                    .clearVideoSizeConstraints()
+            )
+        }
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
+            .setInitialBitrateEstimate(12_000_000L)
+            .build()
+
         ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
+            .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
             .apply {
@@ -1431,21 +1872,22 @@ private fun DirectExoPlayerSurface(
         exoPlayer.setPlaybackSpeed(playbackSpeed)
     }
 
-    // Periodic 1s ticker for Live detection + Up Next + 10s periodic progress persistence
+    // Periodic 500ms ticker for smooth progress scrubber + Live detection + Up Next + 10s persistence
     LaunchedEffect(exoPlayer) {
         onPlayerReady(exoPlayer)
-        var ticks = 0
+        var halfSecTicks = 0
         while (true) {
-            delay(1000L)
+            delay(500L)
             val isMediaLive = exoPlayer.isCurrentMediaItemLive ||
                 (exoPlayer.isPlaying && exoPlayer.duration == C.TIME_UNSET)
             if (isMediaLive) onLiveDetected(true)
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration.coerceAtLeast(0L)
-            onPositionTick(pos, dur)
-            ticks += 1
-            if (ticks >= 10 && exoPlayer.isPlaying && !isMediaLive) {
-                ticks = 0
+            val buffered = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+            onPositionTick(pos, dur, buffered)
+            halfSecTicks += 1
+            if (halfSecTicks >= 20 && exoPlayer.isPlaying && !isMediaLive) {
+                halfSecTicks = 0
                 onProgressSnapshot(pos, dur)
             }
         }
@@ -1453,6 +1895,18 @@ private fun DirectExoPlayerSurface(
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.height > 0) {
+                    val label = when {
+                        videoSize.height >= 2100 -> "4K UHD"
+                        videoSize.height >= 1000 -> "1080p HD"
+                        videoSize.height >= 700 -> "720p HD"
+                        else -> "${videoSize.height}p"
+                    }
+                    onResolutionDetected(label)
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 onPlayingChanged(false)
                 onPlaybackError(error.message ?: "Playback error")
@@ -1496,8 +1950,9 @@ private fun DirectExoPlayerSurface(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                useController = true
-                controllerShowTimeoutMs = 3000
+                // Custom high-contrast Compose TV HUD & focusable progress bar replaces XML controller
+                useController = false
+                keepScreenOn = false
                 this.resizeMode = resizeMode
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 player = exoPlayer

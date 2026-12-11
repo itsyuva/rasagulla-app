@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,10 +53,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -258,6 +265,8 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTvWide = maxWidth >= 840.dp
         val useNavRail = maxWidth >= 600.dp && !isTvWide
+        val tvTopBarFocusRequester = remember { FocusRequester() }
+        val homeEnsembleFocusRequester = remember { FocusRequester() }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -299,96 +308,151 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Unified Top Bar on Android TV for secondary top-level tabs (Home renders its own integrated Zone 1 Top Bar)
-                if (isTvWide && isTopLevel && !isHomeDest) {
+                // Single Persistent Fixed-Position Android TV Top Nav Bar shared across ALL top-level tabs
+                // Zero layout shift: brand locked left, Home/Movies/Search/My Library/+Add Links/Settings locked right
+                if (isTvWide && isTopLevel) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(androidx.compose.ui.graphics.Color.Black)
                             .statusBarsPadding()
-                            .padding(horizontal = 36.dp, vertical = 10.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .height(62.dp)
+                            .padding(horizontal = 36.dp)
+                            .testTag("tv_persistent_top_nav"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        topLevelTabs.forEach { tab ->
-                            val selected = currentDest?.hasRoute(tab.route::class) == true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .clickable(onClick = { viewModel.onBrandLogoTap() })
+                                .testTag("rasagulla_brand_logo")
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_rasagulla_icon),
+                                contentDescription = stringResource(R.string.app_name),
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
+                                Text(
+                                    text = "Pure Tamil TV & Cinema",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            topLevelTabs.forEachIndexed { tabIdx, tab ->
+                                val selected = if (tab.route == HomeRoute) {
+                                    isHomeDest
+                                } else {
+                                    currentDest?.hasRoute(tab.route::class) == true
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) androidx.compose.ui.graphics.Color.White else JuicyGlassSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) androidx.compose.ui.graphics.Color.White else JuicyGlassBorder
+                                    ),
+                                    modifier = Modifier
+                                        .then(if (tabIdx == 0) Modifier.focusRequester(tvTopBarFocusRequester) else Modifier)
+                                        .focusProperties {
+                                            if (isHomeDest) {
+                                                down = homeEnsembleFocusRequester
+                                            }
+                                        }
+                                        .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                        .focusable()
+                                        .clickable { navigateTopLevel(tab.route) }
+                                        .testTag(tab.tag)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = stringResource(tab.labelRes),
+                                            tint = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+                                        )
+                                    }
+                                }
+                            }
+
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (selected) androidx.compose.ui.graphics.Color.White else JuicyGlassSurface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) androidx.compose.ui.graphics.Color.White else JuicyGlassBorder
-                                ),
+                                color = JuicyGlassSurface,
+                                border = BorderStroke(1.dp, JuicyGlassBorder),
                                 modifier = Modifier
+                                    .focusProperties {
+                                        if (isHomeDest) {
+                                            down = homeEnsembleFocusRequester
+                                        }
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .focusable()
-                                    .clickable { navigateTopLevel(tab.route) }
-                                    .testTag(tab.tag)
+                                    .clickable { viewModel.openAddLinksDialog() }
+                                    .testTag("tv_top_add_links")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = stringResource(tab.labelRes),
-                                        tint = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White,
+                                        imageVector = Icons.Rounded.AddLink,
+                                        contentDescription = stringResource(R.string.add_show_links),
+                                        tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = stringResource(tab.labelRes),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+                                        text = "+ Add Links",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = androidx.compose.ui.graphics.Color.White
                                     )
                                 }
                             }
-                        }
-                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = JuicyGlassSurface,
-                            border = BorderStroke(1.dp, JuicyGlassBorder),
-                            modifier = Modifier
-                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                .focusable()
-                                .clickable { viewModel.openAddLinksDialog() }
-                                .testTag("tv_top_add_links")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = JuicyGlassSurface,
+                                border = BorderStroke(1.dp, JuicyGlassBorder),
+                                modifier = Modifier
+                                    .focusProperties {
+                                        if (isHomeDest) {
+                                            down = homeEnsembleFocusRequester
+                                        }
+                                    }
+                                    .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                    .focusable()
+                                    .clickable { viewModel.openSettingsDialog() }
+                                    .testTag("tv_top_settings")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AddLink,
-                                    contentDescription = stringResource(R.string.add_show_links),
-                                    tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "+ Add Links",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = androidx.compose.ui.graphics.Color.White
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = stringResource(R.string.settings),
+                                    tint = androidx.compose.ui.graphics.Color.White,
+                                    modifier = Modifier.padding(9.dp).size(18.dp)
                                 )
                             }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = JuicyGlassSurface,
-                            border = BorderStroke(1.dp, JuicyGlassBorder),
-                            modifier = Modifier
-                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                .focusable()
-                                .clickable { viewModel.openSettingsDialog() }
-                                .testTag("tv_top_settings")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = stringResource(R.string.settings),
-                                tint = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier.padding(10.dp).size(18.dp)
-                            )
                         }
                     }
                 }
@@ -480,7 +544,9 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                             },
                             onOpenSearch = { navigateTopLevel(SearchRoute) },
                             onOpenMovies = { navigateTopLevel(MoviesRoute) },
-                            onOpenLibrary = { navigateTopLevel(LibraryRoute) }
+                            onOpenLibrary = { navigateTopLevel(LibraryRoute) },
+                            externalTopBarFocusRequester = if (isTvWide) tvTopBarFocusRequester else null,
+                            externalEnsembleFocusRequester = if (isTvWide) homeEnsembleFocusRequester else null
                         )
                     }
 

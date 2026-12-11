@@ -642,9 +642,9 @@ const SHOW_METADATA = {
       {
         id: "s10",
         label: "Season 10",
-        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+        categoryUrl: "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
         mirrorUrls: [
-          "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
         ],
         year: "2026",
@@ -1596,6 +1596,8 @@ function formatTime(sec) {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
+const STREAM_FAILURE_DIAGNOSTICS = new Map();
+
 function resolveStreamWithCache(targetUrl, _title = "") {
   if (!targetUrl) return Promise.resolve([]);
   const now = Date.now();
@@ -1609,11 +1611,17 @@ function resolveStreamWithCache(targetUrl, _title = "") {
   const extractor = window.RasagullaExtractor;
   const reqPromise = (async () => {
     let sources = [];
+    const failedHosts = [];
     if (extractor && typeof extractor.resolveUniversalStreams === "function") {
       try {
         const result = await extractor.resolveUniversalStreams(targetUrl);
+        if (Array.isArray(result?.failedHosts)) {
+          failedHosts.push(...result.failedHosts);
+        }
         sources = filterPlayableStreamSources(result?.sources);
-      } catch (_) {}
+      } catch (err) {
+        failedHosts.push(`extractor (${err?.message || "network error"})`);
+      }
     }
 
     // Resilient Vercel Web server-side fallback when client-side /api/fetch returns 0 playable streams
@@ -1626,9 +1634,22 @@ function resolveStreamWithCache(targetUrl, _title = "") {
         });
         if (resp.ok) {
           const data = await resp.json();
+          if (Array.isArray(data?.failedHosts)) {
+            failedHosts.push(...data.failedHosts);
+          }
           sources = filterPlayableStreamSources(data?.sources);
+        } else {
+          failedHosts.push(`api/resolve-stream (HTTP ${resp.status})`);
         }
-      } catch (_) {}
+      } catch (err) {
+        failedHosts.push(`api/resolve-stream (${err?.message || "timeout"})`);
+      }
+    }
+
+    if (failedHosts.length > 0) {
+      STREAM_FAILURE_DIAGNOSTICS.set(targetUrl, Array.from(new Set(failedHosts)).slice(0, 6));
+    } else {
+      STREAM_FAILURE_DIAGNOSTICS.delete(targetUrl);
     }
 
     if (sources.length > 0) {
@@ -1789,7 +1810,7 @@ function applyTvFocus(el, shouldScroll = false) {
       rail.scrollBy({ left: offset, behavior: scrollBehavior });
     }
     if (rowId !== "row-ensemble") {
-      el.scrollIntoView({ behavior: scrollBehavior, block: "center", inline: "center" });
+      el.scrollIntoView({ behavior: scrollBehavior, block: "center", inline: "nearest" });
     } else {
       window.scrollTo({ top: 0, behavior: scrollBehavior });
     }
@@ -1938,8 +1959,6 @@ function renderLeftRail() {
 }
 
 function renderSleekTopBar() {
-  const webMode = isWebPlatformRuntime();
-  const hideAddLinksInMyList = webMode && state.activeTab === "mylist";
   const tabTitles = {
     home: "Pure Tamil TV, Serials & Cinema",
     shows: `All Shows & Seasons • ${state.selectedShow}`,
@@ -1971,10 +1990,7 @@ function renderSleekTopBar() {
       </div>
 
       <div class="top-bar-actions">
-        ${
-          hideAddLinksInMyList
-            ? ""
-            : `<button
+        <button
           class="pill-action-btn top-add-links-mobile-hide"
           data-focusable
           data-focus-row="row-top-bar"
@@ -1982,8 +1998,7 @@ function renderSleekTopBar() {
           onclick="window.__openAddLinksModal()"
         >
           <span>+ Add Show Links</span>
-        </button>`
-        }
+        </button>
 
         <button
           class="icon-glass-btn"
@@ -4069,21 +4084,28 @@ function renderPlayerHudMarkup() {
         `
             : `
           <div class="player-seek-row">
-            <input
-              id="rasagulla-seek-slider"
-              class="player-seek-slider"
-              type="range"
-              min="0"
-              max="${Math.max(1, Math.floor(p.duration || 100))}"
-              value="${Math.floor(p.currentTime || 0)}"
-              data-focusable
-              data-focus-row="player-row-seek"
-              data-focus-id="player-seek-bar"
-              oninput="window.__playerScrub(this.value)"
-            />
-            <span class="player-time-badge" id="rasagulla-time-badge">
-              ${formatTime(p.currentTime)} / ${formatTime(p.duration)}
-            </span>
+            <span class="player-time-badge" id="rasagulla-time-current">${formatTime(p.currentTime)}</span>
+            <div class="player-progress-track-wrap">
+              <div class="player-progress-rail">
+                <div class="player-progress-buffered" id="rasagulla-seek-buffered" style="width:0%;"></div>
+                <div class="player-progress-played" id="rasagulla-seek-played" style="width:${p.duration > 0 ? Math.min(100, (p.currentTime / p.duration) * 100).toFixed(2) : 0}%;"></div>
+              </div>
+              <input
+                id="rasagulla-seek-slider"
+                class="player-seek-slider"
+                type="range"
+                min="0"
+                max="${Math.max(1, Math.floor(p.duration || 100))}"
+                value="${Math.floor(p.currentTime || 0)}"
+                aria-label="Video Progress Scrubber"
+                tabindex="0"
+                data-focusable
+                data-focus-row="player-row-seek"
+                data-focus-id="player-seek-bar"
+                oninput="window.__playerScrub(this.value)"
+              />
+            </div>
+            <span class="player-time-badge" id="rasagulla-time-badge">${formatTime(p.duration)}</span>
           </div>
         `
           : ""
@@ -4353,6 +4375,16 @@ function renderPlayerModal() {
           autoplay
         ></video>
         <div id="rasagulla-brightness-veil" class="player-brightness-veil" style="opacity:${veilOpacity.toFixed(2)};"></div>
+        <div
+          id="rasagulla-pause-dim-overlay"
+          class="player-pause-dim-overlay ${p.isPauseDimmed ? "visible" : ""}"
+          onclick="window.__wakeFromPauseDim()"
+        >
+          <div class="player-pause-dim-card">
+            <div class="player-pause-dim-title">Paused • Screen Sleep Enabled</div>
+            <div class="player-pause-dim-sub">Press OK or any key to resume</div>
+          </div>
+        </div>
         <div id="rasagulla-iframe-slot" style="display:none; position:absolute; inset:0; width:100%; height:100%; z-index:6;"></div>
         <div id="rasagulla-gesture-badge-slot"></div>
         <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:8;">
@@ -4616,8 +4648,13 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
         },
       ];
     } else {
+      const diagList = STREAM_FAILURE_DIAGNOSTICS.get(targetUrl) || [];
+      const diagSummary = diagList.length > 0 ? ` Failed hosts: ${diagList.join(" · ")}` : "";
       state.player.error =
-        "Could not extract a direct video stream from this episode mirror right now. Tap Retry Stream or select another episode.";
+        `Could not extract a direct video stream from this episode mirror right now.${diagSummary}`;
+      if (diagList.length > 0) {
+        showToast(`Playback failed: ${diagList[0]}`);
+      }
     }
   }
 
@@ -4688,10 +4725,88 @@ window.__tryBackupStreamSource = function () {
   mountActiveStreamSource();
 };
 
+const PAUSE_IDLE_DIM_MS = 10 * 60 * 1000;
+let activeWebWakeLock = null;
+
+async function acquirePlayerWakeLock() {
+  try {
+    const keepAwakePlugin = window.Capacitor?.Plugins?.KeepAwake;
+    if (keepAwakePlugin && typeof keepAwakePlugin.keepAwake === "function") {
+      await keepAwakePlugin.keepAwake();
+    }
+  } catch (_) {}
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.wakeLock &&
+      typeof navigator.wakeLock.request === "function" &&
+      !activeWebWakeLock
+    ) {
+      activeWebWakeLock = await navigator.wakeLock.request("screen");
+      activeWebWakeLock.addEventListener?.("release", () => {
+        activeWebWakeLock = null;
+      });
+    }
+  } catch (_) {}
+}
+
+async function releasePlayerWakeLock() {
+  try {
+    const keepAwakePlugin = window.Capacitor?.Plugins?.KeepAwake;
+    if (keepAwakePlugin && typeof keepAwakePlugin.allowSleep === "function") {
+      await keepAwakePlugin.allowSleep();
+    }
+  } catch (_) {}
+  if (activeWebWakeLock) {
+    try {
+      await activeWebWakeLock.release();
+    } catch (_) {}
+    activeWebWakeLock = null;
+  }
+}
+
+function setPauseDimOverlayVisible(visible) {
+  state.player.isPauseDimmed = Boolean(visible);
+  const el = document.getElementById("rasagulla-pause-dim-overlay");
+  if (el) el.classList.toggle("visible", Boolean(visible));
+}
+
+function clearPauseIdleTimer() {
+  clearTimeout(state.player.pauseDimTimer);
+  state.player.pauseDimTimer = null;
+  if (state.player.isPauseDimmed) {
+    setPauseDimOverlayVisible(false);
+  }
+}
+
+function resetPauseIdleTimer() {
+  clearTimeout(state.player.pauseDimTimer);
+  state.player.pauseDimTimer = null;
+  if (state.player.isPauseDimmed) {
+    setPauseDimOverlayVisible(false);
+  }
+  if (!state.player.open || state.player.isPlaying) return;
+  state.player.pauseDimTimer = setTimeout(() => {
+    if (state.player.open && !state.player.isPlaying) {
+      releasePlayerWakeLock();
+      setPauseDimOverlayVisible(true);
+    }
+  }, PAUSE_IDLE_DIM_MS);
+}
+
+window.__wakeFromPauseDim = function () {
+  clearPauseIdleTimer();
+  scheduleHudAutoHide();
+};
+
 function destroyActiveVideo(resetDomElement = true) {
   clearInterval(state.player.progressInterval);
   clearTimeout(state.player.hudTimer);
   clearTimeout(state.player.extractionWatchdogTimer);
+  clearPauseIdleTimer();
+  if (resetDomElement) {
+    releasePlayerWakeLock();
+  }
   if (resetDomElement && state.player.sleepTimerInterval) {
     clearInterval(state.player.sleepTimerInterval);
     state.player.sleepTimerInterval = null;
@@ -4774,9 +4889,13 @@ function mountActiveStreamSource() {
   scheduleHudAutoHide();
 
   setTimeout(() => {
+    const seekBar = document.querySelector('[data-focus-id="player-seek-bar"]');
+    const liveSyncBtn = document.querySelector('[data-focus-id="player-sync-live-btn"]');
     const playBtn = document.querySelector('[data-focus-id="player-play-btn"]');
     const mirrorBtn = document.querySelector('[data-focus-id="player-mirror-0"]');
-    if (playBtn) applyTvFocus(playBtn, false);
+    if (seekBar) applyTvFocus(seekBar, false);
+    else if (liveSyncBtn) applyTvFocus(liveSyncBtn, false);
+    else if (playBtn) applyTvFocus(playBtn, false);
     else if (mirrorBtn) applyTvFocus(mirrorBtn, false);
   }, 40);
 
@@ -4865,6 +4984,9 @@ function mountActiveStreamSource() {
     const hls = new window.Hls({
       enableWorker: true,
       lowLatencyMode: p.isLive,
+      capLevelToPlayerSize: false,
+      startLevel: -1,
+      abrEwmaDefaultEstimate: 12000000,
       maxBufferLength: 30,
       maxMaxBufferLength: 60,
       manifestLoadingTimeOut: 9000,
@@ -4911,6 +5033,11 @@ function mountActiveStreamSource() {
         return;
       }
 
+      const failedHostLabel = srcObj.label || "Upstream mirror";
+      const failReason = data?.details || data?.type || "network error";
+      p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
+      p.failedMirrorLogs.push(`${failedHostLabel} (${failReason})`);
+
       // 3. Advance to backup mirror immediately and trigger Failover Telemetry Pill
       if (p.activeSourceIndex + 1 < p.sources.length) {
         p.useProxy = false;
@@ -4918,7 +5045,9 @@ function mountActiveStreamSource() {
         updateFailoverTelemetryPill("switching");
         mountActiveStreamSource();
       } else {
-        p.error = "Unable to reach upstream video server. Try another mirror.";
+        const diag = p.failedMirrorLogs.slice(-3).join(" · ");
+        p.error = `All stream mirrors failed: ${diag}. Tap Retry Stream or select another episode.`;
+        showToast(`Failed: ${failedHostLabel} (${failReason})`);
         updatePlayerHudInPlace();
       }
     });
@@ -4946,12 +5075,18 @@ function mountActiveStreamSource() {
           showToast("Routing protected media via Web stream proxy...");
           mountActiveStreamSource();
         } else if (p.activeSourceIndex + 1 < p.sources.length) {
+          p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
+          p.failedMirrorLogs.push(`${srcObj.label || "Mirror"} (media load error)`);
           p.useProxy = false;
           p.activeSourceIndex += 1;
           updateFailoverTelemetryPill("switching");
           mountActiveStreamSource();
         } else {
-          p.error = "Unable to play stream source. Try another mirror.";
+          const failedHostLabel = srcObj.label || "Upstream mirror";
+          p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
+          p.failedMirrorLogs.push(`${failedHostLabel} (media load error)`);
+          p.error = `All stream mirrors failed: ${p.failedMirrorLogs.slice(-3).join(" · ")}.`;
+          showToast(`Playback failed on ${failedHostLabel}`);
           updatePlayerHudInPlace();
         }
       },
@@ -4960,6 +5095,8 @@ function mountActiveStreamSource() {
   }
 
   video.onplaying = () => {
+    clearPauseIdleTimer();
+    acquirePlayerWakeLock();
     try {
       video.playbackRate = p.playbackRate || 1;
     } catch (_) {}
@@ -4969,6 +5106,8 @@ function mountActiveStreamSource() {
   };
   video.onplay = () => {
     p.isPlaying = true;
+    clearPauseIdleTimer();
+    acquirePlayerWakeLock();
     try {
       video.playbackRate = p.playbackRate || 1;
     } catch (_) {}
@@ -4977,9 +5116,13 @@ function mountActiveStreamSource() {
   video.onpause = () => {
     p.isPlaying = false;
     updatePlayPauseIcon();
+    resetPauseIdleTimer();
     if (!p.isLive && p.duration > 30 && video.currentTime > 3) {
       saveWatchProgress(p.episode, video.currentTime, p.duration, true);
     }
+  };
+  video.onprogress = () => {
+    updateSeekDom();
   };
   video.onended = () => {
     if (!p.isLive && p.duration > 30) {
@@ -5057,12 +5200,27 @@ function mountActiveStreamSource() {
 
 function applyHlsQualityPreference(hls, quality) {
   if (!hls || !Array.isArray(hls.levels) || hls.levels.length === 0) return;
-  if (quality === "Auto") {
-    hls.currentLevel = -1;
+
+  // Find the highest resolution / bitrate variant so TV/Wi-Fi never defaults to blurry 240p/360p
+  let highestIdx = hls.levels.length - 1;
+  let highestScore = -1;
+  hls.levels.forEach((lvl, idx) => {
+    const score = (lvl.height || 0) * 1000000 + (lvl.bitrate || 0);
+    if (score > highestScore) {
+      highestScore = score;
+      highestIdx = idx;
+    }
+  });
+
+  if (quality === "Auto" || quality === "1080p") {
+    hls.startLevel = highestIdx;
+    hls.currentLevel = highestIdx;
+    hls.nextLevel = highestIdx;
     return;
   }
-  const targetHeight = quality === "1080p" ? 1080 : quality === "720p" ? 720 : 480;
-  let bestIdx = -1;
+
+  const targetHeight = quality === "720p" ? 720 : 480;
+  let bestIdx = highestIdx;
   let bestDiff = Infinity;
   hls.levels.forEach((lvl, idx) => {
     const h = lvl.height || 720;
@@ -5072,7 +5230,11 @@ function applyHlsQualityPreference(hls, quality) {
       bestIdx = idx;
     }
   });
-  if (bestIdx >= 0) hls.currentLevel = bestIdx;
+  if (bestIdx >= 0) {
+    hls.startLevel = bestIdx;
+    hls.currentLevel = bestIdx;
+    hls.nextLevel = bestIdx;
+  }
 }
 
 function updatePlayPauseIcon() {
@@ -5084,19 +5246,47 @@ function updatePlayPauseIcon() {
 
 function updateSeekDom() {
   const slider = document.getElementById("rasagulla-seek-slider");
-  const badge = document.getElementById("rasagulla-time-badge");
-  if (slider && document.activeElement !== slider) {
-    slider.max = String(Math.max(1, Math.floor(state.player.duration || 100)));
-    slider.value = String(Math.floor(state.player.currentTime || 0));
+  const curBadge = document.getElementById("rasagulla-time-current");
+  const durBadge = document.getElementById("rasagulla-time-badge");
+  const playedBar = document.getElementById("rasagulla-seek-played");
+  const bufferedBar = document.getElementById("rasagulla-seek-buffered");
+  const video = document.getElementById("rasagulla-video-el");
+  const dur = Math.max(0, state.player.duration || 0);
+  const cur = Math.max(0, state.player.currentTime || 0);
+  if (slider) {
+    slider.max = String(Math.max(1, Math.floor(dur || 100)));
+    if (document.activeElement !== slider) {
+      slider.value = String(Math.floor(cur));
+    }
   }
-  if (badge) {
-    badge.textContent = `${formatTime(state.player.currentTime)} / ${formatTime(state.player.duration)}`;
+  if (playedBar) {
+    const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+    playedBar.style.width = `${pct.toFixed(2)}%`;
+  }
+  if (bufferedBar && video && dur > 0 && video.buffered && video.buffered.length > 0) {
+    try {
+      const bufEnd = video.buffered.end(video.buffered.length - 1);
+      const bufPct = Math.min(100, Math.max(0, (bufEnd / dur) * 100));
+      bufferedBar.style.width = `${bufPct.toFixed(2)}%`;
+    } catch (_) {}
+  }
+  if (curBadge) {
+    curBadge.textContent = formatTime(cur);
+  }
+  if (durBadge) {
+    durBadge.textContent = formatTime(dur);
   }
 }
 
-// Auto-hide player chrome after 3 seconds of inactivity during active playback
+// Auto-hide player chrome after 5 seconds of inactivity during active playback
 function scheduleHudAutoHide() {
   clearTimeout(state.player.hudTimer);
+  if (state.player.isPauseDimmed) {
+    setPauseDimOverlayVisible(false);
+  }
+  if (!state.player.isPlaying) {
+    resetPauseIdleTimer();
+  }
   state.player.hudVisible = true;
   const hud = document.getElementById("rasagulla-player-hud");
   if (hud) hud.classList.remove("hud-hidden");
@@ -5107,7 +5297,7 @@ function scheduleHudAutoHide() {
       const h = document.getElementById("rasagulla-player-hud");
       if (h) h.classList.add("hud-hidden");
     }
-  }, 3000);
+  }, 5000);
 }
 
 let lastMouseRevealTs = 0;
@@ -6064,14 +6254,28 @@ function setupSpatialDpadNavigation() {
       return;
     }
 
-    // Video Player Remote Keybindings (Android TV 10-foot optimized)
+    // Video Player Remote Keybindings (Android TV 10-foot optimized 2-zone HUD)
     if (state.player.open) {
       const hudWasHidden = !state.player.hudVisible;
+      const activeSrc = state.player.sources[state.player.activeSourceIndex];
+      const isIframeMode = activeSrc?.type === "iframe";
+
+      if (state.player.isPauseDimmed) {
+        setPauseDimOverlayVisible(false);
+        resetPauseIdleTimer();
+      }
 
       if (isBack) {
         e.preventDefault();
         if (state.player.upNext?.visible) {
           window.__dismissUpNext();
+          return;
+        }
+        if (state.player.hudVisible && state.player.isPlaying && !state.player.error && !isIframeMode) {
+          clearTimeout(state.player.hudTimer);
+          state.player.hudVisible = false;
+          const h = document.getElementById("rasagulla-player-hud");
+          if (h) h.classList.add("hud-hidden");
           return;
         }
         window.__confirmClosePlayer();
@@ -6106,16 +6310,26 @@ function setupSpatialDpadNavigation() {
         return;
       }
 
-      // D-pad Up/Down toggles HUD & failover telemetry cleanly when hidden
+      const focusSeekBar = () => {
+        const seekEl =
+          document.getElementById("rasagulla-seek-slider") ||
+          document.querySelector('[data-focus-id="player-sync-live-btn"]') ||
+          document.querySelector('[data-focus-id="player-play-btn"]');
+        if (seekEl) applyTvFocus(seekEl, false);
+      };
+
+      // Hidden HUD: Up/Down reveals HUD & focuses bottom progress bar
       if (hudWasHidden && (isUp || isDown)) {
         e.preventDefault();
         scheduleHudAutoHide();
+        focusSeekBar();
         return;
       }
 
-      // D-pad Left/Right: instant -10s / +10s seek whenever HUD is hidden OR focused on center/seek controls
-      const focusedRow =
-        document.querySelector("#rasagulla-player-modal .tv-focused")?.getAttribute("data-focus-row") || "";
+      const focusedNode = document.querySelector("#rasagulla-player-modal .tv-focused");
+      const focusedRow = focusedNode?.getAttribute("data-focus-row") || "";
+
+      // D-pad Left/Right: instant -10s / +10s seek when HUD hidden OR focused on Bottom Progress Bar / Center
       if (
         (isLeft || isRight) &&
         !state.player.isLive &&
@@ -6124,25 +6338,47 @@ function setupSpatialDpadNavigation() {
         e.preventDefault();
         scheduleHudAutoHide();
         window.__playerSeekRelative(isRight ? 10 : -10);
+        if (hudWasHidden) focusSeekBar();
         return;
       }
 
-      // D-pad Center/OK: Play/Pause when HUD is hidden, or trigger focused button when HUD visible
+      // D-pad Center/OK:
+      // - Hidden HUD or focused on Bottom Progress Bar -> Toggle Play/Pause & reveal HUD
+      // - Top Control Bar / Mirrors -> Activate focused button
       if (isEnter) {
         e.preventDefault();
-        if (hudWasHidden && !state.player.upNext?.visible) {
+        if ((hudWasHidden || focusedRow === "player-row-seek") && !state.player.upNext?.visible) {
           scheduleHudAutoHide();
           window.__playerTogglePlay();
+          focusSeekBar();
           return;
         }
         scheduleHudAutoHide();
-        const focusedNode =
-          document.querySelector("#rasagulla-player-modal .tv-focused") || activeEl;
-        if (focusedNode && focusedNode.hasAttribute("data-focusable")) {
-          focusedNode.click();
+        const targetNode = focusedNode || activeEl;
+        if (targetNode && targetNode.hasAttribute("data-focusable")) {
+          targetNode.click();
           return;
         }
         window.__playerTogglePlay();
+        return;
+      }
+
+      // Deterministic 2-Zone vertical movement when HUD is visible:
+      // Bottom Progress Bar (player-row-seek) --Up--> Top Control Bar (player-row-top)
+      // Top Control Bar (player-row-top) --Down--> Bottom Progress Bar (player-row-seek)
+      if (!hudWasHidden && isUp && (focusedRow === "player-row-seek" || focusedRow === "player-row-center")) {
+        e.preventDefault();
+        scheduleHudAutoHide();
+        const topTarget =
+          document.querySelector('[data-focus-id="player-speed-btn"]') ||
+          document.querySelector('#rasagulla-player-modal [data-focus-row="player-row-top"]');
+        if (topTarget) applyTvFocus(topTarget, false);
+        return;
+      }
+      if (!hudWasHidden && isDown && focusedRow === "player-row-top") {
+        e.preventDefault();
+        scheduleHudAutoHide();
+        focusSeekBar();
         return;
       }
 
@@ -6263,15 +6499,28 @@ function moveFocusByRow(direction) {
   );
   if (allNodes.length === 0) return;
 
-  let current =
-    scopeRoot.querySelector(".tv-focused") ||
-    (document.activeElement && allNodes.includes(document.activeElement)
+  // Hard Focus-Recovery Fallback: if activeElement is null, detached, or stuck on body
+  // and no valid attached .tv-focused exists in scopeRoot, immediately recover focus instead of deadlocking.
+  const tvFocusedEl = scopeRoot.querySelector(".tv-focused");
+  const validTvFocused =
+    tvFocusedEl && document.contains(tvFocusedEl) && allNodes.includes(tvFocusedEl)
+      ? tvFocusedEl
+      : null;
+  const activeValid =
+    document.activeElement &&
+    document.activeElement !== document.body &&
+    document.contains(document.activeElement) &&
+    allNodes.includes(document.activeElement)
       ? document.activeElement
-      : null);
+      : null;
+
+  let current = validTvFocused || activeValid;
 
   if (!current || !allNodes.includes(current)) {
     const fallback =
-      scopeRoot.querySelector('[data-focus-id="hero-primary-btn"]') || allNodes[0];
+      scopeRoot.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
+      scopeRoot.querySelector('[data-focus-id="hero-primary-btn"]') ||
+      allNodes[0];
     applyTvFocus(fallback, true);
     return;
   }

@@ -451,11 +451,14 @@ const EXTRACTION_WATCHDOG_MS = 10000;
                 
                        
                                    
+                         
  
 
 const KNOWN_EMBED_HOST_PATTERNS           = [
   /playallu\.xyz/i,
   /abyssplayer\.com|abysscdn\.com/i,
+  /tamilgun\.space\/embed\//i,
+  /earnvids\./i,
   /youtube\.com|youtu\.be|youtube-nocookie\.com/i,
   /luplaylu\.com/i,
   /lulustream\./i,
@@ -488,7 +491,7 @@ const SOURCE_WEBPAGE_PORTAL_PATTERNS           = [
   /tamiltvserial\./i,
   /5movierulz\./i,
   /1tamilcrow\./i,
-  /tamilgun\./i,
+  /tamilgun\.(?:now|tv|org|com|net|in)/i,
   /tamilvip\./i,
   /tamildbox\./i,
   /tamilblasters\./i,
@@ -509,7 +512,7 @@ function isDedicatedVideoEmbedUrl(url        )          {
 
 // Hosts whose CDN edges strictly validate Referer/Origin or omit CORS headers in browsers
 const REFERER_LOCKED_STREAM_PATTERNS =
-  /tnmr\.org|luplaylu|lulustream|luluvdo|streamwish|swishsrv|hglink|filemoon|vidhide|minochinos|filelions|dood|ds2play|mixdrop|streamtape|b-cdn\.net|tamildhool|1tamilcrow|vcdnx\.com|vcdnlare|streamlare|okcdn\.ru|ok\.ru|vimeocdn\.com|vibrantpulselab\.com/i;
+  /tnmr\.org|acek-cdn\.com|tamilgun\.space|earnvids|luplaylu|lulustream|luluvdo|streamwish|swishsrv|hglink|filemoon|vidhide|minochinos|filelions|dood|ds2play|mixdrop|streamtape|b-cdn\.net|tamildhool|1tamilcrow|vcdnx\.com|vcdnlare|streamlare|okcdn\.ru|ok\.ru|vimeocdn\.com|vibrantpulselab\.com/i;
 
 const GENERIC_TITLES = new Set([
   "",
@@ -908,8 +911,15 @@ function extractStreamUrlsFromText(
   }
 
   candidates.sort((a, b) => {
-    const rank = (c                  ) => (c.type === "hls" ? 3 : c.type === "dash" ? 2 : 1);
-    return rank(b) - rank(a);
+    const score = (c                               ) => {
+      const lower = c.url.toLowerCase();
+      let s = c.type === "hls" ? 300 : c.type === "dash" ? 200 : 100;
+      if (/master\.m3u8|playlist\.m3u8/i.test(lower)) s += 50;
+      if (/1080p?|fhd|hd/i.test(lower)) s += 20;
+      if (/240p|360p|480p|low|index-v1-a1|chunklist/i.test(lower)) s -= 40;
+      return s;
+    };
+    return score(b) - score(a);
   });
 
   return candidates;
@@ -1525,6 +1535,10 @@ async function resolveUniversalStreams(
   const finalUrl = fetched.finalUrl || cleanUrl;
 
   const sources                 = [];
+  const failedHosts           = [];
+  if (!html) {
+    failedHosts.push(`${getHostLabel(cleanUrl)} (HTTP ${fetched.status || "timeout"})`);
+  }
   const seenUrls = new Set        ();
   const pushUnique = (src              ) => {
     const key = src.rawUrl || src.url;
@@ -1659,16 +1673,74 @@ async function resolveUniversalStreams(
         }
       }
 
+      // 3C-0. Multi-server ELM_PLAYER / vtech-fu.site servers.php resolver (Bigg Boss Tamil S10 Earnvids 1080p HLS + Abyss)
+      const elmEpMatch = cleanedHtml.match(/data-episode-id=["'](\d+)["']/i);
+      const serversEpMatch =
+        cleanedHtml.match(/serversEndpoint\s*[:=]\s*["'](https?:\/\/[^"']+servers\.php[^"']*)["']/i) ||
+        (elmEpMatch && /vtech-fu\.site/i.test(finalUrl)
+          ? [null, `${pageOrigin}/servers.php`]
+          : null);
+      if (elmEpMatch && serversEpMatch && serversEpMatch[1] && Date.now() < deadlineMs - 800) {
+        try {
+          const epId = elmEpMatch[1];
+          const srvUrl = `${serversEpMatch[1]}?episode_id=${encodeURIComponent(epId)}`;
+          const srvRes = await networkFetchText(srvUrl, {
+            referer: finalUrl,
+            origin: pageOrigin,
+            timeoutMs: Math.min(3500, Math.max(1500, deadlineMs - Date.now())),
+          });
+          if (srvRes.ok && srvRes.text) {
+            const parsed = JSON.parse(srvRes.text);
+            const serverList                                                             = Array.isArray(parsed)
+              ? parsed
+              : Array.isArray(parsed?.servers)
+              ? parsed.servers
+              : [];
+            await Promise.all(
+              serverList.slice(0, 5).map(async (srv) => {
+                const watchUrl = String(srv?.watch_url || srv?.url || "").trim();
+                if (!watchUrl || !/^https?:\/\//i.test(watchUrl)) return;
+                if (Date.now() >= deadlineMs - 500) return;
+                const watchRes = await networkFetchText(watchUrl, {
+                  referer: finalUrl,
+                  origin: pageOrigin,
+                  timeoutMs: Math.min(3500, Math.max(1500, deadlineMs - Date.now())),
+                });
+                if (!watchRes.ok || !watchRes.text) {
+                  failedHosts.push(`${srv?.name || getHostLabel(watchUrl)} (HTTP ${watchRes.status || "timeout"})`);
+                  return;
+                }
+                const watchClean = watchRes.text.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+                const subIframeRe = /<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/gi;
+                let sm                        ;
+                while ((sm = subIframeRe.exec(watchClean)) !== null) {
+                  let subSrc = sm[1].replace(/[\r\n\t]+/g, "").trim();
+                  if (subSrc.startsWith("//")) subSrc = `https:${subSrc}`;
+                  if (/^https?:\/\//i.test(subSrc) && !embedCandidates.includes(subSrc)) {
+                    embedCandidates.push(subSrc);
+                  }
+                }
+              })
+            );
+          }
+        } catch (err         ) {
+          failedHosts.push(`${getHostLabel(finalUrl)}/servers.php (${err instanceof Error ? err.message : "parse error"})`);
+        }
+      }
+
       const vimeoCount = embedCandidates.filter((u) => /vimeo\.com/i.test(u)).length;
       let vimeoPartCounter = 0;
       const deadEmbedFallbacks                 = [];
 
       await Promise.all(
-        embedCandidates.slice(0, 6).map(async (embedUrl) => {
+        embedCandidates.slice(0, 8).map(async (embedUrl) => {
           if (Date.now() >= deadlineMs - 500) return;
           const partNum = vimeoCount > 1 && /vimeo\.com/i.test(embedUrl) ? ++vimeoPartCounter : null;
           if (isKnownEmbedHost(embedUrl)) {
             const sub = await resolveKnownEmbedHost(embedUrl, pageReferer, deadlineMs);
+            if (!sub.httpOk) {
+              failedHosts.push(`${getHostLabel(embedUrl)} (HTTP ${sub.httpStatus || "timeout"})`);
+            }
             sub.sources.forEach((s) => {
               pushUnique(
                 partNum
@@ -1708,6 +1780,9 @@ async function resolveUniversalStreams(
               deadlineMs,
               visited,
             });
+            if (Array.isArray(nested.failedHosts)) {
+              failedHosts.push(...nested.failedHosts);
+            }
             nested.sources.forEach((s) => pushUnique(s));
           }
         })
@@ -1745,6 +1820,7 @@ async function resolveUniversalStreams(
     title: meta.needsUserTitle ? "" : meta.title,
     thumbnailUrl: meta.thumbnailUrl,
     iptvChannels: [],
+    failedHosts: Array.from(new Set(failedHosts)),
   };
 }
 

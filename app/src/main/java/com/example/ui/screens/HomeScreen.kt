@@ -31,10 +31,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.Bookmark
@@ -59,7 +60,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +114,7 @@ import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
 import com.example.viewmodel.RasagullaViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -123,6 +127,8 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenMovies: () -> Unit,
     onOpenLibrary: () -> Unit,
+    externalTopBarFocusRequester: FocusRequester? = null,
+    externalEnsembleFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -200,10 +206,12 @@ fun HomeScreen(
         val safeHorizontal: Dp = if (isTvWide) 36.dp else 16.dp
         val viewportWidth = maxWidth
         val viewportHeight = maxHeight
+        val verticalScrollState = rememberScrollState()
+        val coroutineScope = rememberCoroutineScope()
 
         // Deterministic 6-Zone Vertical Focus Chain (Top Bar -> Ensemble -> Hero Actions -> Continue -> All Shows -> Movies)
-        val topBarFocusRequester = remember { FocusRequester() }
-        val ensembleFocusRequester = remember { FocusRequester() }
+        val topBarFocusRequester = externalTopBarFocusRequester ?: remember { FocusRequester() }
+        val ensembleFocusRequester = externalEnsembleFocusRequester ?: remember { FocusRequester() }
         val openShowFocusRequester = remember { FocusRequester() }
         val continueWatchingFocusRequester = remember { FocusRequester() }
         val allShowsFocusRequester = remember { FocusRequester() }
@@ -212,6 +220,7 @@ fun HomeScreen(
             regularShows.associate { it.id to FocusRequester() }
         }
         val nextBelowHeroRequester = if (watchHistory.isNotEmpty()) continueWatchingFocusRequester else allShowsFocusRequester
+        var anyHomeChildFocused by remember { mutableStateOf(false) }
 
         // Restore exact focus to the character or show card when returning from Show Detail or Player
         LaunchedEffect(isTvWide, lastHomeFocusKey) {
@@ -235,15 +244,29 @@ fun HomeScreen(
             }
         }
 
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
-            contentPadding = PaddingValues(bottom = if (isTvWide) 44.dp else 32.dp),
+                .then(if (!isTvWide) Modifier.statusBarsPadding() else Modifier)
+                .verticalScroll(verticalScrollState)
+                .padding(bottom = if (isTvWide) 44.dp else 32.dp)
+                .onFocusChanged { anyHomeChildFocused = it.hasFocus }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val isArrow = keyEvent.key == Key.DirectionUp ||
+                        keyEvent.key == Key.DirectionDown ||
+                        keyEvent.key == Key.DirectionLeft ||
+                        keyEvent.key == Key.DirectionRight
+                    if (isArrow && !anyHomeChildFocused) {
+                        runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                    } else {
+                        false
+                    }
+                },
             verticalArrangement = Arrangement.spacedBy(if (isLandscapeOrTv) 16.dp else 20.dp)
         ) {
-            // ZONE 1: Minimalist OLED Juicy Glass Top Bar (Unified Home/Movies/Search/My Library/+Add Links/Settings on TV)
-            item {
+            // Mobile / Compact Top Bar only (Android TV renders the single persistent fixed Top Nav Bar in MainActivity)
+            if (!isTvWide) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -475,76 +498,74 @@ fun HomeScreen(
             }
 
             // ZONE 2 & ZONE 3: STAGGERED 2-ROW ENSEMBLE STAGE + HERO ACTION ROW (ZERO FOCUS TRAPS)
-            item {
-                StaggeredTwoRowEnsembleStage(
-                    nodes = viewModel.clusterNodes,
-                    focusedIndex = focusedClusterIndex,
-                    pulsingIndex = pulsingClusterIdx,
-                    holdController = holdController,
-                    liveShow = liveShow,
-                    safeHorizontal = safeHorizontal,
-                    viewportWidth = viewportWidth,
-                    viewportHeight = viewportHeight,
-                    isLandscapeOrTv = isLandscapeOrTv,
-                    showHoldOkHint = !hasCompletedHoldOk,
-                    isNodeFresh = ::isNodeFresh,
-                    topBarFocusRequester = topBarFocusRequester,
-                    ensembleFocusRequester = ensembleFocusRequester,
-                    openShowFocusRequester = openShowFocusRequester,
-                    nextBelowHeroRequester = nextBelowHeroRequester,
-                    onMoveLeftRight = { dx -> viewModel.moveClusterFocusLeftRight(dx) },
-                    onFocusNode = { viewModel.selectClusterNode(it) },
-                    onOpenNode = { openClusterNormally(it) },
-                    onQuickPlayNode = { triggerClusterQuickPlay(it) },
-                    onWatchLive = { liveShow?.let(onPlayLive) }
-                )
-            }
+            StaggeredTwoRowEnsembleStage(
+                nodes = viewModel.clusterNodes,
+                focusedIndex = focusedClusterIndex,
+                pulsingIndex = pulsingClusterIdx,
+                holdController = holdController,
+                liveShow = liveShow,
+                safeHorizontal = safeHorizontal,
+                viewportWidth = viewportWidth,
+                viewportHeight = viewportHeight,
+                isLandscapeOrTv = isLandscapeOrTv,
+                showHoldOkHint = !hasCompletedHoldOk,
+                isNodeFresh = ::isNodeFresh,
+                topBarFocusRequester = topBarFocusRequester,
+                ensembleFocusRequester = ensembleFocusRequester,
+                openShowFocusRequester = openShowFocusRequester,
+                nextBelowHeroRequester = nextBelowHeroRequester,
+                onEnsembleFocused = {
+                    coroutineScope.launch { verticalScrollState.animateScrollTo(0) }
+                },
+                onMoveLeftRight = { dx -> viewModel.moveClusterFocusLeftRight(dx) },
+                onFocusNode = { viewModel.selectClusterNode(it) },
+                onOpenNode = { openClusterNormally(it) },
+                onQuickPlayNode = { triggerClusterQuickPlay(it) },
+                onWatchLive = { liveShow?.let(onPlayLive) }
+            )
 
-            // ZONE 4: Continue Watching Horizontal Card Rail
+            // ZONE 4: Continue Watching Horizontal Card Rail (automatically skipped when empty)
             if (watchHistory.isNotEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(
-                            title = stringResource(R.string.section_continue_watching),
-                            modifier = Modifier.padding(horizontal = safeHorizontal)
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = safeHorizontal),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(watchHistory, key = { it.episodeUrl }) { item ->
-                                val showName = item.showTitle.ifBlank { item.title }
-                                val tmdbKey = viewModel.tmdbCacheKey(showName)
-                                val tmdbArt = tmdbArtworkMap[tmdbKey]
-                                val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
-                                val isFirst = item.episodeUrl == watchHistory.firstOrNull()?.episodeUrl
-                                ContinueWatchingCard(
-                                    item = item,
-                                    onResume = { onResumeHistory(item) },
-                                    onRemove = { viewModel.removeHistoryItem(item.episodeUrl) },
-                                    tmdbArtworkUrl = tmdbUrl,
-                                    onRequestTmdb = { viewModel.requestTmdbArtworkForShow(showName) },
-                                    modifier = Modifier
-                                        .then(if (isFirst) Modifier.focusRequester(continueWatchingFocusRequester) else Modifier)
-                                        .focusProperties {
-                                            up = openShowFocusRequester
-                                            down = allShowsFocusRequester
-                                        }
-                                )
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.section_continue_watching),
+                        modifier = Modifier.padding(horizontal = safeHorizontal)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = safeHorizontal),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(watchHistory, key = { it.episodeUrl }) { item ->
+                            val showName = item.showTitle.ifBlank { item.title }
+                            val tmdbKey = viewModel.tmdbCacheKey(showName)
+                            val tmdbArt = tmdbArtworkMap[tmdbKey]
+                            val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
+                            val isFirst = item.episodeUrl == watchHistory.firstOrNull()?.episodeUrl
+                            ContinueWatchingCard(
+                                item = item,
+                                onResume = { onResumeHistory(item) },
+                                onRemove = { viewModel.removeHistoryItem(item.episodeUrl) },
+                                tmdbArtworkUrl = tmdbUrl,
+                                onRequestTmdb = { viewModel.requestTmdbArtworkForShow(showName) },
+                                modifier = Modifier
+                                    .then(if (isFirst) Modifier.focusRequester(continueWatchingFocusRequester) else Modifier)
+                                    .focusProperties {
+                                        up = openShowFocusRequester
+                                        down = allShowsFocusRequester
+                                    }
+                            )
                         }
                     }
                 }
             }
 
             // ZONE 5: All Tamil TV Shows (Horizontal Card Rail on TV/Landscape; Responsive Grid on Mobile Portrait)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.section_vijay_tv),
-                        modifier = Modifier.padding(horizontal = safeHorizontal)
-                    )
-                    if (isLandscapeOrTv) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionHeader(
+                    title = stringResource(R.string.section_vijay_tv),
+                    modifier = Modifier.padding(horizontal = safeHorizontal)
+                )
+                if (isLandscapeOrTv) {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = safeHorizontal),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -661,12 +682,10 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
             }
 
             // ZONE 6: Tamil Movie Catalog Carousel
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -719,7 +738,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
             }
         }
 
@@ -784,6 +802,7 @@ private fun StaggeredTwoRowEnsembleStage(
     ensembleFocusRequester: FocusRequester,
     openShowFocusRequester: FocusRequester,
     nextBelowHeroRequester: FocusRequester,
+    onEnsembleFocused: () -> Unit,
     onMoveLeftRight: (dx: Int) -> Boolean,
     onFocusNode: (Int) -> Unit,
     onOpenNode: (ClusterNode) -> Unit,
@@ -868,6 +887,7 @@ private fun StaggeredTwoRowEnsembleStage(
     )
 
     var dragAccum by remember { mutableFloatStateOf(0f) }
+    var ensembleStageFocused by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -875,32 +895,6 @@ private fun StaggeredTwoRowEnsembleStage(
             .height(heroHeight)
             .background(Color.Black)
             .clipToBounds()
-            .focusRequester(ensembleFocusRequester)
-            .focusProperties {
-                up = topBarFocusRequester
-                down = openShowFocusRequester
-            }
-            .focusable()
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (keyEvent.key) {
-                    Key.DirectionLeft -> onMoveLeftRight(-1)
-                    Key.DirectionRight -> onMoveLeftRight(1)
-                    Key.DirectionUp -> {
-                        runCatching { topBarFocusRequester.requestFocus() }
-                        true
-                    }
-                    Key.DirectionDown -> {
-                        runCatching { openShowFocusRequester.requestFocus() }
-                        true
-                    }
-                    Key.DirectionCenter, Key.Enter -> {
-                        onOpenNode(activeNode)
-                        true
-                    }
-                    else -> false
-                }
-            }
             .pointerInput(isLandscapeOrTv) {
                 if (!isLandscapeOrTv) {
                     detectHorizontalDragGestures(
@@ -969,13 +963,51 @@ private fun StaggeredTwoRowEnsembleStage(
         }
 
         // Single Tightly Bounded Interleaved 10-Character Track
-        // Visual sprite layers are strictly non-interactive; dedicated slim hitboxes sit above them
+        // Focusable Zone 2 is strictly this sibling track (NOT wrapping HeroActionPills!), preventing Down-key focus traps!
         Box(
             modifier = Modifier
                 .width(stageTrackWidth)
                 .fillMaxSize()
                 .align(if (isLandscapeOrTv) Alignment.BottomCenter else Alignment.BottomStart)
                 .offset(x = animatedPanX)
+                .focusRequester(ensembleFocusRequester)
+                .focusProperties {
+                    up = topBarFocusRequester
+                    down = openShowFocusRequester
+                }
+                .onFocusChanged { focusState ->
+                    ensembleStageFocused = focusState.isFocused
+                    if (focusState.isFocused) {
+                        onEnsembleFocused()
+                    }
+                }
+                .focusable()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (!ensembleStageFocused || keyEvent.type != KeyEventType.KeyDown) {
+                        return@onPreviewKeyEvent false
+                    }
+                    when (keyEvent.key) {
+                        Key.DirectionLeft -> {
+                            onMoveLeftRight(-1)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            onMoveLeftRight(1)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            runCatching { topBarFocusRequester.requestFocus() }.isSuccess
+                        }
+                        Key.DirectionDown -> {
+                            runCatching { openShowFocusRequester.requestFocus() }.isSuccess
+                        }
+                        Key.DirectionCenter, Key.Enter -> {
+                            onOpenNode(activeNode)
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
             nodes.forEach { node ->
                 val isSelected = node.index == focusedIndex
@@ -1324,12 +1356,10 @@ private fun HeroActionPills(
                     if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (keyEvent.key) {
                         Key.DirectionUp -> {
-                            runCatching { ensembleFocusRequester.requestFocus() }
-                            true
+                            runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
                         }
                         Key.DirectionDown -> {
-                            runCatching { nextBelowHeroRequester.requestFocus() }
-                            true
+                            runCatching { nextBelowHeroRequester.requestFocus() }.isSuccess
                         }
                         else -> false
                     }
@@ -1368,6 +1398,18 @@ private fun HeroActionPills(
                     .focusProperties {
                         up = ensembleFocusRequester
                         down = nextBelowHeroRequester
+                    }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (keyEvent.key) {
+                            Key.DirectionUp -> {
+                                runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                            }
+                            Key.DirectionDown -> {
+                                runCatching { nextBelowHeroRequester.requestFocus() }.isSuccess
+                            }
+                            else -> false
+                        }
                     }
                     .tvFocusGlow(shape = RoundedCornerShape(14.dp))
                     .focusable()

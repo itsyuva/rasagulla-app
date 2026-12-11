@@ -25,16 +25,16 @@ const CATALOG_SHOWS = [
     id: "Bigg Boss Tamil",
     title: "Bigg Boss Tamil",
     channel: "Vijay TV",
-    categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+    categoryUrl: "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
     posterUrl: POSTERS.biggBoss,
     badge: "VIJAY TV • 24/7 LIVE & S10",
     seasons: [
       {
         id: "s10",
         label: "Season 10",
-        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+        categoryUrl: "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
         mirrorUrls: [
-          "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
         ],
         year: "2026",

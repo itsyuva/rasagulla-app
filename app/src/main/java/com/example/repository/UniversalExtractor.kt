@@ -41,6 +41,11 @@ class UniversalExtractor(
         const val EXTRACTION_WATCHDOG_MS = 8_000L
 
         private val KNOWN_EMBED_HOST_PATTERNS = listOf(
+            Regex("""playallu\.xyz""", RegexOption.IGNORE_CASE),
+            Regex("""abyssplayer\.com|abysscdn\.com""", RegexOption.IGNORE_CASE),
+            Regex("""tamilgun\.space/embed/""", RegexOption.IGNORE_CASE),
+            Regex("""earnvids\.""", RegexOption.IGNORE_CASE),
+            Regex("""youtube\.com|youtu\.be|youtube-nocookie\.com""", RegexOption.IGNORE_CASE),
             Regex("""luplaylu\.com""", RegexOption.IGNORE_CASE),
             Regex("""lulustream\.""", RegexOption.IGNORE_CASE),
             Regex("""luluvdo\.""", RegexOption.IGNORE_CASE),
@@ -65,6 +70,20 @@ class UniversalExtractor(
             Regex("""vibrantpulselab\.com""", RegexOption.IGNORE_CASE)
         )
 
+        private val SOURCE_WEBPAGE_PORTAL_PATTERNS = listOf(
+            Regex("""arivumani\.net""", RegexOption.IGNORE_CASE),
+            Regex("""tamildhool\.""", RegexOption.IGNORE_CASE),
+            Regex("""tamiltvserial\.""", RegexOption.IGNORE_CASE),
+            Regex("""5movierulz\.""", RegexOption.IGNORE_CASE),
+            Regex("""1tamilcrow\.""", RegexOption.IGNORE_CASE),
+            Regex("""tamilgun\.(?:now|tv|org|com|net|in)""", RegexOption.IGNORE_CASE),
+            Regex("""tamilvip\.""", RegexOption.IGNORE_CASE),
+            Regex("""tamildbox\.""", RegexOption.IGNORE_CASE),
+            Regex("""tamilblasters\.""", RegexOption.IGNORE_CASE),
+            Regex("""vtech-fu\.site""", RegexOption.IGNORE_CASE),
+            Regex("""tamils\.click/watch""", RegexOption.IGNORE_CASE)
+        )
+
         private val GENERIC_TITLES = setOf(
             "", "loading", "loading...", "untitled", "video", "watch", "embed",
             "player", "stream", "luplaylu", "lulustream", "streamwish", "filemoon",
@@ -84,7 +103,8 @@ class UniversalExtractor(
         val title: String = "",
         val needsUserTitle: Boolean = false,
         val thumbnailUrl: String = "",
-        val iptvChannels: List<Episode> = emptyList()
+        val iptvChannels: List<Episode> = emptyList(),
+        val failedHosts: List<String> = emptyList()
     )
 
     data class UniversalLibraryExtraction(
@@ -120,6 +140,16 @@ class UniversalExtractor(
 
     fun isKnownEmbedHost(url: String): Boolean =
         KNOWN_EMBED_HOST_PATTERNS.any { it.containsMatchIn(url) }
+
+    fun isSourceWebpagePortal(url: String): Boolean =
+        SOURCE_WEBPAGE_PORTAL_PATTERNS.any { it.containsMatchIn(url) }
+
+    fun isDedicatedVideoEmbedUrl(url: String): Boolean {
+        val s = url.trim()
+        if (!s.startsWith("http://") && !s.startsWith("https://")) return false
+        if (isSourceWebpagePortal(s)) return false
+        return isKnownEmbedHost(s) || Regex("""/(?:embed|play|player|e|v|videoplayer)/""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+    }
 
     fun getOriginSafe(targetUrl: String): String = runCatching {
         val uri = URI(targetUrl)
@@ -464,7 +494,24 @@ class UniversalExtractor(
             }
         }
 
-        return candidates.mapIndexed { idx, url ->
+        val rankedCandidates = candidates.sortedByDescending { url ->
+            val lower = url.lowercase()
+            var score = when {
+                lower.contains(".m3u8") -> 300
+                lower.contains(".mpd") -> 200
+                else -> 100
+            }
+            if (lower.contains("master.m3u8") || lower.contains("playlist.m3u8")) score += 50
+            if (lower.contains("1080") || lower.contains("fhd")) score += 20
+            if (lower.contains("240p") || lower.contains("360p") || lower.contains("480p") ||
+                lower.contains("index-v1-a1") || lower.contains("chunklist")
+            ) {
+                score -= 40
+            }
+            score
+        }
+
+        return rankedCandidates.mapIndexed { idx, url ->
             val lower = url.lowercase()
             val extLabel = when {
                 lower.contains(".m3u8") -> "HLS HD"
@@ -741,25 +788,27 @@ class UniversalExtractor(
             }
         }
 
-        // ── STAGE 5: Clean Ad-Blocked Sandboxed Embed Fallback ──
+        // ── STAGE 5: Clean Ad-Blocked Sandboxed Embed Fallback (ONLY for dedicated video player URLs) ──
         if (found.none { it.isDirectVideo }) {
             onStage?.invoke(StreamExtractionStage.SWITCHING_BACKUP)
             detectedStage = "stage-5-sandboxed-embed"
         }
 
-        addSource(
-            StreamSource(
-                label = "Sandboxed Embed (${getHostLabel(cleanUrl)})",
-                url = cleanUrl,
-                quality = if (detectedLive) "LIVE WEB" else "EMBED",
-                isDirectVideo = false,
-                requestHeaders = mapOf("User-Agent" to DESKTOP_USER_AGENT),
-                role = PlayerEngineRole.MIRROR,
-                engineLabel = "Sandboxed Embed",
-                isLive = detectedLive,
-                extractionStage = "stage-5-sandboxed-embed"
+        if (isDedicatedVideoEmbedUrl(cleanUrl)) {
+            addSource(
+                StreamSource(
+                    label = "Sandboxed Embed (${getHostLabel(cleanUrl)})",
+                    url = cleanUrl,
+                    quality = if (detectedLive) "LIVE WEB" else "EMBED",
+                    isDirectVideo = false,
+                    requestHeaders = mapOf("User-Agent" to DESKTOP_USER_AGENT),
+                    role = PlayerEngineRole.MIRROR,
+                    engineLabel = "Sandboxed Embed",
+                    isLive = detectedLive,
+                    extractionStage = "stage-5-sandboxed-embed"
+                )
             )
-        )
+        }
 
         val ordered = found.sortedWith(
             compareByDescending<StreamSource> { it.isDirectVideo }
@@ -1069,7 +1118,7 @@ class UniversalExtractor(
         }
         extractStreamUrlsFromText(html, baseUrl, "Direct Stream", "stage-3-webpage").forEach { push(it) }
 
-        // 5. Recursive <iframe> inspection (up to depth 2) feeding back into Stage 2
+        // 5. Recursive <iframe> & vtech-fu.site ELM_PLAYER multi-server inspection (up to depth 2)
         if (depth < 2) {
             val embedUrls = linkedSetOf<String>()
             doc.select("iframe[src], iframe[data-src], iframe[data-lazy-src]").forEach { iframe ->
@@ -1085,9 +1134,57 @@ class UniversalExtractor(
                 if (isKnownEmbedHost(href)) embedUrls.add(href)
             }
 
-            embedUrls.take(6).forEachIndexed { idx, embedUrl ->
+            // Multi-server ELM_PLAYER / vtech-fu.site servers.php resolver (Bigg Boss Tamil S10 Earnvids 1080p HLS + Abyss)
+            val elmEpisodeId = Regex("""data-episode-id=["'](\d+)["']""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)
+            val serversEndpoint = Regex("""serversEndpoint\s*[:=]\s*["'](https?://[^"']+servers\.php[^"']*)["']""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)?.replace("\\/", "/")
+                ?: if (!elmEpisodeId.isNullOrBlank() && baseUrl.contains("vtech-fu.site", ignoreCase = true) && origin.isNotBlank()) {
+                    "$origin/servers.php"
+                } else null
+
+            if (!elmEpisodeId.isNullOrBlank() && !serversEndpoint.isNullOrBlank()) {
+                val srvJson = fetchText("$serversEndpoint?episode_id=$elmEpisodeId", referer = baseUrl, origin = origin)
+                if (!srvJson.isNullOrBlank()) {
+                    val watchUrls = Regex(""""watch_url"\s*:\s*"(https?:\\?/\\?/[^"]+)"""")
+                        .findAll(srvJson)
+                        .map { it.groupValues[1].replace("\\/", "/") }
+                        .distinct()
+                        .take(5)
+                        .toList()
+                    for (watchUrl in watchUrls) {
+                        val watchHtml = fetchText(watchUrl, referer = baseUrl, origin = origin) ?: continue
+                        val watchDoc = Jsoup.parse(watchHtml, watchUrl)
+                        watchDoc.select("iframe[src], iframe[data-src]").forEach { subIframe ->
+                            val subSrc = subIframe.absUrl("src").ifBlank { subIframe.absUrl("data-src") }
+                            if (subSrc.startsWith("http")) embedUrls.add(subSrc)
+                        }
+                    }
+                }
+            }
+
+            embedUrls.take(8).forEachIndexed { idx, embedUrl ->
                 val subResult = if (isKnownEmbedHost(embedUrl)) {
-                    extractFromKnownEmbedHost(embedUrl, baseUrl)
+                    val res = extractFromKnownEmbedHost(embedUrl, baseUrl)
+                    if (res.sources.isEmpty() && isDedicatedVideoEmbedUrl(embedUrl)) {
+                        UniversalStreamResult(
+                            sources = listOf(
+                                StreamSource(
+                                    label = "${getHostLabel(embedUrl)} • HD Player",
+                                    url = embedUrl,
+                                    quality = "EMBED",
+                                    isDirectVideo = false,
+                                    requestHeaders = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Referer" to baseUrl),
+                                    role = PlayerEngineRole.MIRROR,
+                                    engineLabel = "Web Embed",
+                                    extractionStage = "stage-5-sandboxed-embed"
+                                )
+                            ),
+                            stage = "stage-5-sandboxed-embed"
+                        )
+                    } else {
+                        res
+                    }
                 } else {
                     val subHtml = fetchText(embedUrl, referer = baseUrl)
                     if (!subHtml.isNullOrBlank()) {
@@ -1100,8 +1197,9 @@ class UniversalExtractor(
                 }
                 subResult.sources.forEach { src ->
                     val role = when {
+                        src.isDirectVideo && streams.none { it.isDirectVideo && it.role == PlayerEngineRole.PRIMARY_JW } -> PlayerEngineRole.PRIMARY_JW
+                        src.isDirectVideo && streams.none { it.isDirectVideo && it.role == PlayerEngineRole.BACKUP_PLYR } -> PlayerEngineRole.BACKUP_PLYR
                         idx == 0 && streams.none { it.role == PlayerEngineRole.PRIMARY_JW } -> PlayerEngineRole.PRIMARY_JW
-                        streams.none { it.role == PlayerEngineRole.BACKUP_PLYR } -> PlayerEngineRole.BACKUP_PLYR
                         else -> PlayerEngineRole.MIRROR
                     }
                     push(src.copy(role = role))
