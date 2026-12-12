@@ -17,6 +17,7 @@ const POSTERS = {
 };
 
 const CATALOG_CACHE = new Map();
+const LAST_GOOD_SNAPSHOT = new Map();
 const CACHE_FRESH_MS = 180 * 1000;
 const CACHE_STALE_MS = 15 * 60 * 1000;
 
@@ -67,14 +68,17 @@ const CATALOG_SHOWS = [
         id: "ss12_p1",
         label: "Season 12 (Latest)",
         categoryUrl: "https://arivumani.net/categories/super-singer-s12/",
-        mirrorUrls: ["https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/"],
+        mirrorUrls: [
+          "https://www.arivumani.net/?s=super+singer+season+12",
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/",
+        ],
         year: "2026",
       },
       {
         id: "ss_11",
         label: "Super Singer 11",
         categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
-        mirrorUrls: [],
+        mirrorUrls: ["https://www.arivumani.net/?s=super+singer+s11"],
         year: "2025",
       },
       {
@@ -98,7 +102,7 @@ const CATALOG_SHOWS = [
         id: "sl_p1",
         label: "Latest Episodes",
         categoryUrl: "https://arivumani.net/categories/second-love/",
-        mirrorUrls: [],
+        mirrorUrls: ["https://www.arivumani.net/?s=second+love"],
         year: "2026",
       },
       {
@@ -960,32 +964,58 @@ function parseTamilDhoolEpisodeTitle(rawTitle = "", fallbackShow = "", fallbackC
   else if (/vijay\s*tv/i.test(clean)) channel = "Vijay TV";
   else if (/sun\s*tv/i.test(clean)) channel = "Sun TV";
 
+  const stripChannelSuffix = (part) =>
+    String(part || "")
+      .replace(/\b(?:vijay\s*tv|zee\s*tamil|sony\s*vizha|sun\s*tv|colors\s*tamil|star\s*vijay)\s*(?:show|serial|episode)?\b/gi, "")
+      .replace(/\s+/g, " ")
+      .replace(/^[-–—|:\s]+|[-–—|:\s]+$/g, "")
+      .trim();
+
   // Pipe-delimited: "Super Singer Season 12 | Grand Launch | 21-11-2026 | Vijay Tv Show"
+  // or "Second Love | Episode 13 Vijay Tv Show"
   if (clean.includes("|")) {
-    const parts = clean.split("|").map((p) => p.trim()).filter(Boolean);
-    const filtered = parts.filter(
-      (p) => !/(vijay\s*tv|zee\s*tamil|sony\s*vizha|sun\s*tv)\s*(show|serial)?$/i.test(p)
-    );
-    const nonDateParts = filtered.filter((p) => !/^\d{2}-\d{2}-\d{4}$/.test(p));
-    const displayTitle = nonDateParts.join(" — ") || clean;
+    const parts = clean.split("|").map((p) => stripChannelSuffix(p)).filter(Boolean);
+    const nonDateParts = parts.filter((p) => !/^\d{2}-\d{2}-\d{4}$/.test(p));
+    let displayTitle = nonDateParts.join(" — ") || fallbackShow || clean;
     const specialTag = nonDateParts.length > 1 ? nonDateParts[1] : "";
+    if (
+      dateMatch &&
+      nonDateParts.length === 1 &&
+      !/\b(?:ep(?:isode)?\s*\d+|grand\s*launch|final|finale|promo|special|audition)\b/i.test(displayTitle) &&
+      !/\d{2}-\d{2}-\d{4}/.test(displayTitle)
+    ) {
+      displayTitle = `${displayTitle} — ${dateMatch}`;
+    }
     return { displayTitle, dateStr: dateMatch, channel, specialTag };
   }
 
   // Space-delimited: "Second Love 19-07-2026 Vijay Tv Show"
-  const stripped = clean
-    .replace(/\b(Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(Show|Serial)?\b/gi, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const stripped = stripChannelSuffix(clean);
   const withoutDate = dateMatch ? stripped.replace(dateMatch, "").replace(/[-–—|]+$/, "").trim() : stripped;
-  const displayTitle = withoutDate || fallbackShow || clean;
+  let displayTitle = withoutDate || fallbackShow || clean;
+  if (
+    dateMatch &&
+    !/\b(?:ep(?:isode)?\s*\d+|grand\s*launch|final|finale|promo|special|audition)\b/i.test(displayTitle) &&
+    !/\d{2}-\d{2}-\d{4}/.test(displayTitle)
+  ) {
+    displayTitle = `${displayTitle} — ${dateMatch}`;
+  }
   return { displayTitle, dateStr: dateMatch, channel, specialTag: "" };
+}
+
+function normalizeUrlForPrefixMatch(rawUrl = "") {
+  return String(rawUrl || "")
+    .trim()
+    .replace(/^https?:\/\/(?:www\.)?/i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
 }
 
 function extractPaginationUrls(html = "", baseUrl = "") {
   const pages = [];
   const seen = new Set();
   const cleanBase = baseUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "");
+  const normalizedBase = normalizeUrlForPrefixMatch(cleanBase);
   const currentPageMatch = baseUrl.match(/\/page\/(\d+)\/?/);
   const currentPage = currentPageMatch ? parseInt(currentPageMatch[1], 10) : 1;
 
@@ -994,7 +1024,8 @@ function extractPaginationUrls(html = "", baseUrl = "") {
   while ((m = pageRegex.exec(html)) !== null) {
     const pUrl = m[1].trim();
     const pNum = parseInt(m[2], 10);
-    if (pNum > 1 && !seen.has(pUrl) && (!cleanBase || pUrl.startsWith(cleanBase))) {
+    const normUrl = normalizeUrlForPrefixMatch(pUrl);
+    if (pNum > 1 && !seen.has(pUrl) && (!normalizedBase || normUrl.startsWith(normalizedBase))) {
       seen.add(pUrl);
       pages.push({ page: pNum, url: pUrl });
     }
@@ -1004,7 +1035,7 @@ function extractPaginationUrls(html = "", baseUrl = "") {
   return {
     currentPage,
     nextPageUrl: nextObj ? nextObj.url : null,
-    pages: pages.slice(0, 8),
+    pages: pages.slice(0, 12),
   };
 }
 
@@ -1166,8 +1197,9 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
 async function scrapeShowCategory(targetUrl, returnMeta = false) {
   const cleanBase = targetUrl.replace(/\/+$/, "");
   const isFeed = /youtube\.com\/feeds\/videos\.xml/i.test(cleanBase);
-  const isSinglePageFetch = isFeed || cleanBase.includes("/page/") || /tamildhool\./i.test(cleanBase);
-  const pageUrls = isFeed
+  const isSearchUrl = /[?&]s=/.test(cleanBase);
+  const isSinglePageFetch = isFeed || isSearchUrl || cleanBase.includes("/page/") || /tamildhool\./i.test(cleanBase);
+  const pageUrls = isFeed || isSearchUrl
     ? [targetUrl]
     : isSinglePageFetch
     ? [`${cleanBase}/`]
@@ -1182,6 +1214,18 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
     : "";
 
   const htmlPages = await Promise.all(pageUrls.map((u) => fetchHtmlWithTimeout(u, referer)));
+  // If page 1 indicates a page 3 exists (e.g. Super Singer Jr 11 where Episode 1 / Grand Launch is on page 3),
+  // fetch page 3 automatically so Episode 1 is immediately present without losing older archive episodes.
+  if (!isFeed && !isSinglePageFetch && htmlPages[0]?.html) {
+    const p1Pag = extractPaginationUrls(htmlPages[0].html, htmlPages[0].finalUrl || targetUrl);
+    const page3Obj = p1Pag.pages.find((p) => p.page === 3);
+    if (page3Obj && page3Obj.url) {
+      const p3Res = await fetchHtmlWithTimeout(page3Obj.url, referer);
+      if (p3Res && p3Res.html) {
+        htmlPages.push(p3Res);
+      }
+    }
+  }
   const episodes = [];
   const seen = new Set();
 
@@ -1262,16 +1306,19 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
   };
 
   const inferred = inferShowMetaFromUrl(targetUrl);
+  let lastValidPage = null;
 
   htmlPages.forEach((page, pIdx) => {
     if (!page || !page.html) return;
     if (pIdx === 0 && !isFeed) {
-      pagination = extractPaginationUrls(page.html, page.finalUrl || targetUrl);
       detectedPageTitle = extractReliableShowTitle(page.html);
       const ogImg = (page.html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1] || "";
       if (ogImg) detectedCover = sanitizeImageUrl(ogImg, inferred.defaultPoster, page.finalUrl || targetUrl);
     }
     const parsed = parseEpisodesFromHtml(page.html, page.finalUrl || targetUrl, targetUrl);
+    if (parsed.length > 0) {
+      lastValidPage = page;
+    }
     parsed.forEach((ep, i) => {
       if (!seen.has(ep.url)) {
         seen.add(ep.url);
@@ -1279,6 +1326,10 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
       }
     });
   });
+
+  if (!isFeed && lastValidPage && lastValidPage.html) {
+    pagination = extractPaginationUrls(lastValidPage.html, lastValidPage.finalUrl || targetUrl);
+  }
 
   const nonLiveCount = episodes.filter((e) => !e.isLiveStream).length;
   if (nonLiveCount === 0 && !returnMeta) {
@@ -1426,6 +1477,63 @@ async function buildCatalogPayload(rawUrlParam, reqType, mirrorList = []) {
   };
 }
 
+function mergeWithLastGoodSnapshot(cacheKey, nextPayload) {
+  const prev = LAST_GOOD_SNAPSHOT.get(cacheKey);
+  if (!prev) {
+    const hasRichEps = Array.isArray(nextPayload?.episodes) && nextPayload.episodes.length > 0;
+    const hasRichMovies = Array.isArray(nextPayload?.movies) && nextPayload.movies.length > 2;
+    if (hasRichEps || hasRichMovies) {
+      LAST_GOOD_SNAPSHOT.set(cacheKey, nextPayload);
+    }
+    return nextPayload;
+  }
+
+  const merged = { ...nextPayload };
+  const prevMovies = Array.isArray(prev.movies) ? prev.movies : [];
+  const nextMovies = Array.isArray(nextPayload.movies) ? nextPayload.movies : [];
+  if (prevMovies.length > 3 && nextMovies.length <= 2) {
+    merged.movies = prevMovies;
+    if (Array.isArray(nextPayload.items) && nextPayload.items === nextPayload.movies) {
+      merged.items = prevMovies;
+    }
+  }
+
+  const prevEps = Array.isArray(prev.episodes) ? prev.episodes : [];
+  const nextEps = Array.isArray(nextPayload.episodes) ? nextPayload.episodes : [];
+  if (prevEps.length >= 10 && nextEps.length < Math.floor(prevEps.length * 0.45)) {
+    // Preserve last-known-good episodes per show whenever upstream had a transient outage
+    const showKeyOf = (e) => e?.showName || "__default__";
+    const prevCounts = new Map();
+    const nextCounts = new Map();
+    prevEps.forEach((e) => prevCounts.set(showKeyOf(e), (prevCounts.get(showKeyOf(e)) || 0) + 1));
+    nextEps.forEach((e) => nextCounts.set(showKeyOf(e), (nextCounts.get(showKeyOf(e)) || 0) + 1));
+
+    const recovered = [...nextEps];
+    const seen = new Set(recovered.map((e) => e.url || e.id));
+    for (const oldEp of prevEps) {
+      const k = showKeyOf(oldEp);
+      const prevN = prevCounts.get(k) || 0;
+      const nextN = nextCounts.get(k) || 0;
+      if (nextN < Math.max(2, Math.floor(prevN * 0.5)) && !seen.has(oldEp.url || oldEp.id)) {
+        seen.add(oldEp.url || oldEp.id);
+        recovered.push(oldEp);
+      }
+    }
+    merged.episodes = recovered;
+    if (Array.isArray(nextPayload.items) && nextPayload.items === nextPayload.episodes) {
+      merged.items = recovered;
+    }
+  }
+
+  const mergedHasRich =
+    (Array.isArray(merged.episodes) && merged.episodes.length >= Math.max(1, prevEps.length * 0.6)) ||
+    (Array.isArray(merged.movies) && merged.movies.length >= Math.max(3, prevMovies.length * 0.6));
+  if (mergedHasRich) {
+    LAST_GOOD_SNAPSHOT.set(cacheKey, merged);
+  }
+  return merged;
+}
+
 async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,OPTIONS");
@@ -1460,7 +1568,10 @@ async function handler(req, res) {
       if (now - cached.ts >= CACHE_FRESH_MS && !cached.refreshing) {
         cached.refreshing = true;
         buildCatalogPayload(rawUrlParam, reqType, mirrorList)
-          .then((payload) => CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload }))
+          .then((payload) => {
+            const safePayload = mergeWithLastGoodSnapshot(cacheKey, payload);
+            CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload: safePayload });
+          })
           .catch(() => {})
           .finally(() => {
             const c = CATALOG_CACHE.get(cacheKey);
@@ -1472,12 +1583,19 @@ async function handler(req, res) {
   }
 
   try {
-    const payload = await buildCatalogPayload(rawUrlParam, reqType, mirrorList);
+    const rawPayload = await buildCatalogPayload(rawUrlParam, reqType, mirrorList);
+    const payload = mergeWithLastGoodSnapshot(cacheKey, rawPayload);
     CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload });
     res.setHeader("Cache-Control", "public, s-maxage=180, stale-while-revalidate=600");
     res.setHeader("X-Cache", "MISS");
     return res.status(200).json(payload);
   } catch (err) {
+    const lastGood = LAST_GOOD_SNAPSHOT.get(cacheKey);
+    if (lastGood) {
+      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=600");
+      res.setHeader("X-Cache", "LAST-GOOD");
+      return res.status(200).json(lastGood);
+    }
     const fallbackEpisodes = rawUrlParam
       ? getInitialEpisodesForUrl(rawUrlParam)
       : CATALOG_SHOWS.flatMap((s) => getInitialEpisodesForUrl(s.categoryUrl));
@@ -1494,4 +1612,9 @@ async function handler(req, res) {
 
 handler.scrapeDynamicShow = scrapeDynamicShow;
 handler.CATALOG_SHOWS = CATALOG_SHOWS;
+handler._internals = {
+  parseTamilDhoolEpisodeTitle,
+  extractPaginationUrls,
+  mergeWithLastGoodSnapshot,
+};
 module.exports = handler;

@@ -20,7 +20,7 @@ function loadTsHandler(relPath) {
     )
     .replace(
       /^\s*import\s+\{([^}]+)\}\s+from\s+["']([^"']+)["'];?\s*$/gm,
-      'const {$1} = require("$2");'
+      (_m, spec, modPath) => `const {${spec.replace(/\bas\b/g, ":")}} = require("${modPath}");`
     )
     .replace(/^\s*export\s+default\s+/gm, "module.exports = ")
     .replace(/^\s*export\s+(async\s+function|function|const|let|var)\s+/gm, "$1 ");
@@ -33,8 +33,8 @@ function loadTsHandler(relPath) {
 }
 
 const catalogHandler = require("./api/catalog");
-const proxyHandler = loadTsHandler("./api/proxy.ts");
 const fetchHandler = loadTsHandler("./api/fetch.ts");
+const proxyHandler = fetchHandler;
 const streamHandler = loadTsHandler("./api/stream.ts");
 const imageHandler = require("./api/image");
 const cutoutHandler = require("./api/cutout");

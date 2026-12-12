@@ -37,6 +37,9 @@ const ICONS = {
   volumeOn: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
   volumeMuted: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
   upload: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  pip: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" stroke="none"/></svg>`,
+  subtitles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>`,
+  audioTrack: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
 };
 
 function isNativePlatformRuntime() {
@@ -260,14 +263,37 @@ function pickBestTmdbTvMatch(results, cleanName, requireRegional = false, isMovi
       bestScore = score;
       best = {
         found: true,
-        backdropUrl: bp ? `https://image.tmdb.org/t/p/w780${bp}` : null,
-        posterUrl: pp ? `https://image.tmdb.org/t/p/w780${pp}` : null,
+        backdropUrl: bp ? `https://image.tmdb.org/t/p/w1280${bp}` : null,
+        posterUrl: pp ? `https://image.tmdb.org/t/p/w500${pp}` : null,
         isPosterFallback: !bp && Boolean(pp),
         matchedName: (isMovie ? item.title : item.name) || item.title || item.name || cleanName,
       };
     }
   }
   return best;
+}
+
+function formatEpisodeDisplayTitle(ep) {
+  const rawTitle = String(ep?.title || "").trim();
+  const showName = String(ep?.showName || "").trim();
+  const dateStr = String(ep?.date || "").trim();
+  if (!rawTitle) return showName || "Episode";
+  if (
+    dateStr &&
+    !rawTitle.includes("—") &&
+    !/\b(?:ep(?:isode)?\s*\d+|grand\s*launch|final|finale|promo|special|audition)\b/i.test(rawTitle) &&
+    !/\d{1,2}[-/]\d{1,2}[-/]\d{2,4}/.test(rawTitle)
+  ) {
+    return `${rawTitle} — ${dateStr}`;
+  }
+  return rawTitle;
+}
+
+function formatMovieDisplayTitle(mov) {
+  const raw = String(mov?.title || "").trim();
+  if (!raw) return "Tamil Movie";
+  const cleaned = normalizeTmdbMovieName(raw);
+  return cleaned && cleaned.length >= 2 ? cleaned : raw;
 }
 
 function resolveEpisodeCoverFallback(showTitle) {
@@ -679,14 +705,17 @@ const SHOW_METADATA = {
         id: "ss12_p1",
         label: "Season 12 (Latest)",
         categoryUrl: "https://arivumani.net/categories/super-singer-s12/",
-        mirrorUrls: ["https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/"],
+        mirrorUrls: [
+          "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/",
+          "https://www.arivumani.net/?s=super+singer+season+12",
+        ],
         year: "2026",
       },
       {
         id: "ss_11",
         label: "Super Singer 11",
         categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
-        mirrorUrls: [],
+        mirrorUrls: ["https://www.arivumani.net/?s=super+singer+s11"],
         year: "2025",
       },
       {
@@ -712,14 +741,14 @@ const SHOW_METADATA = {
         id: "sl_p1",
         label: "Latest Episodes",
         categoryUrl: "https://arivumani.net/categories/second-love/",
-        mirrorUrls: [],
+        mirrorUrls: ["https://www.arivumani.net/?s=second+love"],
         year: "2026",
       },
       {
         id: "sl_p2",
         label: "Older Episodes (Page 2)",
         categoryUrl: "https://arivumani.net/categories/second-love/page/2/",
-        mirrorUrls: [],
+        mirrorUrls: ["https://www.arivumani.net/?s=second+love"],
         year: "2026",
       },
     ],
@@ -1333,11 +1362,23 @@ const state = {
     error: null,
     isPlaying: true,
     isMuted: false,
+    volume: 1.0,
+    isBuffering: false,
+    pausedAt: null,
+    pendingSeekSec: 0,
     isLive: false,
     currentTime: 0,
     duration: 0,
     lastRenderedSec: -1,
     hlsRecoveryAttempts: 0,
+    hlsNetworkRetries: 0,
+    networkRetryTimer: null,
+    iframeLoadTimer: null,
+    playerAbort: null,
+    subtitleTracks: [],
+    activeSubtitleTrack: -1,
+    audioTracks: [],
+    activeAudioTrack: 0,
     selectedQuality: loadJsonStorage("rasagulla_pref_quality_v1", "1080p"),
     useProxy: false,
     aspectMode: loadJsonStorage("rasagulla_aspect_mode_v1", "fit"), // fit | fill | zoom
@@ -1598,12 +1639,16 @@ function formatTime(sec) {
 
 const STREAM_FAILURE_DIAGNOSTICS = new Map();
 
-function resolveStreamWithCache(targetUrl, _title = "") {
+function resolveStreamWithCache(targetUrl, _title = "", bypassCache = false) {
   if (!targetUrl) return Promise.resolve([]);
   const now = Date.now();
-  const cached = STREAM_PREFETCH_CACHE.get(targetUrl);
-  if (cached && now - cached.ts < STREAM_CACHE_TTL_MS) {
-    return Promise.resolve(cached.sources);
+  if (bypassCache) {
+    STREAM_PREFETCH_CACHE.delete(targetUrl);
+  } else {
+    const cached = STREAM_PREFETCH_CACHE.get(targetUrl);
+    if (cached && now - cached.ts < STREAM_CACHE_TTL_MS) {
+      return Promise.resolve(cached.sources);
+    }
   }
   if (STREAM_INFLIGHT.has(targetUrl)) {
     return STREAM_INFLIGHT.get(targetUrl);
@@ -1828,66 +1873,114 @@ window.__scrollRail = function (railDomId, dir) {
 // MAIN RENDER ENGINE
 // ============================================================================
 
+window.__recoverAppView = function () {
+  state.player.open = false;
+  state.searchModalOpen = false;
+  state.addLinksModalOpen = false;
+  state.settingsDrawerOpen = false;
+  state.shelfOpenForShow = null;
+  state.activeTab = "home";
+  renderApp();
+};
+
 function renderApp() {
   const root = document.getElementById("app");
   if (!root) return;
 
-  const activeFocusId =
-    document.activeElement?.getAttribute("data-focus-id") ||
-    document.querySelector(".tv-focused")?.getAttribute("data-focus-id") ||
-    state.lastMainStageFocusId;
+  try {
+    const activeFocusId =
+      document.activeElement?.getAttribute("data-focus-id") ||
+      document.querySelector(".tv-focused")?.getAttribute("data-focus-id") ||
+      state.lastMainStageFocusId;
 
-  // Keep video element alive across HUD updates when player is open
-  if (state.player.open && document.getElementById("rasagulla-player-modal")) {
-    updatePlayerHudInPlace();
-    return;
-  }
-
-  root.innerHTML = `
-    <div class="app-shell">
-      ${renderLeftRail()}
-      <div class="main-stage">
-        ${renderSleekTopBar()}
-        ${state.activeTab === "home" ? renderClusterPortalHero() : ""}
-        ${state.activeTab === "home" ? renderResumeFloatingPill() : ""}
-        <div class="content-container">
-          ${renderActiveTabView()}
-        </div>
-      </div>
-      ${renderMobileBottomNav()}
-    </div>
-    ${state.shelfOpenForShow ? renderQuickShelfModal() : ""}
-    ${state.searchModalOpen ? renderSearchModal() : ""}
-    ${state.addLinksModalOpen ? renderAddShowLinksModal() : ""}
-    ${state.settingsDrawerOpen ? renderSettingsDrawer() : ""}
-    ${state.player.open ? renderPlayerModal() : ""}
-  `;
-
-  // Guarantee every focusable card, pill, tab, and episode row has tabIndex=0
-  root.querySelectorAll("[data-focusable]").forEach((node) => {
-    if (!node.hasAttribute("tabindex")) {
-      node.setAttribute("tabindex", "0");
-    }
-  });
-
-  if (state.activeTab === "home") {
-    requestAnimationFrame(() => centerEnsembleCastTrack());
-  }
-
-  if (activeFocusId) {
-    const target = document.querySelector(`[data-focus-id="${CSS.escape(activeFocusId)}"]`);
-    if (target) {
-      applyTvFocus(target, false);
+    // Keep video element alive across HUD updates when player is open
+    if (state.player.open && document.getElementById("rasagulla-player-modal")) {
+      updatePlayerHudInPlace();
       return;
     }
-  }
-  const defaultTarget =
-    document.querySelector('[data-focus-id="detail-play-latest"]') ||
-    document.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
-    document.querySelector('[data-focus-id="hero-primary-btn"]') ||
-    document.querySelector("[data-focusable]");
-  if (defaultTarget) {
-    applyTvFocus(defaultTarget, false);
+
+    root.innerHTML = `
+      <div class="app-shell">
+        ${renderLeftRail()}
+        <div class="main-stage">
+          ${renderSleekTopBar()}
+          ${state.activeTab === "home" ? renderClusterPortalHero() : ""}
+          ${state.activeTab === "home" ? renderResumeFloatingPill() : ""}
+          <div class="content-container">
+            ${renderActiveTabView()}
+          </div>
+        </div>
+        ${renderMobileBottomNav()}
+      </div>
+      ${state.shelfOpenForShow ? renderQuickShelfModal() : ""}
+      ${state.searchModalOpen ? renderSearchModal() : ""}
+      ${state.addLinksModalOpen ? renderAddShowLinksModal() : ""}
+      ${state.settingsDrawerOpen ? renderSettingsDrawer() : ""}
+      ${state.player.open ? renderPlayerModal() : ""}
+    `;
+
+    // Bind scroll performance throttle onto .main-stage (primary web scroll container)
+    const stageEl = root.querySelector(".main-stage");
+    if (stageEl && !stageEl.__scrollPerfBound) {
+      stageEl.__scrollPerfBound = true;
+      let stageScrollTimer = null;
+      stageEl.addEventListener(
+        "scroll",
+        () => {
+          document.body.classList.add("is-scrolling");
+          clearTimeout(stageScrollTimer);
+          stageScrollTimer = setTimeout(() => document.body.classList.remove("is-scrolling"), 140);
+        },
+        { passive: true }
+      );
+    }
+
+    // Guarantee every focusable card, pill, tab, and episode row has tabIndex=0
+    root.querySelectorAll("[data-focusable]").forEach((node) => {
+      if (!node.hasAttribute("tabindex")) {
+        node.setAttribute("tabindex", "0");
+      }
+    });
+
+    if (state.activeTab === "home") {
+      requestAnimationFrame(() => centerEnsembleCastTrack());
+    }
+
+    if (activeFocusId) {
+      const target = document.querySelector(`[data-focus-id="${CSS.escape(activeFocusId)}"]`);
+      if (target) {
+        applyTvFocus(target, false);
+        return;
+      }
+    }
+    const defaultTarget =
+      document.querySelector('[data-focus-id="detail-play-latest"]') ||
+      document.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
+      document.querySelector('[data-focus-id="hero-primary-btn"]') ||
+      document.querySelector("[data-focusable]");
+    if (defaultTarget) {
+      applyTvFocus(defaultTarget, false);
+    }
+  } catch (renderErr) {
+    console.error("[Rasagulla] Render error caught by boundary:", renderErr);
+    root.innerHTML = `
+      <div style="min-height:100dvh; display:flex; align-items:center; justify-content:center; background:#000; color:#fff; padding:24px;">
+        <div style="max-width:420px; width:100%; padding:28px; border-radius:20px; background:rgba(16,20,30,0.95); border:1px solid rgba(255,255,255,0.14); text-align:center;">
+          <div style="font-size:18px; font-weight:800; margin-bottom:8px;">Something went wrong</div>
+          <div style="font-size:13px; color:rgba(255,255,255,0.68); margin-bottom:18px;">
+            We hit an unexpected display error. Reload the view to continue watching.
+          </div>
+          <button
+            type="button"
+            class="pill-action-btn live-pill"
+            style="margin:0 auto;"
+            onclick="window.__recoverAppView()"
+          >
+            <span>Reload View</span>
+          </button>
+        </div>
+      </div>
+    `;
   }
 }
 
@@ -2830,9 +2923,9 @@ function renderShowsHubView() {
               <span>Back</span>
             </button>
             <span class="netflix-channel-badge">${escapeHtml(currentMeta.channel || "Tamil TV")}</span>
-            <span class="netflix-meta-dot">•</span>
+            <span class="netflix-meta-dot netflix-meta-dot-primary" aria-hidden="true">•</span>
             <span class="netflix-meta-text">${escapeHtml(currentMeta.badge || "1080p HD")}</span>
-            <span class="netflix-meta-dot">•</span>
+            <span class="netflix-meta-dot" aria-hidden="true">•</span>
             <span class="netflix-meta-text">${
               state.loadingSeason ? "Syncing..." : `${filteredEps.length} Episodes`
             }</span>
@@ -3060,7 +3153,7 @@ function renderLiveStreamHubView() {
         <span class="section-badge">Real-Time 1080p HLS Feeds</span>
       </div>
     </div>
-    <div class="movies-grid-4col">
+    <div class="movies-grid-4col live-tv-grid">
       ${liveEps
         .map((ep, idx) =>
           renderEpisodeCard(
@@ -3460,7 +3553,7 @@ function renderAddShowLinksModal() {
                   label = "Parsing...";
                 } else if (st.phase === "error") {
                   badgeClass = "error";
-                  label = "Failed";
+                  label = rawBadge || "Failed";
                 } else if (st.phase === "ready") {
                   label = rawBadge || "Direct HD";
                   badgeClass = /live/i.test(label)
@@ -3560,7 +3653,7 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
         }
       </div>
       <div class="media-card-body">
-        <div class="media-card-title">${escapeHtml(ep.title)}</div>
+        <div class="media-card-title">${escapeHtml(formatEpisodeDisplayTitle(ep))}</div>
         <div class="media-card-meta">
           <span class="media-card-date">${escapeHtml(ep.date || "Latest Broadcast")}</span>
           ${
@@ -3576,6 +3669,7 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
 
 function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
   const watched = isEpisodeWatched(mov.id);
+  const displayTitle = formatMovieDisplayTitle(mov);
   const tmdbKey = getTmdbCacheKey(mov.title, true);
   return `
     <button
@@ -3584,14 +3678,14 @@ function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
       data-focus-row="${escapeAttr(rowName)}"
       data-focus-id="${escapeAttr(focusId)}"
       data-prefetch-url="${escapeAttr(mov.moviePageUrl || "")}"
-      data-prefetch-title="${escapeAttr(mov.title)}"
+      data-prefetch-title="${escapeAttr(displayTitle)}"
       onmouseenter="window.__prefetchEl(this)"
       onclick="window.__playMovieById('${escapeAttr(mov.id)}', '${escapeAttr(focusId)}')"
     >
       <div class="movie-poster-wrap" data-tmdb-key="${escapeAttr(tmdbKey)}" data-tmdb-shape="poster" data-tmdb-type="movie">
         ${renderTieredThumbnailMarkup({
           rawUrl: mov.posterUrl,
-          showTitle: mov.title,
+          showTitle: displayTitle,
           channelName: "Tamil Cinema",
           preferPortrait: true,
           isMovie: true,
@@ -3602,7 +3696,7 @@ function renderMovieCard(mov, focusId, rowName = "row-movies-grid-0") {
         </div>
       </div>
       <div class="media-card-body">
-        <div class="media-card-title">${escapeHtml(mov.title)}</div>
+        <div class="media-card-title">${escapeHtml(displayTitle)}</div>
         <div class="media-card-meta">
           <span class="media-card-date">${escapeHtml(mov.languageAndYear || "Tamil • 2026")}</span>
           ${watched ? `<span class="watched-emerald-dot" title="Watched"></span>` : `<span class="card-play-hd-cta">Play HD</span>`}
@@ -3667,8 +3761,37 @@ function renderSearchResultsMarkup() {
     : state.episodes.slice(0, 6);
 
   const matchedMovies = q
-    ? state.movies.filter((m) => (m.title || "").toLowerCase().includes(q))
+    ? state.movies.filter(
+        (m) =>
+          (m.title || "").toLowerCase().includes(q) ||
+          formatMovieDisplayTitle(m).toLowerCase().includes(q)
+      )
     : state.movies.slice(0, 4);
+
+  const totalMatches =
+    matchedCustomShows.length +
+    (q ? matchedShows.length : 0) +
+    matchedEps.length +
+    matchedMovies.length;
+
+  if (q && totalMatches === 0) {
+    return `
+      <div class="search-empty-state">
+        <div class="search-empty-title">No matches for &ldquo;${escapeHtml(state.searchQuery.trim())}&rdquo;</div>
+        <div class="search-empty-sub">Try searching by show title (Bigg Boss, Second Love, Super Singer), episode date, or movie name.</div>
+        <button
+          type="button"
+          class="section-link-btn"
+          data-focusable
+          data-focus-row="search-empty"
+          data-focus-id="search-clear-empty-btn"
+          onclick="window.__clearSearchQuery()"
+        >
+          <span>Clear Search</span>
+        </button>
+      </div>
+    `;
+  }
 
   return `
     ${
@@ -3751,40 +3874,46 @@ function renderSearchResultsMarkup() {
         : ""
     }
 
-    <div>
-      <div style="font-size:11.5px; font-weight:800; color:var(--accent-cyan); text-transform:uppercase; margin-bottom:8px;">
-        Episodes (${matchedEps.length})
+    ${
+      matchedEps.length > 0
+        ? `
+      <div>
+        <div style="font-size:11.5px; font-weight:800; color:var(--accent-cyan); text-transform:uppercase; margin-bottom:8px;">
+          Episodes (${matchedEps.length})
+        </div>
+        <div class="shelf-episodes-list">
+          ${matchedEps
+            .slice(0, 8)
+            .map(
+              (ep, idx) => `
+            <button
+              class="shelf-ep-item"
+              data-focusable
+              data-focus-row="search-ep-row-${idx}"
+              data-focus-id="search-ep-${idx}"
+              onclick="window.__closeSearch(); window.__playEpisodeById('${escapeAttr(ep.id)}')"
+            >
+              <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(ep.showName || ep.title))}">
+                ${renderTieredThumbnailMarkup({
+                  rawUrl: ep.thumbnailUrl,
+                  showTitle: ep.showName || ep.title,
+                  channelName: SHOW_METADATA[ep.showName]?.channel || "Tamil TV",
+                  episodeBadge: ep.date || "",
+                })}
+              </div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(formatEpisodeDisplayTitle(ep))}</div>
+                <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(ep.showName || "Tamil TV")} • ${escapeHtml(ep.date || "1080p HD")}</div>
+              </div>
+            </button>
+          `
+            )
+            .join("")}
+        </div>
       </div>
-      <div class="shelf-episodes-list">
-        ${matchedEps
-          .slice(0, 8)
-          .map(
-            (ep, idx) => `
-          <button
-            class="shelf-ep-item"
-            data-focusable
-            data-focus-row="search-ep-row-${idx}"
-            data-focus-id="search-ep-${idx}"
-            onclick="window.__closeSearch(); window.__playEpisodeById('${escapeAttr(ep.id)}')"
-          >
-            <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(ep.showName || ep.title))}">
-              ${renderTieredThumbnailMarkup({
-                rawUrl: ep.thumbnailUrl,
-                showTitle: ep.showName || ep.title,
-                channelName: SHOW_METADATA[ep.showName]?.channel || "Tamil TV",
-                episodeBadge: ep.date || "",
-              })}
-            </div>
-            <div style="flex:1; min-width:0;">
-              <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(ep.title)}</div>
-              <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(ep.showName || "Tamil TV")} • ${escapeHtml(ep.date || "1080p HD")}</div>
-            </div>
-          </button>
-        `
-          )
-          .join("")}
-      </div>
-    </div>
+    `
+        : ""
+    }
 
     ${
       matchedMovies.length > 0
@@ -3797,7 +3926,9 @@ function renderSearchResultsMarkup() {
           ${matchedMovies
             .slice(0, 6)
             .map(
-              (mov, idx) => `
+              (mov, idx) => {
+                const movTitle = formatMovieDisplayTitle(mov);
+                return `
             <button
               class="shelf-ep-item"
               data-focusable
@@ -3805,20 +3936,22 @@ function renderSearchResultsMarkup() {
               data-focus-id="search-mov-${idx}"
               onclick="window.__closeSearch(); window.__playMovieById('${escapeAttr(mov.id)}')"
             >
-              <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(mov.title))}" data-tmdb-shape="poster">
+              <div class="shelf-ep-thumb" data-tmdb-key="${escapeAttr(getTmdbCacheKey(mov.title, true))}" data-tmdb-shape="poster" data-tmdb-type="movie">
                 ${renderTieredThumbnailMarkup({
                   rawUrl: mov.posterUrl,
-                  showTitle: mov.title,
+                  showTitle: movTitle,
                   channelName: "Tamil Cinema",
                   preferPortrait: true,
+                  isMovie: true,
                 })}
               </div>
               <div style="flex:1; min-width:0;">
-                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(mov.title)}</div>
+                <div style="font-size:13.5px; font-weight:800; color:#fff;">${escapeHtml(movTitle)}</div>
                 <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(mov.languageAndYear)} • ${escapeHtml(mov.qualityBadge)}</div>
               </div>
             </button>
-          `
+          `;
+              }
             )
             .join("")}
         </div>
@@ -3837,6 +3970,7 @@ function renderSearchModal() {
           <div style="font-size:18px; font-weight:900;">Search Shows, Episodes &amp; Movies</div>
           <button
             class="icon-glass-btn"
+            aria-label="Close Search"
             data-focusable
             data-focus-row="search-top"
             data-focus-id="search-close-btn"
@@ -3846,16 +3980,27 @@ function renderSearchModal() {
           </button>
         </div>
 
-        <input
-          id="rasagulla-search-input"
-          type="text"
-          placeholder="Search Bigg Boss, MasterChef, Cooku with Comali, Super Singer..."
-          value="${escapeAttr(state.searchQuery)}"
-          oninput="window.__updateSearchQuery(this.value)"
-          style="width:100%; padding:13px 16px; border-radius:12px; border:1.5px solid var(--border-bright); background:#070a12; color:#fff; font-size:14.5px; outline:none;"
-        />
+        <div class="search-input-wrap">
+          <input
+            id="rasagulla-search-input"
+            type="text"
+            placeholder="Search shows, episodes & movies..."
+            value="${escapeAttr(state.searchQuery)}"
+            oninput="window.__updateSearchQuery(this.value)"
+            style="width:100%; padding:13px 40px 13px 16px; border-radius:12px; border:1.5px solid var(--border-bright); background:#070a12; color:#fff; font-size:14.5px; outline:none;"
+          />
+          <button
+            type="button"
+            id="rasagulla-search-clear-btn"
+            class="search-clear-btn ${state.searchQuery ? "visible" : ""}"
+            aria-label="Clear search query"
+            onclick="window.__clearSearchQuery()"
+          >
+            ${ICONS.close}
+          </button>
+        </div>
 
-        <div id="rasagulla-search-results" style="overflow-y:auto; display:flex; flex-direction:column; gap:14px; padding-right:4px;">
+        <div id="rasagulla-search-results" class="search-results-scroll" style="overflow-y:auto; display:flex; flex-direction:column; gap:14px; padding-right:4px;">
           ${renderSearchResultsMarkup()}
         </div>
       </div>
@@ -3959,18 +4104,36 @@ function renderPlayerHudMarkup() {
         ${
           !isIframe
             ? `
-          <button
-            class="player-icon-btn"
-            id="rasagulla-mute-btn"
-            title="Toggle Mute (M)"
-            aria-label="Toggle Mute"
-            data-focusable
-            data-focus-row="player-row-top"
-            data-focus-id="player-mute-btn"
-            onclick="window.__playerToggleMute()"
-          >
-            ${p.isMuted ? ICONS.volumeMuted : ICONS.volumeOn}
-          </button>
+          <div class="player-volume-wrap">
+            <button
+              class="player-icon-btn"
+              id="rasagulla-mute-btn"
+              title="Toggle Mute (M)"
+              aria-label="Toggle Mute"
+              data-focusable
+              data-focus-row="player-row-top"
+              data-focus-id="player-mute-btn"
+              onclick="window.__playerToggleMute()"
+            >
+              ${p.isMuted || p.volume === 0 ? ICONS.volumeMuted : ICONS.volumeOn}
+            </button>
+            ${
+              isWebPlatformRuntime()
+                ? `<input
+                    id="rasagulla-volume-slider"
+                    class="player-volume-slider"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value="${p.isMuted ? 0 : typeof p.volume === "number" ? p.volume : 1}"
+                    aria-label="Volume"
+                    title="Volume"
+                    oninput="window.__playerSetVolume(this.value)"
+                  />`
+                : ""
+            }
+          </div>
 
           <button
             class="player-aspect-pill"
@@ -3983,6 +4146,24 @@ function renderPlayerHudMarkup() {
           >
             ${ICONS.fitScreen}
             <span id="rasagulla-aspect-label">${p.aspectMode === "fill" ? "Fill" : p.aspectMode === "zoom" ? "Zoom" : "Fit"}</span>
+          </button>
+        `
+            : ""
+        }
+
+        ${
+          isWebPlatformRuntime() && !isIframe && typeof document !== "undefined" && document.pictureInPictureEnabled
+            ? `
+          <button
+            class="player-icon-btn"
+            title="Picture-in-Picture"
+            aria-label="Picture-in-Picture"
+            data-focusable
+            data-focus-row="player-row-top"
+            data-focus-id="player-pip-btn"
+            onclick="window.__playerTogglePiP()"
+          >
+            ${ICONS.pip}
           </button>
         `
             : ""
@@ -4133,7 +4314,7 @@ function renderPlayerHudMarkup() {
 
           ${
             !isIframe
-              ? ["1080p", "720p", "Auto"]
+              ? ["1080p", "720p", "480p", "Auto"]
                   .map(
                     (q) => `
               <button
@@ -4148,6 +4329,46 @@ function renderPlayerHudMarkup() {
             `
                   )
                   .join("")
+              : ""
+          }
+
+          ${
+            !isIframe && Array.isArray(p.subtitleTracks) && p.subtitleTracks.length > 0
+              ? `
+            <button
+              class="player-chip-btn ${p.activeSubtitleTrack >= 0 ? "active-chip" : ""}"
+              data-focusable
+              data-focus-row="player-row-bottom"
+              data-focus-id="player-cc-btn"
+              onclick="window.__playerCycleSubtitles()"
+            >
+              ${ICONS.subtitles}
+              <span>${
+                p.activeSubtitleTrack >= 0
+                  ? escapeHtml(p.subtitleTracks[p.activeSubtitleTrack]?.name || "CC On")
+                  : "CC: Off"
+              }</span>
+            </button>
+          `
+              : ""
+          }
+
+          ${
+            !isIframe && Array.isArray(p.audioTracks) && p.audioTracks.length > 1
+              ? `
+            <button
+              class="player-chip-btn active-chip"
+              data-focusable
+              data-focus-row="player-row-bottom"
+              data-focus-id="player-audio-btn"
+              onclick="window.__playerCycleAudioTrack()"
+            >
+              ${ICONS.audioTrack}
+              <span>${escapeHtml(
+                p.audioTracks[p.activeAudioTrack]?.name || `Audio ${(p.activeAudioTrack || 0) + 1}`
+              )}</span>
+            </button>
+          `
               : ""
           }
 
@@ -4358,6 +4579,7 @@ function getAspectStageClass(mode) {
 function renderPlayerModal() {
   const p = state.player;
   const veilOpacity = Math.max(0, Math.min(0.68, 1 - (p.brightness || 1)));
+  const isIframe = p.sources[p.activeSourceIndex]?.type === "iframe";
   return `
     <div class="player-modal" id="rasagulla-player-modal" onmousemove="window.__onPlayerPointerActivity()">
       <div
@@ -4386,6 +4608,18 @@ function renderPlayerModal() {
           </div>
         </div>
         <div id="rasagulla-iframe-slot" style="display:none; position:absolute; inset:0; width:100%; height:100%; z-index:6;"></div>
+        <div
+          id="rasagulla-iframe-sensor-top"
+          class="iframe-hud-sensor top ${isIframe ? "active" : ""}"
+          onmouseenter="window.__onPlayerPointerActivity()"
+          ontouchstart="window.__onPlayerPointerActivity()"
+        ></div>
+        <div
+          id="rasagulla-iframe-sensor-bottom"
+          class="iframe-hud-sensor bottom ${isIframe ? "active" : ""}"
+          onmouseenter="window.__onPlayerPointerActivity()"
+          ontouchstart="window.__onPlayerPointerActivity()"
+        ></div>
         <div id="rasagulla-gesture-badge-slot"></div>
         <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:8;">
           ${renderPlayerStageStatusMarkup()}
@@ -4393,7 +4627,7 @@ function renderPlayerModal() {
         ${renderFailoverTelemetryPillMarkup()}
       </div>
 
-      <div class="player-hud-overlay ${p.hudVisible ? "" : "hud-hidden"} ${p.sources[p.activeSourceIndex]?.type === "iframe" ? "iframe-mode" : ""}" id="rasagulla-player-hud">
+      <div class="player-hud-overlay ${p.hudVisible ? "" : "hud-hidden"} ${isIframe ? "iframe-mode" : ""}" id="rasagulla-player-hud">
         ${renderPlayerHudMarkup()}
       </div>
 
@@ -4486,7 +4720,24 @@ function renderPlayerStageStatusMarkup() {
       </div>
     `;
   }
+  if (p.isBuffering) {
+    return `
+      <div id="rasagulla-buffering-spinner" class="player-buffering-spinner" role="status" aria-live="polite">
+        <div class="player-buffering-ring"></div>
+        <span>Buffering...</span>
+      </div>
+    `;
+  }
   return "";
+}
+
+function updatePlayerBufferingUi(isBuffering) {
+  state.player.isBuffering = Boolean(isBuffering);
+  if (state.player.loadingStream || state.player.error) return;
+  const statusEl = document.getElementById("rasagulla-stage-status");
+  if (statusEl) {
+    statusEl.innerHTML = renderPlayerStageStatusMarkup();
+  }
 }
 
 function updatePlayerHudInPlace() {
@@ -4494,13 +4745,19 @@ function updatePlayerHudInPlace() {
   if (statusEl) {
     statusEl.innerHTML = renderPlayerStageStatusMarkup();
   }
+  const activeSrc = state.player.sources[state.player.activeSourceIndex];
+  const isIframe = activeSrc?.type === "iframe";
+  const topSensor = document.getElementById("rasagulla-iframe-sensor-top");
+  const bottomSensor = document.getElementById("rasagulla-iframe-sensor-bottom");
+  if (topSensor) topSensor.classList.toggle("active", Boolean(isIframe));
+  if (bottomSensor) bottomSensor.classList.toggle("active", Boolean(isIframe));
+
   const hudEl = document.getElementById("rasagulla-player-hud");
   if (hudEl) {
     const prevFocusId =
       document.activeElement?.getAttribute("data-focus-id") ||
       document.querySelector("#rasagulla-player-hud .tv-focused")?.getAttribute("data-focus-id");
-    const activeSrc = state.player.sources[state.player.activeSourceIndex];
-    hudEl.className = `player-hud-overlay ${state.player.hudVisible ? "" : "hud-hidden"} ${activeSrc?.type === "iframe" ? "iframe-mode" : ""}`;
+    hudEl.className = `player-hud-overlay ${state.player.hudVisible ? "" : "hud-hidden"} ${isIframe ? "iframe-mode" : ""}`;
     hudEl.innerHTML = renderPlayerHudMarkup();
     if (prevFocusId) {
       const restored = hudEl.querySelector(`[data-focus-id="${CSS.escape(prevFocusId)}"]`);
@@ -4548,11 +4805,19 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   state.player.extractionStalled = false;
   state.player.error = null;
   state.player.isPlaying = true;
+  state.player.isBuffering = false;
+  state.player.pausedAt = null;
+  state.player.pendingSeekSec = 0;
   state.player.isLive = Boolean(mediaItem.isLiveStream);
   state.player.currentTime = 0;
   state.player.duration = 0;
   state.player.lastRenderedSec = -1;
   state.player.hlsRecoveryAttempts = 0;
+  state.player.hlsNetworkRetries = 0;
+  state.player.subtitleTracks = [];
+  state.player.activeSubtitleTrack = -1;
+  state.player.audioTracks = [];
+  state.player.activeAudioTrack = 0;
   state.player.useProxy = false;
   state.player.aspectMode = state.defaultAspectMode || "fit";
   state.player.selectedQuality = state.preferredQuality || "1080p";
@@ -4799,10 +5064,29 @@ window.__wakeFromPauseDim = function () {
   scheduleHudAutoHide();
 };
 
+function isExplicitLiveMedia(ep, srcObj) {
+  return Boolean(
+    ep?.isLiveStream ||
+      srcObj?.isLive ||
+      /live\d*channel|watch-live-stream/i.test(String(srcObj?.url || srcObj?.rawUrl || ""))
+  );
+}
+
+function isKnownVodEpisode(ep) {
+  if (!ep) return false;
+  if (ep.isLiveStream) return false;
+  return Boolean(ep.showName || ep.moviePageUrl || ep.episodePageUrl);
+}
+
 function destroyActiveVideo(resetDomElement = true) {
   clearInterval(state.player.progressInterval);
   clearTimeout(state.player.hudTimer);
   clearTimeout(state.player.extractionWatchdogTimer);
+  clearTimeout(state.player.networkRetryTimer);
+  clearTimeout(state.player.iframeLoadTimer);
+  state.player.networkRetryTimer = null;
+  state.player.iframeLoadTimer = null;
+  state.player.isBuffering = false;
   clearPauseIdleTimer();
   if (resetDomElement) {
     releasePlayerWakeLock();
@@ -4823,21 +5107,58 @@ function destroyActiveVideo(resetDomElement = true) {
     } catch (_) {}
     state.player.unmuteAbort = null;
   }
+  if (state.player.playerAbort) {
+    try {
+      state.player.playerAbort.abort();
+    } catch (_) {}
+    state.player.playerAbort = null;
+  }
   if (state.player.hlsInstance) {
     try {
       state.player.hlsInstance.destroy();
     } catch (_) {}
     state.player.hlsInstance = null;
   }
-  if (resetDomElement) {
-    const vid = document.getElementById("rasagulla-video-el");
-    if (vid) {
+  const vid = document.getElementById("rasagulla-video-el");
+  if (vid) {
+    vid.onplaying = null;
+    vid.oncanplay = null;
+    vid.onwaiting = null;
+    vid.onstalled = null;
+    vid.onplay = null;
+    vid.onpause = null;
+    vid.onprogress = null;
+    vid.onended = null;
+    vid.ontimeupdate = null;
+    if (resetDomElement) {
       try {
         vid.pause();
         vid.removeAttribute("src");
+        vid.src = "";
         vid.load();
       } catch (_) {}
     }
+  }
+}
+
+async function recoverExpiredVodStream(resumeAtSec) {
+  const p = state.player;
+  if (!p.open || !p.episode || p.isLive) return;
+  const targetUrl = p.episode.episodePageUrl || p.episode.moviePageUrl || p.episode.url || "";
+  if (!targetUrl) return;
+  const savedPos = Number.isFinite(resumeAtSec) && resumeAtSec > 2 ? resumeAtSec : p.currentTime || 0;
+  p.pendingSeekSec = savedPos;
+  updatePlayerBufferingUi(true);
+  showToast("Refreshing expired stream session...");
+  const freshSources = await resolveStreamWithCache(targetUrl, p.episode.title || "", true);
+  if (!state.player.open) return;
+  if (Array.isArray(freshSources) && freshSources.length > 0) {
+    p.sources = freshSources;
+    p.activeSourceIndex = Math.min(p.activeSourceIndex, freshSources.length - 1);
+    p.error = null;
+    mountActiveStreamSource();
+  } else {
+    updatePlayerBufferingUi(false);
   }
 }
 
@@ -4863,6 +5184,8 @@ function safePlayVideo(video) {
         state.player.isMuted = false;
         const muteBtn = document.getElementById("rasagulla-mute-btn");
         if (muteBtn) muteBtn.innerHTML = ICONS.volumeOn;
+        const volSlider = document.getElementById("rasagulla-volume-slider");
+        if (volSlider) volSlider.value = String(video.volume || 1);
         abort.abort();
       };
       window.addEventListener("keydown", unmuteOnce, { once: true, signal: abort.signal });
@@ -4878,12 +5201,15 @@ function mountActiveStreamSource() {
   const srcObj = p.sources[p.activeSourceIndex];
   if (!srcObj) return;
 
-  p.isLive = Boolean(
-    p.episode?.isLiveStream ||
-      srcObj.isLive ||
-      /live1channel|live2channel|watch-live-stream/i.test(srcObj.url || "")
-  );
+  p.isLive = isExplicitLiveMedia(p.episode, srcObj);
   p.hlsRecoveryAttempts = 0;
+  p.hlsNetworkRetries = 0;
+  p.pausedAt = null;
+  p.subtitleTracks = [];
+  p.activeSubtitleTrack = -1;
+  p.audioTracks = [];
+  p.activeAudioTrack = 0;
+  p.playerAbort = new AbortController();
 
   updatePlayerHudInPlace();
   scheduleHudAutoHide();
@@ -4913,6 +5239,8 @@ function mountActiveStreamSource() {
       try {
         video.pause();
         video.removeAttribute("src");
+        video.src = "";
+        video.load();
       } catch (_) {}
       video.style.display = "none";
     }
@@ -4924,11 +5252,29 @@ function mountActiveStreamSource() {
           src="${escapeAttr(srcObj.url)}"
           sandbox="allow-scripts allow-same-origin allow-presentation"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-          allowfullscreen
           referrerpolicy="strict-origin-when-cross-origin"
           style="width:100%; height:100%; border:none;"
         ></iframe>
       `;
+      const iframeEl = document.getElementById("rasagulla-iframe-player");
+      const markIframeLocked = () => {
+        clearTimeout(p.iframeLoadTimer);
+        p.iframeLoadTimer = null;
+        if (state.player.open && state.player.failoverState === "switching") {
+          updateFailoverTelemetryPill("locked");
+        }
+      };
+      if (iframeEl) {
+        iframeEl.addEventListener("load", markIframeLocked, { once: true });
+      }
+      p.iframeLoadTimer = setTimeout(markIframeLocked, 4000);
+    }
+    // Record iframe-only episodes in watchHistory so Continue Watching / Watch History reflects them
+    if (p.episode && p.episode.id && !p.isLive) {
+      const prev = state.watchHistory[p.episode.id];
+      const existingPos = prev?.positionSec || 60;
+      const existingDur = prev?.durationSec || 2700;
+      saveWatchProgress(p.episode, existingPos, existingDur, true);
     }
     return;
   }
@@ -4939,35 +5285,54 @@ function mountActiveStreamSource() {
   }
   if (!video) return;
   video.style.display = "block";
+  video.style.visibility = "visible";
+  try {
+    video.volume = typeof p.volume === "number" ? Math.max(0, Math.min(1, p.volume)) : 1;
+    video.muted = Boolean(p.isMuted);
+  } catch (_) {}
 
   const nativeMode = isNativePlatformRuntime();
+  const directCandidateUrl = srcObj.rawUrl || srcObj.url || "";
   const fallbackWebProxyUrl =
-    !nativeMode && (srcObj.rawUrl || srcObj.url) && !String(srcObj.rawUrl || srcObj.url).startsWith("/api/stream")
+    !nativeMode && directCandidateUrl && !String(directCandidateUrl).startsWith("/api/stream")
       ? window.RasagullaExtractor?.wrapWebStreamProxyUrl
         ? window.RasagullaExtractor.wrapWebStreamProxyUrl(
-            srcObj.rawUrl || srcObj.url,
+            directCandidateUrl,
             srcObj.headers?.Referer || "",
             srcObj.headers?.Origin || ""
           )
-        : `/api/stream?url=${encodeURIComponent(srcObj.rawUrl || srcObj.url)}`
+        : `/api/stream?url=${encodeURIComponent(directCandidateUrl)}`
       : "";
 
   const effectiveProxyUrl = srcObj.proxiedUrl || fallbackWebProxyUrl;
 
-  const rawOrProxiedUrl = nativeMode
-    ? srcObj.rawUrl || srcObj.url
-    : p.useProxy && effectiveProxyUrl
-    ? effectiveProxyUrl
-    : srcObj.url;
+  // Prefer direct playback unless Proxy Boost is explicitly active or mirror is referer-locked by default
+  let rawOrProxiedUrl;
+  if (nativeMode) {
+    rawOrProxiedUrl = directCandidateUrl;
+  } else if (p.useProxy && effectiveProxyUrl) {
+    rawOrProxiedUrl = effectiveProxyUrl;
+  } else if (p.proxyFailedDirectFallback && directCandidateUrl && !directCandidateUrl.startsWith("/api/stream")) {
+    rawOrProxiedUrl = directCandidateUrl;
+  } else {
+    rawOrProxiedUrl = srcObj.url;
+  }
 
   const isCurrentlyProxied =
     !nativeMode &&
-    (Boolean(srcObj.isProxiedByDefault) ||
-      rawOrProxiedUrl.startsWith("/api/stream") ||
+    (rawOrProxiedUrl.startsWith("/api/stream") ||
       (Boolean(effectiveProxyUrl) && rawOrProxiedUrl === effectiveProxyUrl));
 
   const savedEntry = state.watchHistory[p.episode?.id];
-  const resumeSec = !p.isLive && savedEntry && savedEntry.positionSec > 5 ? savedEntry.positionSec : 0;
+  const pendingSec = Number.isFinite(p.pendingSeekSec) && p.pendingSeekSec > 2 ? p.pendingSeekSec : 0;
+  const resumeSec = !p.isLive
+    ? pendingSec > 0
+      ? pendingSec
+      : savedEntry && savedEntry.positionSec > 5
+      ? savedEntry.positionSec
+      : 0
+    : 0;
+  p.pendingSeekSec = 0;
 
   const isHlsStream =
     srcObj.type === "hls" ||
@@ -4996,16 +5361,40 @@ function mountActiveStreamSource() {
     hls.loadSource(rawOrProxiedUrl);
     hls.attachMedia(video);
 
+    const syncHlsTracks = () => {
+      const subs = Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
+      const auds = Array.isArray(hls.audioTracks) ? hls.audioTracks : [];
+      const changed =
+        subs.length !== (p.subtitleTracks?.length || 0) ||
+        auds.length !== (p.audioTracks?.length || 0);
+      p.subtitleTracks = subs;
+      p.activeSubtitleTrack = typeof hls.subtitleTrack === "number" ? hls.subtitleTrack : -1;
+      p.audioTracks = auds;
+      p.activeAudioTrack = typeof hls.audioTrack === "number" ? hls.audioTrack : 0;
+      if (changed) updatePlayerHudInPlace();
+    };
+
     hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
       applyHlsQualityPreference(hls, p.selectedQuality);
+      syncHlsTracks();
       if (resumeSec > 0) {
-        video.currentTime = resumeSec;
+        try {
+          video.currentTime = resumeSec;
+        } catch (_) {}
       }
       safePlayVideo(video);
     });
 
+    if (window.Hls.Events.SUBTITLE_TRACKS_UPDATED) {
+      hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, syncHlsTracks);
+    }
+    if (window.Hls.Events.AUDIO_TRACKS_UPDATED) {
+      hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, syncHlsTracks);
+    }
+
+    // Strict VOD vs Live Lock: never flip a known VOD episode/movie into LIVE mode
     hls.on(window.Hls.Events.LEVEL_LOADED, (_ev, data) => {
-      if (data?.details?.live && !p.isLive) {
+      if (data?.details?.live && !p.isLive && !isKnownVodEpisode(p.episode)) {
         p.isLive = true;
         if (p.sleepTimerMode === "end") {
           p.sleepTimerMode = "off";
@@ -5015,7 +5404,35 @@ function mountActiveStreamSource() {
       }
     });
 
+    // Online recovery: automatically resume HLS segment loading when connectivity returns
+    window.addEventListener(
+      "online",
+      () => {
+        if (state.player.open && state.player.hlsInstance === hls) {
+          showToast("Connection restored — resuming stream...");
+          try {
+            hls.startLoad();
+          } catch (_) {}
+        }
+      },
+      { signal: p.playerAbort.signal }
+    );
+
     hls.on(window.Hls.Events.ERROR, (_ev, data) => {
+      const httpCode = Number(data?.response?.code || 0);
+
+      // Post-pause expired token recovery (403 / 410)
+      if (
+        !p.isLive &&
+        (httpCode === 403 || httpCode === 410) &&
+        p.currentTime > 10 &&
+        !p.didTokenRefresh
+      ) {
+        p.didTokenRefresh = true;
+        recoverExpiredVodStream(p.currentTime);
+        return;
+      }
+
       if (!data.fatal) return;
 
       // 1. Recover transient media decode hiccup once before switching mirrors
@@ -5025,8 +5442,42 @@ function mountActiveStreamSource() {
         return;
       }
 
-      // 2. Smart Bandwidth Saver Failover: engage /api/stream proxy automatically on Web CORS/403
-      if (!nativeMode && !isCurrentlyProxied && !p.useProxy && effectiveProxyUrl && effectiveProxyUrl !== rawOrProxiedUrl) {
+      // 2. If /api/stream proxy returned 5xx, gracefully revert proxy boost & try direct or next mirror
+      if (isCurrentlyProxied && httpCode >= 500) {
+        p.useProxy = false;
+        if (!p.proxyFailedDirectFallback && directCandidateUrl && !directCandidateUrl.startsWith("/api/stream")) {
+          p.proxyFailedDirectFallback = true;
+          showToast("Proxy unavailable — switching to direct stream...");
+          mountActiveStreamSource();
+          return;
+        }
+      }
+
+      // 3. Retry HLS network errors up to 2 attempts with backoff before switching proxies/mirrors
+      if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && p.hlsNetworkRetries < 2) {
+        p.hlsNetworkRetries += 1;
+        const delayMs = p.hlsNetworkRetries === 1 ? 800 : 1800;
+        updatePlayerBufferingUi(true);
+        clearTimeout(p.networkRetryTimer);
+        p.networkRetryTimer = setTimeout(() => {
+          if (state.player.open && state.player.hlsInstance === hls) {
+            try {
+              hls.startLoad();
+            } catch (_) {}
+          }
+        }, delayMs);
+        return;
+      }
+
+      // 4. Smart Bandwidth Saver Failover: engage /api/stream proxy automatically on Web CORS/403
+      if (
+        !nativeMode &&
+        !isCurrentlyProxied &&
+        !p.useProxy &&
+        !p.proxyFailedDirectFallback &&
+        effectiveProxyUrl &&
+        effectiveProxyUrl !== rawOrProxiedUrl
+      ) {
         p.useProxy = true;
         showToast("Routing protected stream via Web HLS proxy...");
         mountActiveStreamSource();
@@ -5038,13 +5489,15 @@ function mountActiveStreamSource() {
       p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
       p.failedMirrorLogs.push(`${failedHostLabel} (${failReason})`);
 
-      // 3. Advance to backup mirror immediately and trigger Failover Telemetry Pill
+      // 5. Advance to backup mirror immediately and trigger Failover Telemetry Pill
       if (p.activeSourceIndex + 1 < p.sources.length) {
         p.useProxy = false;
+        p.proxyFailedDirectFallback = false;
         p.activeSourceIndex += 1;
         updateFailoverTelemetryPill("switching");
         mountActiveStreamSource();
       } else {
+        updatePlayerBufferingUi(false);
         const diag = p.failedMirrorLogs.slice(-3).join(" · ");
         p.error = `All stream mirrors failed: ${diag}. Tap Retry Stream or select another episode.`;
         showToast(`Failed: ${failedHostLabel} (${failReason})`);
@@ -5062,15 +5515,31 @@ function mountActiveStreamSource() {
     video.addEventListener(
       "loadedmetadata",
       () => {
-        if (resumeSec > 0) video.currentTime = resumeSec;
+        if (resumeSec > 0) {
+          try {
+            video.currentTime = resumeSec;
+          } catch (_) {}
+        }
         safePlayVideo(video);
       },
-      { once: true }
+      { once: true, signal: p.playerAbort.signal }
     );
     video.addEventListener(
       "error",
       () => {
-        if (!nativeMode && !isCurrentlyProxied && !p.useProxy && effectiveProxyUrl && effectiveProxyUrl !== rawOrProxiedUrl) {
+        if (isCurrentlyProxied && !p.proxyFailedDirectFallback && directCandidateUrl && !directCandidateUrl.startsWith("/api/stream")) {
+          p.useProxy = false;
+          p.proxyFailedDirectFallback = true;
+          showToast("Proxy unavailable — trying direct stream...");
+          mountActiveStreamSource();
+        } else if (
+          !nativeMode &&
+          !isCurrentlyProxied &&
+          !p.useProxy &&
+          !p.proxyFailedDirectFallback &&
+          effectiveProxyUrl &&
+          effectiveProxyUrl !== rawOrProxiedUrl
+        ) {
           p.useProxy = true;
           showToast("Routing protected media via Web stream proxy...");
           mountActiveStreamSource();
@@ -5078,10 +5547,12 @@ function mountActiveStreamSource() {
           p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
           p.failedMirrorLogs.push(`${srcObj.label || "Mirror"} (media load error)`);
           p.useProxy = false;
+          p.proxyFailedDirectFallback = false;
           p.activeSourceIndex += 1;
           updateFailoverTelemetryPill("switching");
           mountActiveStreamSource();
         } else {
+          updatePlayerBufferingUi(false);
           const failedHostLabel = srcObj.label || "Upstream mirror";
           p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
           p.failedMirrorLogs.push(`${failedHostLabel} (media load error)`);
@@ -5090,11 +5561,24 @@ function mountActiveStreamSource() {
           updatePlayerHudInPlace();
         }
       },
-      { once: true }
+      { once: true, signal: p.playerAbort.signal }
     );
   }
 
+  video.onwaiting = () => {
+    updatePlayerBufferingUi(true);
+  };
+  video.onstalled = () => {
+    if (!video.paused) {
+      updatePlayerBufferingUi(true);
+    }
+  };
+  video.oncanplay = () => {
+    updatePlayerBufferingUi(false);
+  };
   video.onplaying = () => {
+    updatePlayerBufferingUi(false);
+    p.didTokenRefresh = false;
     clearPauseIdleTimer();
     acquirePlayerWakeLock();
     try {
@@ -5105,6 +5589,14 @@ function mountActiveStreamSource() {
     }
   };
   video.onplay = () => {
+    // Pause-resume token recovery when paused > 120s on VOD streams
+    if (!p.isLive && p.pausedAt && Date.now() - p.pausedAt > 120000) {
+      const resumePos = video.currentTime || p.currentTime || 0;
+      p.pausedAt = null;
+      recoverExpiredVodStream(resumePos);
+      return;
+    }
+    p.pausedAt = null;
     p.isPlaying = true;
     clearPauseIdleTimer();
     acquirePlayerWakeLock();
@@ -5115,6 +5607,8 @@ function mountActiveStreamSource() {
   };
   video.onpause = () => {
     p.isPlaying = false;
+    p.pausedAt = Date.now();
+    updatePlayerBufferingUi(false);
     updatePlayPauseIcon();
     resetPauseIdleTimer();
     if (!p.isLive && p.duration > 30 && video.currentTime > 3) {
@@ -5125,6 +5619,7 @@ function mountActiveStreamSource() {
     updateSeekDom();
   };
   video.onended = () => {
+    updatePlayerBufferingUi(false);
     if (!p.isLive && p.duration > 30) {
       saveWatchProgress(p.episode, p.duration, p.duration, true);
       if (p.sleepTimerMode === "end") {
@@ -5145,18 +5640,7 @@ function mountActiveStreamSource() {
     const cur = video.currentTime || 0;
     const dur = video.duration;
     p.currentTime = cur;
-    if (dur === Infinity && !p.isLive) {
-      p.isLive = true;
-      if (p.sleepTimerMode === "end") {
-        p.sleepTimerMode = "off";
-        p.sleepTimerEndsAt = null;
-      }
-      updatePlayerHudInPlace();
-    }
     if (Number.isFinite(dur) && dur > 0) {
-      if (dur <= 60 && /live/i.test(srcObj.label + " " + srcObj.url)) {
-        p.isLive = true;
-      }
       p.duration = dur;
 
       // Silent Background Pre-Fetch for Up Next during final 2 minutes (120s)
@@ -5201,7 +5685,14 @@ function mountActiveStreamSource() {
 function applyHlsQualityPreference(hls, quality) {
   if (!hls || !Array.isArray(hls.levels) || hls.levels.length === 0) return;
 
-  // Find the highest resolution / bitrate variant so TV/Wi-Fi never defaults to blurry 240p/360p
+  // True Adaptive Bitrate (ABR) when user selects Auto
+  if (quality === "Auto") {
+    hls.currentLevel = -1;
+    hls.nextLevel = -1;
+    return;
+  }
+
+  // Find the highest resolution / bitrate variant for explicit 1080p HD lock
   let highestIdx = hls.levels.length - 1;
   let highestScore = -1;
   hls.levels.forEach((lvl, idx) => {
@@ -5212,7 +5703,7 @@ function applyHlsQualityPreference(hls, quality) {
     }
   });
 
-  if (quality === "Auto" || quality === "1080p") {
+  if (quality === "1080p") {
     hls.startLevel = highestIdx;
     hls.currentLevel = highestIdx;
     hls.nextLevel = highestIdx;
@@ -5313,13 +5804,37 @@ window.__onPlayerPointerActivity = function () {
 // ============================================================================
 
 window.__prefetchEl = function (el) {
+  if (STREAM_INFLIGHT.size >= 2) return;
   scheduleStreamPrefetchForEl(el);
 };
 
-window.__switchTab = function (tabId) {
+function pushWebRouteHistory(tab, showName = null, replace = false) {
+  if (!isWebPlatformRuntime()) return;
+  try {
+    const hash =
+      tab === "shows" && showName
+        ? `#shows/${encodeURIComponent(showName)}`
+        : tab === "home"
+        ? "#home"
+        : `#${encodeURIComponent(tab)}`;
+    const nextState = { rasagullaNav: true, tab, show: showName || null };
+    if (replace) {
+      window.history.replaceState(nextState, "", hash);
+    } else if (window.location.hash !== hash) {
+      window.history.pushState(nextState, "", hash);
+    }
+  } catch (_) {}
+}
+
+window.__switchTab = function (tabId, skipHistory = false) {
   state.activeTab = tabId;
   state.shelfOpenForShow = null;
+  if (!skipHistory) {
+    pushWebRouteHistory(tabId, tabId === "shows" ? state.selectedShow : null);
+  }
   renderApp();
+  const stageEl = document.querySelector(".main-stage");
+  if (stageEl) stageEl.scrollTo({ top: 0, behavior: "smooth" });
   window.scrollTo({ top: 0, behavior: "smooth" });
   setTimeout(() => {
     const firstMain =
@@ -5515,7 +6030,7 @@ async function autoSelectFirstPopulatedSeason(showName) {
   }
 }
 
-window.__openShowHub = function (showName, originFocusId = null) {
+window.__openShowHub = function (showName, originFocusId = null, skipHistory = false) {
   if (originFocusId) {
     state.homeReturnFocusId = originFocusId;
   } else if (state.activeTab === "home") {
@@ -5531,7 +6046,12 @@ window.__openShowHub = function (showName, originFocusId = null) {
   state.seasonEpisodesKey = null;
   state.shelfOpenForShow = null;
   state.activeTab = "shows";
+  if (!skipHistory) {
+    pushWebRouteHistory("shows", showName);
+  }
   renderApp();
+  const stageEl = document.querySelector(".main-stage");
+  if (stageEl) stageEl.scrollTo({ top: 0, behavior: "smooth" });
   window.scrollTo({ top: 0, behavior: "smooth" });
   autoSelectFirstPopulatedSeason(showName);
   setTimeout(() => {
@@ -5542,10 +6062,13 @@ window.__openShowHub = function (showName, originFocusId = null) {
   }, 40);
 };
 
-window.__returnFromShowDetail = function () {
+window.__returnFromShowDetail = function (skipHistory = false) {
   const returnId = state.homeReturnFocusId || `ensemble-char-${state.heroIndex}`;
   state.activeTab = "home";
   state.shelfOpenForShow = null;
+  if (!skipHistory) {
+    pushWebRouteHistory("home", null);
+  }
   renderApp();
   setTimeout(() => {
     const target =
@@ -5710,13 +6233,38 @@ window.__closeSearch = function (fromPopstate = false) {
   renderApp();
 };
 
+let searchDebounceTimer = null;
+
 window.__updateSearchQuery = function (val) {
   state.searchQuery = val;
+  const clearBtn = document.getElementById("rasagulla-search-clear-btn");
+  if (clearBtn) {
+    clearBtn.classList.toggle("visible", Boolean(val && val.length > 0));
+  }
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    const resultsEl = document.getElementById("rasagulla-search-results");
+    if (resultsEl) {
+      resultsEl.innerHTML = renderSearchResultsMarkup();
+    } else if (state.searchModalOpen) {
+      renderApp();
+    }
+  }, 150);
+};
+
+window.__clearSearchQuery = function () {
+  clearTimeout(searchDebounceTimer);
+  state.searchQuery = "";
+  const input = document.getElementById("rasagulla-search-input");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+  const clearBtn = document.getElementById("rasagulla-search-clear-btn");
+  if (clearBtn) clearBtn.classList.remove("visible");
   const resultsEl = document.getElementById("rasagulla-search-results");
   if (resultsEl) {
     resultsEl.innerHTML = renderSearchResultsMarkup();
-  } else {
-    renderApp();
   }
 };
 
@@ -5921,8 +6469,16 @@ window.__syncLiveEdge = function () {
 
 window.__selectStreamMirror = function (idx) {
   scheduleHudAutoHide();
+  if (idx === state.player.activeSourceIndex && !state.player.error) {
+    return;
+  }
+  const video = document.getElementById("rasagulla-video-el");
+  if (video && !state.player.isLive && Number.isFinite(video.currentTime) && video.currentTime > 3) {
+    state.player.pendingSeekSec = video.currentTime;
+  }
   state.player.activeSourceIndex = idx;
   state.player.useProxy = false;
+  state.player.proxyFailedDirectFallback = false;
   state.player.error = null;
   mountActiveStreamSource();
 };
@@ -6058,13 +6614,76 @@ window.__playerToggleMute = function () {
   video.muted = !video.muted;
   if (!video.muted && video.volume === 0) {
     video.volume = 1.0;
+    state.player.volume = 1.0;
   }
   state.player.isMuted = video.muted;
   const muteBtn = document.getElementById("rasagulla-mute-btn");
   if (muteBtn) {
     muteBtn.innerHTML = video.muted ? ICONS.volumeMuted : ICONS.volumeOn;
   }
+  const volSlider = document.getElementById("rasagulla-volume-slider");
+  if (volSlider) {
+    volSlider.value = video.muted ? "0" : String(video.volume);
+  }
   showPlayerGestureBadge(video.muted ? "Muted" : "Unmuted");
+};
+
+window.__playerSetVolume = function (val) {
+  scheduleHudAutoHide();
+  const video = document.getElementById("rasagulla-video-el");
+  const num = Math.max(0, Math.min(1, Number(val)));
+  if (!Number.isFinite(num)) return;
+  state.player.volume = num;
+  state.player.isMuted = num === 0;
+  if (video) {
+    video.volume = num;
+    video.muted = num === 0;
+  }
+  const muteBtn = document.getElementById("rasagulla-mute-btn");
+  if (muteBtn) {
+    muteBtn.innerHTML = num === 0 ? ICONS.volumeMuted : ICONS.volumeOn;
+  }
+};
+
+window.__playerTogglePiP = async function () {
+  scheduleHudAutoHide();
+  const video = document.getElementById("rasagulla-video-el");
+  if (!video || !document.pictureInPictureEnabled) return;
+  try {
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+    } else if (typeof video.requestPictureInPicture === "function") {
+      await video.requestPictureInPicture();
+    }
+  } catch (_) {
+    showToast("Picture-in-Picture is not available for this stream yet");
+  }
+};
+
+window.__playerCycleSubtitles = function () {
+  scheduleHudAutoHide();
+  const p = state.player;
+  const hls = p.hlsInstance;
+  const tracks = Array.isArray(p.subtitleTracks) ? p.subtitleTracks : [];
+  if (!hls || tracks.length === 0) return;
+  const next = p.activeSubtitleTrack + 1 >= tracks.length ? -1 : p.activeSubtitleTrack + 1;
+  hls.subtitleTrack = next;
+  p.activeSubtitleTrack = next;
+  showPlayerGestureBadge(next >= 0 ? `CC: ${tracks[next]?.name || "On"}` : "CC: Off");
+  updatePlayerHudInPlace();
+};
+
+window.__playerCycleAudioTrack = function () {
+  scheduleHudAutoHide();
+  const p = state.player;
+  const hls = p.hlsInstance;
+  const tracks = Array.isArray(p.audioTracks) ? p.audioTracks : [];
+  if (!hls || tracks.length < 2) return;
+  const next = (p.activeAudioTrack + 1) % tracks.length;
+  hls.audioTrack = next;
+  p.activeAudioTrack = next;
+  showPlayerGestureBadge(`Audio: ${tracks[next]?.name || `Track ${next + 1}`}`);
+  updatePlayerHudInPlace();
 };
 
 window.__playerToggleFullscreen = async function () {
@@ -6105,8 +6724,10 @@ window.__toggleCurrentEpisodeMyList = function () {
 
 window.__confirmClosePlayer = function (fromPopstate = false) {
   const vid = document.getElementById("rasagulla-video-el");
+  let historyUpdated = false;
   if (vid && state.player.episode && !state.player.isLive && state.player.duration > 30) {
     saveWatchProgress(state.player.episode, vid.currentTime || state.player.currentTime, state.player.duration, true);
+    historyUpdated = true;
   }
   clearUpNextEngine();
   destroyActiveVideo(true);
@@ -6117,7 +6738,11 @@ window.__confirmClosePlayer = function (fromPopstate = false) {
   if (!fromPopstate) popModalHistoryIfNeeded();
   const modal = document.getElementById("rasagulla-player-modal");
   if (modal) modal.remove();
-  renderApp();
+
+  // Avoid heavy full-tree re-render on web close when underlying view did not change
+  if (!isWebPlatformRuntime() || historyUpdated) {
+    renderApp();
+  }
 
   // Restore focus to the exact episode/movie card that opened the player
   setTimeout(() => {
@@ -6136,13 +6761,32 @@ window.__confirmClosePlayer = function (fromPopstate = false) {
 // ============================================================================
 
 function setupSpatialDpadNavigation() {
-  // 1. Hardware Back button on Android TV Browsers triggers history popstate
-  window.addEventListener("popstate", () => {
+  // 0. Flush watch progress cleanly on tab close or backgrounding
+  const flushActiveWatchProgress = () => {
+    if (!state.player.open || state.player.isLive || !state.player.episode) return;
+    const vid = document.getElementById("rasagulla-video-el");
+    const pos = vid?.currentTime || state.player.currentTime || 0;
+    const dur = vid?.duration || state.player.duration || 0;
+    if (Number.isFinite(dur) && dur > 30 && pos > 3) {
+      saveWatchProgress(state.player.episode, pos, dur, true);
+    }
+  };
+  window.addEventListener("pagehide", flushActiveWatchProgress);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushActiveWatchProgress();
+    }
+  });
+
+  // 1. Hardware Back button on Android TV & Browser Back/Forward history navigation
+  window.addEventListener("popstate", (ev) => {
     if (state.ignoreNextPopstate) {
       state.ignoreNextPopstate = false;
       return;
     }
-    state.modalHistoryDepth = Math.max(0, state.modalHistoryDepth - 1);
+    if (state.modalHistoryDepth > 0) {
+      state.modalHistoryDepth = Math.max(0, state.modalHistoryDepth - 1);
+    }
     if (state.player.open) {
       window.__confirmClosePlayer(true);
       return;
@@ -6162,6 +6806,31 @@ function setupSpatialDpadNavigation() {
     if (state.shelfOpenForShow) {
       window.__closeShelfModal(true);
       return;
+    }
+    if (isWebPlatformRuntime()) {
+      const nav = ev.state?.rasagullaNav ? ev.state : null;
+      if (nav) {
+        if (nav.tab === "shows" && nav.show && SHOW_METADATA[nav.show]) {
+          window.__openShowHub(nav.show, null, true);
+        } else if (nav.tab) {
+          window.__switchTab(nav.tab, true);
+        }
+        return;
+      }
+      // Fallback: sync from URL hash if user navigates back to initial entry
+      const hash = String(window.location.hash || "").replace(/^#/, "");
+      if (hash.startsWith("shows/")) {
+        const showName = decodeURIComponent(hash.slice(6));
+        if (SHOW_METADATA[showName]) {
+          window.__openShowHub(showName, null, true);
+          return;
+        }
+      } else if (["home", "shows", "movies", "live", "mylist"].includes(hash)) {
+        window.__switchTab(hash, true);
+        return;
+      } else if (state.activeTab !== "home") {
+        window.__returnFromShowDetail(true);
+      }
     }
   });
 
@@ -6271,6 +6940,16 @@ function setupSpatialDpadNavigation() {
           window.__dismissUpNext();
           return;
         }
+        // Web desktop/mobile: single Escape exits fullscreen first, otherwise closes player immediately
+        if (isWebPlatformRuntime()) {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+            return;
+          }
+          window.__confirmClosePlayer();
+          return;
+        }
+        // Native Android TV remote: 2-step Back (dismiss HUD first, then close player)
         if (state.player.hudVisible && state.player.isPlaying && !state.player.error && !isIframeMode) {
           clearTimeout(state.player.hudTimer);
           state.player.hudVisible = false;
@@ -6282,6 +6961,7 @@ function setupSpatialDpadNavigation() {
         return;
       }
       if (e.key === "MediaPlayPause" || e.key === " " || e.code === "Space") {
+        if (isIframeMode) return;
         e.preventDefault();
         scheduleHudAutoHide();
         window.__playerTogglePlay();
@@ -6293,17 +6973,20 @@ function setupSpatialDpadNavigation() {
         return;
       }
       if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (isIframeMode) return;
         e.preventDefault();
         window.__playerToggleMute();
         return;
       }
       if (e.key === "MediaRewind" || e.key === "[") {
+        if (isIframeMode) return;
         e.preventDefault();
         scheduleHudAutoHide();
         window.__playerSeekRelative(-10);
         return;
       }
       if (e.key === "MediaFastForward" || e.key === "]") {
+        if (isIframeMode) return;
         e.preventDefault();
         scheduleHudAutoHide();
         window.__playerSeekRelative(10);
@@ -6335,6 +7018,7 @@ function setupSpatialDpadNavigation() {
         !state.player.isLive &&
         (hudWasHidden || focusedRow === "player-row-seek" || focusedRow === "player-row-center" || !focusedRow)
       ) {
+        if (isIframeMode) return;
         e.preventDefault();
         scheduleHudAutoHide();
         window.__playerSeekRelative(isRight ? 10 : -10);
@@ -6494,9 +7178,11 @@ function getActiveScopeRoot() {
  */
 function moveFocusByRow(direction) {
   const scopeRoot = getActiveScopeRoot();
-  const allNodes = Array.from(scopeRoot.querySelectorAll("[data-focusable]")).filter(
-    (el) => el.offsetParent !== null
-  );
+  const allNodes = Array.from(scopeRoot.querySelectorAll("[data-focusable]")).filter((el) => {
+    if (el.offsetParent === null) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
   if (allNodes.length === 0) return;
 
   // Hard Focus-Recovery Fallback: if activeElement is null, detached, or stuck on body
@@ -7153,12 +7839,13 @@ window.__submitAddShowLinks = async function () {
         extractedShow: extracted,
       };
     } catch (err) {
+      const errMsg = String(err?.message || "Extraction failed");
       state.extractionStatuses[i] = {
         url: targetUrl,
         phase: "error",
         title: targetUrl,
-        statusBadge: "Failed",
-        error: String(err?.message || "Extraction failed"),
+        statusBadge: /unreachable|404|timeout|failed to reach/i.test(errMsg) ? "Unreachable URL" : "Failed",
+        error: errMsg,
       };
     }
     renderApp();
@@ -7722,7 +8409,7 @@ function renderSettingsDrawer() {
                   class="settings-input"
                   type="password"
                   value="${escapeAttr(state.tmdbCredential || "")}"
-                  placeholder="Optional override (or configure in Secrets panel)"
+                  placeholder="Optional TMDB v3 key or v4 read token"
                   onchange="window.__updateTmdbCredential(this.value)"
                 />
               </label>
@@ -7771,7 +8458,7 @@ window.__toggleAutoNextPref = function () {
 };
 
 window.__cyclePreferredQuality = function () {
-  const order = ["1080p", "720p", "Auto"];
+  const order = ["1080p", "720p", "480p", "Auto"];
   const next = order[(order.indexOf(state.preferredQuality || "1080p") + 1) % order.length];
   state.preferredQuality = next;
   state.player.selectedQuality = next;
@@ -7956,7 +8643,7 @@ window.__testTmdbConnection = async function () {
       tmdbTestState = {
         testing: false,
         ok: false,
-        message: "No TMDB key configured. Enter your key above or in AI Studio Secrets.",
+        message: "No TMDB key configured. Enter your TMDB API key above to enable artwork lookups.",
       };
     } else if (res.found) {
       persistTmdbCacheEntry("Bigg Boss Tamil", {
@@ -8188,9 +8875,25 @@ window.__clearThumbnailAndScraperCache = async function () {
 
 document.addEventListener("DOMContentLoaded", () => {
   syncWebModeClasses();
+  if (isWebPlatformRuntime()) {
+    const hash = String(window.location.hash || "").replace(/^#/, "");
+    if (hash.startsWith("shows/")) {
+      const showName = decodeURIComponent(hash.slice(6));
+      if (SHOW_METADATA[showName]) {
+        state.activeTab = "shows";
+        state.selectedShow = showName;
+      }
+    } else if (["home", "shows", "movies", "live", "mylist"].includes(hash)) {
+      state.activeTab = hash;
+    }
+    pushWebRouteHistory(state.activeTab, state.activeTab === "shows" ? state.selectedShow : null, true);
+  }
   preloadAllSprites();
   renderApp();
   setupSpatialDpadNavigation();
+  if (state.activeTab === "shows" && state.selectedShow) {
+    autoSelectFirstPopulatedSeason(state.selectedShow);
+  }
   hydrateCustomLibraryFromCloud();
   hydrateProgressFromCloud();
   fetchLiveCatalog(true);

@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { isNativeApp } from "../utils/platform";
-import { DESKTOP_USER_AGENT, networkFetchText } from "./networkAdapter";
+import { DESKTOP_USER_AGENT, networkFetchText, networkProbeUrl } from "./networkAdapter";
 
 export const EXTRACTION_WATCHDOG_MS = 10000;
 
@@ -1513,6 +1513,7 @@ function extractPaginationFromHtml(html: string, baseUrl: string): PaginationInf
   const pages: Array<{ page: number; url: string }> = [];
   const seen = new Set<string>();
   const cleanBase = baseUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "");
+  const normBase = cleanBase.replace(/^https?:\/\/(?:www\.)?/i, "").toLowerCase();
   const currentPageMatch = baseUrl.match(/\/page\/(\d+)\/?/);
   const currentPage = currentPageMatch ? parseInt(currentPageMatch[1], 10) : 1;
 
@@ -1521,7 +1522,8 @@ function extractPaginationFromHtml(html: string, baseUrl: string): PaginationInf
   while ((m = pageRegex.exec(html)) !== null) {
     const pUrl = m[1].trim();
     const pNum = parseInt(m[2], 10);
-    if (pNum > 1 && !seen.has(pUrl) && (!cleanBase || pUrl.startsWith(cleanBase))) {
+    const normUrl = pUrl.replace(/^https?:\/\/(?:www\.)?/i, "").toLowerCase();
+    if (pNum > 1 && !seen.has(pUrl) && (!normBase || normUrl.startsWith(normBase))) {
       seen.add(pUrl);
       pages.push({ page: pNum, url: pUrl });
     }
@@ -1531,7 +1533,7 @@ function extractPaginationFromHtml(html: string, baseUrl: string): PaginationInf
   return {
     currentPage,
     nextPageUrl: nextObj ? nextObj.url : null,
-    pages: pages.slice(0, 8),
+    pages: pages.slice(0, 12),
   };
 }
 
@@ -1662,16 +1664,25 @@ export async function scrapeShowEpisodesPage(
       (rawTitle.match(/(Day\s*\d+)/i) || [])[1] ||
       "1080p HD";
 
-    const displayTitle = rawTitle
-      .replace(/\s*\|\s*(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(?:Show|Serial)?/gi, "")
-      .replace(/\b(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(?:Show|Serial)\b/gi, "")
+    const cleanedTitle = rawTitle
+      .replace(/\b(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv|Star\s*Vijay)\s*(?:Show|Serial)?\b/gi, "")
+      .replace(/\s*\|\s*/g, " — ")
+      .replace(/\s*—\s*—\s*/g, " — ")
+      .replace(/^[\s—|-]+|[\s—|-]+$/g, "")
       .replace(/\s+/g, " ")
       .trim();
+    const displayTitle =
+      cleanedTitle &&
+      dateMatch &&
+      dateMatch !== "1080p HD" &&
+      cleanedTitle.toLowerCase() === showTitle.trim().toLowerCase()
+        ? `${cleanedTitle} — ${dateMatch}`
+        : cleanedTitle || rawTitle;
 
     const thumb = extractBestImgFromArticle(block, finalUrl) || meta.thumbnailUrl || "";
     episodes.push({
       id: `ep_${makeHashId(href)}`,
-      title: displayTitle || rawTitle,
+      title: displayTitle,
       episodePageUrl: href,
       url: href,
       date: dateMatch,
@@ -1709,9 +1720,22 @@ export async function extractUniversalLibraryItem(
     isLivePlatformUrl(cleanUrl) ||
     isKnownEmbedHost(cleanUrl)
   ) {
+    // Validate reachability of direct media URLs before saving so dead/404/DNS-failed links fail loudly
+    if (isDirectMediaUrl(cleanUrl) || /\.m3u(?:$|[?#])/i.test(cleanUrl)) {
+      const probe = await networkProbeUrl(cleanUrl, { timeoutMs: 5500 });
+      if (!probe.ok) {
+        const detail = probe.status ? `HTTP ${probe.status}` : probe.error || "host unreachable";
+        throw new Error(`Unreachable URL (${detail})`);
+      }
+    }
+
     const resolved = await resolveUniversalStreams(cleanUrl, {
       deadlineMs: Date.now() + EXTRACTION_WATCHDOG_MS,
     });
+
+    if (resolved.sources.length === 0 && (!resolved.iptvChannels || resolved.iptvChannels.length === 0)) {
+      throw new Error("Unreachable URL (no playable stream detected)");
+    }
 
     if (resolved.iptvChannels && resolved.iptvChannels.length >= 2) {
       const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
@@ -1794,6 +1818,10 @@ export async function extractUniversalLibraryItem(
   const resolved = await resolveUniversalStreams(cleanUrl, {
     deadlineMs: Date.now() + EXTRACTION_WATCHDOG_MS,
   });
+  if (!resolved.sources || resolved.sources.length === 0) {
+    const reason = resolved.failedHosts?.[0] || "no playable media found";
+    throw new Error(`Unreachable URL (${reason})`);
+  }
   const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
   const hasReadable = Boolean(resolved.title && isReadableTitle(resolved.title));
   const finalTitle = hasReadable ? resolved.title : derived.title;

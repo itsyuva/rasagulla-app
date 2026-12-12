@@ -372,9 +372,102 @@ async function networkFetchJson             (
   }
 }
 
+/**
+ * Lightweight reachability check (HEAD with Range-GET fallback) for validating
+ * direct media URLs before saving them to Custom Library.
+ */
+async function networkProbeUrl(
+  targetUrl        ,
+  options                      = {}
+)                                                                                                  {
+  const cleanUrl = String(targetUrl || "").trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, status: 0, contentType: "", finalUrl: cleanUrl, error: "Invalid URL" };
+  }
+  const timeoutMs = Math.max(1500, Math.min(8000, Number(options.timeoutMs || 5000)));
+  const origin = options.origin || getOriginSafe(cleanUrl);
+  const referer = options.referer || (origin ? `${origin}/` : "");
+  const headers                         = {
+    "User-Agent": DESKTOP_USER_AGENT,
+    Accept: "*/*",
+    ...(options.headers || {}),
+  };
+  if (referer) headers.Referer = referer;
+  if (origin) headers.Origin = origin;
+
+  if (isNativeApp()) {
+    const capHttp = typeof window !== "undefined" ? window.Capacitor?.Plugins?.CapacitorHttp : undefined;
+    if (capHttp && typeof capHttp.get === "function") {
+      try {
+        const res = await capHttp.get({
+          url: cleanUrl,
+          headers: { ...headers, Range: "bytes=0-63" },
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+          responseType: "text",
+        });
+        const status = Number(res?.status || 0);
+        const ok = status >= 200 && status < 400;
+        const ct = res?.headers?.["content-type"] || res?.headers?.["Content-Type"] || "";
+        return { ok, status, contentType: ct, finalUrl: res?.url || cleanUrl, error: ok ? undefined : `HTTP ${status}` };
+      } catch (err) {
+        return {
+          ok: false,
+          status: 0,
+          contentType: "",
+          finalUrl: cleanUrl,
+          error: err instanceof Error ? err.message : "Host unreachable",
+        };
+      }
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs + 1000);
+  try {
+    const resp = await fetch("/api/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: cleanUrl,
+        method: "HEAD",
+        headOnly: true,
+        headers,
+        timeoutMs,
+      }),
+      signal: controller.signal,
+    });
+    const upstreamStatus = Number(resp.headers.get("x-upstream-status") || resp.status || 0);
+    const finalUrl = resp.headers.get("x-final-url") || cleanUrl;
+    const contentType = resp.headers.get("content-type") || "";
+    const ok = resp.ok && upstreamStatus >= 200 && upstreamStatus < 400;
+    let errorMsg                    ;
+    if (!ok) {
+      try {
+        const body = await resp.json();
+        errorMsg = body?.error || `HTTP ${upstreamStatus || resp.status}`;
+      } catch {
+        errorMsg = `HTTP ${upstreamStatus || resp.status}`;
+      }
+    }
+    return { ok, status: upstreamStatus || resp.status, contentType, finalUrl, error: errorMsg };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      contentType: "",
+      finalUrl: cleanUrl,
+      error: err instanceof Error ? err.message : "Host unreachable",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
 
 //# sourceURL=src/services/networkAdapter.ts
-  window.RasagullaNetwork = Object.freeze({ isTmdbDirectUrl, networkFetchText, networkFetchJson, DESKTOP_USER_AGENT });
+  window.RasagullaNetwork = Object.freeze({ isTmdbDirectUrl, networkFetchText, networkFetchJson, networkProbeUrl, DESKTOP_USER_AGENT });
 
   // --- src/services/universalExtractor.ts ---
 // ============================================================================
@@ -385,7 +478,7 @@ async function networkFetchJson             (
 // Zero Node.js imports & zero unsafe eval().
 // ============================================================================
 // imported: isNativeApp
-// imported: DESKTOP_USER_AGENT, networkFetchText
+// imported: DESKTOP_USER_AGENT, networkFetchText, networkProbeUrl
 const EXTRACTION_WATCHDOG_MS = 10000;
 
                                
@@ -1875,6 +1968,7 @@ function extractPaginationFromHtml(html        , baseUrl        )               
   const pages                                       = [];
   const seen = new Set        ();
   const cleanBase = baseUrl.replace(/\/page\/\d+\/?$/, "").replace(/\/+$/, "");
+  const normBase = cleanBase.replace(/^https?:\/\/(?:www\.)?/i, "").toLowerCase();
   const currentPageMatch = baseUrl.match(/\/page\/(\d+)\/?/);
   const currentPage = currentPageMatch ? parseInt(currentPageMatch[1], 10) : 1;
 
@@ -1883,7 +1977,8 @@ function extractPaginationFromHtml(html        , baseUrl        )               
   while ((m = pageRegex.exec(html)) !== null) {
     const pUrl = m[1].trim();
     const pNum = parseInt(m[2], 10);
-    if (pNum > 1 && !seen.has(pUrl) && (!cleanBase || pUrl.startsWith(cleanBase))) {
+    const normUrl = pUrl.replace(/^https?:\/\/(?:www\.)?/i, "").toLowerCase();
+    if (pNum > 1 && !seen.has(pUrl) && (!normBase || normUrl.startsWith(normBase))) {
       seen.add(pUrl);
       pages.push({ page: pNum, url: pUrl });
     }
@@ -1893,7 +1988,7 @@ function extractPaginationFromHtml(html        , baseUrl        )               
   return {
     currentPage,
     nextPageUrl: nextObj ? nextObj.url : null,
-    pages: pages.slice(0, 8),
+    pages: pages.slice(0, 12),
   };
 }
 async function scrapeShowEpisodesPage(
@@ -2023,16 +2118,25 @@ async function scrapeShowEpisodesPage(
       (rawTitle.match(/(Day\s*\d+)/i) || [])[1] ||
       "1080p HD";
 
-    const displayTitle = rawTitle
-      .replace(/\s*\|\s*(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(?:Show|Serial)?/gi, "")
-      .replace(/\b(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv)\s*(?:Show|Serial)\b/gi, "")
+    const cleanedTitle = rawTitle
+      .replace(/\b(?:Vijay\s*Tv|Zee\s*Tamil|Sony\s*Vizha|Sun\s*Tv|Star\s*Vijay)\s*(?:Show|Serial)?\b/gi, "")
+      .replace(/\s*\|\s*/g, " — ")
+      .replace(/\s*—\s*—\s*/g, " — ")
+      .replace(/^[\s—|-]+|[\s—|-]+$/g, "")
       .replace(/\s+/g, " ")
       .trim();
+    const displayTitle =
+      cleanedTitle &&
+      dateMatch &&
+      dateMatch !== "1080p HD" &&
+      cleanedTitle.toLowerCase() === showTitle.trim().toLowerCase()
+        ? `${cleanedTitle} — ${dateMatch}`
+        : cleanedTitle || rawTitle;
 
     const thumb = extractBestImgFromArticle(block, finalUrl) || meta.thumbnailUrl || "";
     episodes.push({
       id: `ep_${makeHashId(href)}`,
-      title: displayTitle || rawTitle,
+      title: displayTitle,
       episodePageUrl: href,
       url: href,
       date: dateMatch,
@@ -2070,9 +2174,22 @@ async function extractUniversalLibraryItem(
     isLivePlatformUrl(cleanUrl) ||
     isKnownEmbedHost(cleanUrl)
   ) {
+    // Validate reachability of direct media URLs before saving so dead/404/DNS-failed links fail loudly
+    if (isDirectMediaUrl(cleanUrl) || /\.m3u(?:$|[?#])/i.test(cleanUrl)) {
+      const probe = await networkProbeUrl(cleanUrl, { timeoutMs: 5500 });
+      if (!probe.ok) {
+        const detail = probe.status ? `HTTP ${probe.status}` : probe.error || "host unreachable";
+        throw new Error(`Unreachable URL (${detail})`);
+      }
+    }
+
     const resolved = await resolveUniversalStreams(cleanUrl, {
       deadlineMs: Date.now() + EXTRACTION_WATCHDOG_MS,
     });
+
+    if (resolved.sources.length === 0 && (!resolved.iptvChannels || resolved.iptvChannels.length === 0)) {
+      throw new Error("Unreachable URL (no playable stream detected)");
+    }
 
     if (resolved.iptvChannels && resolved.iptvChannels.length >= 2) {
       const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
@@ -2155,6 +2272,10 @@ async function extractUniversalLibraryItem(
   const resolved = await resolveUniversalStreams(cleanUrl, {
     deadlineMs: Date.now() + EXTRACTION_WATCHDOG_MS,
   });
+  if (!resolved.sources || resolved.sources.length === 0) {
+    const reason = resolved.failedHosts?.[0] || "no playable media found";
+    throw new Error(`Unreachable URL (${reason})`);
+  }
   const derived = deriveFallbackTitle(cleanUrl, fallbackIndex);
   const hasReadable = Boolean(resolved.title && isReadableTitle(resolved.title));
   const finalTitle = hasReadable ? resolved.title : derived.title;

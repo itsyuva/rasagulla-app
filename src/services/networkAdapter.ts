@@ -251,3 +251,96 @@ export async function networkFetchJson<T = unknown>(
     return { ok: false, status: res.status, data: null, finalUrl: res.finalUrl };
   }
 }
+
+/**
+ * Lightweight reachability check (HEAD with Range-GET fallback) for validating
+ * direct media URLs before saving them to Custom Library.
+ */
+export async function networkProbeUrl(
+  targetUrl: string,
+  options: NetworkFetchOptions = {}
+): Promise<{ ok: boolean; status: number; contentType: string; finalUrl: string; error?: string }> {
+  const cleanUrl = String(targetUrl || "").trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, status: 0, contentType: "", finalUrl: cleanUrl, error: "Invalid URL" };
+  }
+  const timeoutMs = Math.max(1500, Math.min(8000, Number(options.timeoutMs || 5000)));
+  const origin = options.origin || getOriginSafe(cleanUrl);
+  const referer = options.referer || (origin ? `${origin}/` : "");
+  const headers: Record<string, string> = {
+    "User-Agent": DESKTOP_USER_AGENT,
+    Accept: "*/*",
+    ...(options.headers || {}),
+  };
+  if (referer) headers.Referer = referer;
+  if (origin) headers.Origin = origin;
+
+  if (isNativeApp()) {
+    const capHttp = typeof window !== "undefined" ? window.Capacitor?.Plugins?.CapacitorHttp : undefined;
+    if (capHttp && typeof capHttp.get === "function") {
+      try {
+        const res = await capHttp.get({
+          url: cleanUrl,
+          headers: { ...headers, Range: "bytes=0-63" },
+          connectTimeout: timeoutMs,
+          readTimeout: timeoutMs,
+          responseType: "text",
+        });
+        const status = Number(res?.status || 0);
+        const ok = status >= 200 && status < 400;
+        const ct = res?.headers?.["content-type"] || res?.headers?.["Content-Type"] || "";
+        return { ok, status, contentType: ct, finalUrl: res?.url || cleanUrl, error: ok ? undefined : `HTTP ${status}` };
+      } catch (err) {
+        return {
+          ok: false,
+          status: 0,
+          contentType: "",
+          finalUrl: cleanUrl,
+          error: err instanceof Error ? err.message : "Host unreachable",
+        };
+      }
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs + 1000);
+  try {
+    const resp = await fetch("/api/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: cleanUrl,
+        method: "HEAD",
+        headOnly: true,
+        headers,
+        timeoutMs,
+      }),
+      signal: controller.signal,
+    });
+    const upstreamStatus = Number(resp.headers.get("x-upstream-status") || resp.status || 0);
+    const finalUrl = resp.headers.get("x-final-url") || cleanUrl;
+    const contentType = resp.headers.get("content-type") || "";
+    const ok = resp.ok && upstreamStatus >= 200 && upstreamStatus < 400;
+    let errorMsg: string | undefined;
+    if (!ok) {
+      try {
+        const body = await resp.json();
+        errorMsg = body?.error || `HTTP ${upstreamStatus || resp.status}`;
+      } catch {
+        errorMsg = `HTTP ${upstreamStatus || resp.status}`;
+      }
+    }
+    return { ok, status: upstreamStatus || resp.status, contentType, finalUrl, error: errorMsg };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      contentType: "",
+      finalUrl: cleanUrl,
+      error: err instanceof Error ? err.message : "Host unreachable",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+

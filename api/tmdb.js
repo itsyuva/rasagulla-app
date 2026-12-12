@@ -7,7 +7,8 @@
 
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const TTL_MS = TTL_SECONDS * 1000;
-const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w780";
+const TMDB_BACKDROP_BASE = "https://image.tmdb.org/t/p/w1280";
+const TMDB_POSTER_BASE = "https://image.tmdb.org/t/p/w500";
 const memoryCache = new Map();
 
 function getUpstashConfig() {
@@ -125,7 +126,9 @@ function resolveTmdbCredential(req) {
     const looksJwt = headerKey.includes(".") || headerKey.length > 48;
     return looksJwt ? { bearer: headerKey, apiKey: "" } : { bearer: "", apiKey: headerKey };
   }
-  const envBearer = String(process.env.TMDB_READ_ACCESS_TOKEN || "").trim();
+  const envBearer = String(
+    process.env.TMDB_READ_ACCESS_TOKEN || process.env.TMDB_READ_TOKEN || ""
+  ).trim();
   const envKey = String(
     process.env.TMDB_API_KEY ||
       process.env.VITE_TMDB_API_KEY ||
@@ -274,8 +277,8 @@ module.exports = async function tmdbHandler(req, res) {
       }
     }
 
-    const backdropUrl = match?.backdrop_path ? `${TMDB_IMAGE_BASE}${match.backdrop_path}` : null;
-    const posterUrl = match?.poster_path ? `${TMDB_IMAGE_BASE}${match.poster_path}` : null;
+    const backdropUrl = match?.backdrop_path ? `${TMDB_BACKDROP_BASE}${match.backdrop_path}` : null;
+    const posterUrl = match?.poster_path ? `${TMDB_POSTER_BASE}${match.poster_path}` : null;
 
     const payload = {
       ok: true,

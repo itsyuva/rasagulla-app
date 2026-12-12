@@ -934,6 +934,11 @@ body.is-scrolling .failover-telemetry-pill {
 }
 
 .player-video-stage video {
+  display: block;
+  visibility: visible;
+  position: relative;
+  z-index: 2;
+  transform: translateZ(0);
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -1604,9 +1609,9 @@ html, body {
 /* Failover Telemetry Pill (Hidden during healthy playback) */
 .failover-telemetry-pill {
   position: absolute;
-  top: 18px;
+  top: 68px;
   right: 18px;
-  z-index: 42;
+  z-index: 135;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1856,6 +1861,7 @@ html, body {
 .ensemble-stage-section {
   position: relative;
   width: 100%;
+  flex-shrink: 0;
   background: #000000;
   padding: 2px 0 0;
   overflow: hidden;
@@ -2086,11 +2092,13 @@ html, body {
 /* Minimalist Tappable Quick-Jump Cast Indicator */
 .ensemble-quickjump-dock {
   position: relative;
+  z-index: 50;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 2px 12px 2px;
+  padding: 6px 12px;
 }
 
 .quickjump-dot {
@@ -2104,6 +2112,12 @@ html, body {
   background: rgba(255, 255, 255, 0.28);
   cursor: pointer;
   transition: width 0.28s cubic-bezier(0.2, 0.9, 0.3, 1), background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.quickjump-dot::before {
+  content: "";
+  position: absolute;
+  inset: -13px -10px;
 }
 
 .quickjump-dot:hover {
@@ -3081,6 +3095,10 @@ html.web-mode .main-stage::-webkit-scrollbar-thumb:hover {
     padding-bottom: 44px;
   }
 
+  html.web-mode .main-stage > * {
+    flex-shrink: 0;
+  }
+
   html.web-mode .sleek-top-bar {
     flex-shrink: 0;
   }
@@ -3204,25 +3222,20 @@ html.web-mode .show-pills-wrap {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
 html.web-mode .show-pills-wrap::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 44px;
-  background: linear-gradient(90deg, rgba(5, 6, 10, 0) 0%, #05060a 92%);
-  pointer-events: none;
-  z-index: 2;
+  display: none;
 }
 
 html.web-mode .show-pills-wrap .show-pills-bar {
   flex: 1;
   min-width: 0;
-  padding-right: 48px;
+  padding-right: 12px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 28px), transparent 100%);
 }
 
 html.web-mode .pills-scroll-paddle {
@@ -3242,11 +3255,11 @@ html.web-mode .pills-scroll-paddle {
 }
 
 html.web-mode .pills-scroll-paddle.left {
-  margin-right: 8px;
+  margin-right: 0;
 }
 
 html.web-mode .pills-scroll-paddle.right {
-  margin-left: 6px;
+  margin-left: 0;
 }
 
 html.web-mode .pills-scroll-paddle:hover {
@@ -3284,6 +3297,35 @@ html.web-mode .movies-grid-4col .media-card,
 html.web-mode .movies-grid-4col .movie-poster-card {
   width: 100%;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+html.web-mode .movie-poster-wrap {
+  aspect-ratio: 2 / 3;
+}
+
+html.web-mode .movie-poster-wrap img {
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+html.web-mode .movie-poster-card .media-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+html.web-mode .movie-poster-card .media-card-title {
+  min-height: 2.6em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+html.web-mode .movie-poster-card .media-card-meta {
+  margin-top: auto;
 }
 
 html.web-mode .media-card-meta {
@@ -3303,18 +3345,14 @@ html.web-mode .card-play-hd-cta {
   flex-shrink: 0;
 }
 
-/* 7. Settings Shortcuts & Matched Card Heights */
+/* 7. Settings Shortcuts & Clean Top-Aligned 2-Column Layout */
 @media (min-width: 840px) {
   html.web-mode .settings-grid-2col {
-    align-items: stretch;
+    align-items: start;
   }
 
   html.web-mode .settings-col {
-    height: 100%;
-  }
-
-  html.web-mode .settings-card-fill {
-    flex: 1;
+    height: auto;
   }
 }
 
@@ -3420,7 +3458,9 @@ html.web-mode .player-top-bar {
     overflow-x: auto;
     scrollbar-width: none;
     justify-content: flex-start;
+    gap: 6px;
     padding-bottom: 2px;
+    padding-right: 4px;
   }
 
   html.web-mode .player-top-right::-webkit-scrollbar {
@@ -3429,11 +3469,24 @@ html.web-mode .player-top-bar {
 
   html.web-mode .player-icon-btn,
   html.web-mode .player-aspect-pill {
-    min-height: 44px;
+    min-height: 38px;
+    height: 38px;
   }
 
   html.web-mode .player-icon-btn {
-    min-width: 44px;
+    min-width: 38px;
+    width: 38px;
+  }
+
+  html.web-mode .player-volume-slider {
+    display: none;
+  }
+
+  html.web-mode .player-scroll-strip {
+    overflow-x: auto;
+    padding-right: 28px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent 100%);
   }
 }
 
@@ -3674,7 +3727,12 @@ html.web-mode .player-top-bar {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  padding-top: 24px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(5, 6, 10, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   max-height: 230px;
   overflow-y: auto;
   scrollbar-width: none;
@@ -3695,7 +3753,7 @@ html.web-mode .player-top-bar {
   border-radius: 999px;
   background: transparent;
   border: 1.5px solid transparent;
-  color: rgba(255, 255, 255, 0.44);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -3703,7 +3761,7 @@ html.web-mode .player-top-bar {
 }
 
 .netflix-season-btn:hover {
-  color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
 }
 
 .netflix-season-btn.active {
@@ -3924,11 +3982,18 @@ html.web-mode .player-top-bar {
     align-items: center;
     justify-content: flex-start;
     width: 100%;
-    padding-top: 2px;
+    padding: 4px 20px 4px 0;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-radius: 0;
     max-height: none;
     overflow-x: auto;
     overflow-y: hidden;
     gap: 8px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
   }
 
   .netflix-season-btn {
@@ -3970,8 +4035,18 @@ html.web-mode .player-top-bar {
     width: 100%;
     min-width: 0;
     display: grid;
-    grid-template-columns: 136px 1fr;
+    grid-template-columns: 132px minmax(0, 1fr);
     align-items: center;
+  }
+
+  .netflix-detail-episodes-rail .media-card .media-card-body {
+    min-width: 0;
+    padding-right: 12px;
+  }
+
+  .netflix-detail-episodes-rail .media-card .media-card-meta {
+    min-width: 0;
+    gap: 6px;
   }
 
   .netflix-detail-episodes-rail .media-card .media-thumb-wrap {
@@ -3986,6 +4061,212 @@ html.web-mode .player-top-bar {
     padding: 14px;
   }
 }
+
+/* ============================================================================
+   PRODUCTION QA AUDIT POLISH: IFRAME HUD SENSORS, VOLUME, BUFFERING, SEARCH,
+   1080P TV TYPOGRAPHY, TABLET TOUCH TARGETS & MOBILE RESPONSIVE PROTECTION
+   ============================================================================ */
+
+/* Cross-Origin Iframe Edge Hover Sensors (prevent HUD lockout after 5s auto-hide) */
+.iframe-hud-sensor {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.iframe-hud-sensor.active {
+  display: block;
+}
+
+.iframe-hud-sensor.top {
+  top: 0;
+  height: 56px;
+}
+
+.iframe-hud-sensor.bottom {
+  bottom: 0;
+  height: 64px;
+}
+
+/* Granular Web Volume Slider */
+.player-volume-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-volume-slider {
+  width: 78px;
+  height: 4px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+/* Immediate Video Buffering Spinner Overlay */
+.player-buffering-spinner {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 22px;
+  border-radius: 16px;
+  background: rgba(8, 12, 22, 0.82);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12.5px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.player-buffering-ring {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.18);
+  border-top-color: #38bdf8;
+  animation: rasagullaSpin 0.8s linear infinite;
+}
+
+@keyframes rasagullaSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Search Input Clear Button, Empty State & Scroll Fade */
+.search-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.search-clear-btn {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.search-clear-btn.visible {
+  display: inline-flex;
+}
+
+.search-clear-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.search-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  text-align: center;
+}
+
+.search-empty-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.search-empty-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  max-width: 400px;
+  line-height: 1.45;
+}
+
+.search-results-scroll {
+  padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+
+/* Web Accessibility Focus Ring */
+html.web-mode :focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 2px;
+}
+
+/* 1080p Smart TV / Large Desktop Readability (>= 1600px) */
+@media (min-width: 1600px) {
+  html.web-mode .rail-nav-btn {
+    font-size: 14px;
+  }
+
+  html.web-mode .brand-subtitle {
+    font-size: 11px;
+  }
+
+  html.web-mode .media-badge-top,
+  html.web-mode .section-badge {
+    font-size: 12px;
+  }
+}
+
+/* Tablet Coarse Pointer Touch Targets */
+@media (pointer: coarse) and (min-width: 768px) {
+  html.web-mode .pills-scroll-paddle,
+  html.web-mode .rail-scroll-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* Mobile Web Responsive Hardening (<= 767px) */
+@media (max-width: 767px) {
+  html.web-mode .rail-scroll-btn {
+    display: none !important;
+  }
+
+  html.web-mode .ensemble-hitbox-body.front,
+  html.web-mode .ensemble-hitbox-body.back {
+    width: 30%;
+  }
+
+  html.web-mode .netflix-meta-dot-primary {
+    display: none;
+  }
+
+  html.web-mode .netflix-detail-cta-row {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  html.web-mode .netflix-detail-cta-row .netflix-play-btn,
+  html.web-mode .netflix-detail-cta-row .netflix-glass-btn {
+    padding-left: 14px;
+    padding-right: 14px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  html.web-mode .live-tv-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 
 

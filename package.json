@@ -7,6 +7,7 @@
     "node": ">=18.x"
   },
   "scripts": {
+    "dev": "node dev-server.js",
     "start": "node dev-server.js",
     "typecheck": "node scripts/build.mjs --check",
     "build": "node scripts/build.mjs"
