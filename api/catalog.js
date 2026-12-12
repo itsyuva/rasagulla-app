@@ -5,7 +5,7 @@ const USER_AGENT =
 const POSTERS = {
   biggBoss: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F09%2Fbigg-boss-live--230x150.jpg&ref=https%3A%2F%2Farivumani.net%2F",
   biggBossLive: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F09%2Fbigg-boss-live--230x150.jpg&ref=https%3A%2F%2Farivumani.net%2F",
-  masterchef: "https://i.ytimg.com/vi/gHXYs5Tjnxs/hqdefault.jpg",
+  masterchef: "https://i.ytimg.com/vi/gHXYs5Tjnxs/mqdefault.jpg",
   cooku: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F04%2FCOOKU-WITH-COMALI-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
   superSinger: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F11%2Fsss12.jpg-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
   neeyaNaana: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2025%2F11%2Fneeja-nana-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
@@ -13,7 +13,7 @@ const POSTERS = {
   danceJodi: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F08%2Fdjd-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
   saregama: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2026%2F10%2Fimages-3-230x150.jpeg&ref=https%3A%2F%2Farivumani.net%2F",
   tamizha: "/api/image?url=https%3A%2F%2Farivumani.net%2Fwp-content%2Fuploads%2F2025%2F10%2FTamizha-Tamizha-S3-12-10-2025-230x150.webp&ref=https%3A%2F%2Farivumani.net%2F",
-  tamilIdol: "https://i.ytimg.com/vi/YRAmpYpc6_U/hqdefault.jpg",
+  tamilIdol: "https://i.ytimg.com/vi/YRAmpYpc6_U/mqdefault.jpg",
 };
 
 const CATALOG_CACHE = new Map();
@@ -600,6 +600,47 @@ function normalizeEpisodeItem(ep, idx = 0) {
   };
 }
 
+function normalizeEpisodeDedupTitle(raw = "") {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/\b(?:vijay\s*tv|zee\s*tamil|sony\s*vizha|sun\s*tv|full\s*episode|show|watch\s*online|1080p|720p|hd)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function dedupeEpisodes(list = []) {
+  const result = [];
+  const seenUrls = new Set();
+  const seenKeys = new Set();
+
+  for (const ep of Array.isArray(list) ? list : []) {
+    if (!ep) continue;
+    const urlKey = String(ep.url || ep.episodePageUrl || "").trim().toLowerCase().replace(/\/+$/, "");
+    if (urlKey && seenUrls.has(urlKey)) continue;
+
+    if (ep.isLiveStream) {
+      if (urlKey) seenUrls.add(urlKey);
+      result.push(ep);
+      continue;
+    }
+
+    const showKey = String(ep.showTitle || ep.showName || "").trim().toLowerCase();
+    const normTitle = normalizeEpisodeDedupTitle(ep.title || ep.rawTitle || "");
+    const rawDate = String(ep.dateStr || ep.date || "").trim().toLowerCase();
+    const extractedDate =
+      (rawDate.match(/\b\d{2}-\d{2}-\d{4}\b/) || [])[0] ||
+      (String(ep.title || "").match(/\b\d{2}-\d{2}-\d{4}\b/) || [])[0] ||
+      rawDate.replace(/\s*•\s*(?:1080p|720p)\s*hd/i, "").trim();
+    const compositeKey = `${showKey}::${normTitle}::${extractedDate}`;
+
+    if (normTitle && seenKeys.has(compositeKey)) continue;
+    if (urlKey) seenUrls.add(urlKey);
+    if (normTitle) seenKeys.add(compositeKey);
+    result.push(ep);
+  }
+  return result;
+}
+
 function normalizeMovieItem(mov, idx = 0) {
   const idSlug = (mov.url || mov.title || `mov-${idx}`)
     .replace(/[^a-zA-Z0-9]+/g, "-")
@@ -630,7 +671,7 @@ function getInitialEpisodesForUrl(showUrl = "") {
             title,
             url: `https://www.youtube.com/watch?v=${vid}`,
             dateStr: `${d} • 1080p HD`,
-            thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
             isLiveStream: false,
             season: "1",
             qualityBadge: "1080p HD",
@@ -639,7 +680,7 @@ function getInitialEpisodesForUrl(showUrl = "") {
               title,
               "Celebrity MasterChef Tamil",
               false,
-              `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+              `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`
             ),
           },
           idx
@@ -656,7 +697,7 @@ function getInitialEpisodesForUrl(showUrl = "") {
           title,
           url: `https://www.youtube.com/watch?v=${vid}`,
           dateStr: "Sony Vizha • 1080p HD",
-          thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          thumbnailUrl: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
           isLiveStream: false,
           season: "1",
           qualityBadge: "1080p HD",
@@ -1081,9 +1122,10 @@ function parseYouTubeAtomFeed(xmlText = "", targetUrl = "") {
     const rawTitle = decodeHtmlEntities((block.match(/<title>([^<]+)<\/title>/i) || [])[1] || "");
     if (!rawTitle) continue;
     const publishedRaw = (block.match(/<published>([^<]+)<\/published>/i) || [])[1] || "";
-    const thumbRaw =
+    const rawThumbMatch =
       (block.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i) || [])[1] ||
-      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+      `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+    const thumbRaw = rawThumbMatch.replace(/\/hqdefault\.jpg(\?.*)?$/i, "/mqdefault.jpg$1");
 
     let dateStr = "1080p HD";
     if (publishedRaw) {
@@ -1342,19 +1384,21 @@ async function scrapeShowCategory(targetUrl, returnMeta = false) {
     });
   }
 
+  const dedupedEpisodes = dedupeEpisodes(episodes);
+
   if (returnMeta) {
     const finalTitle = !isGenericHeading(detectedPageTitle) ? detectedPageTitle : inferred.showTitle;
-    const coverArtwork = detectedCover || episodes[0]?.thumbnailUrl || inferred.defaultPoster;
+    const coverArtwork = detectedCover || dedupedEpisodes[0]?.thumbnailUrl || inferred.defaultPoster;
     return {
       title: finalTitle,
       channel: detectChannelFromUrlOrTitle(targetUrl, finalTitle),
       coverArtwork,
       sourceUrl: targetUrl,
-      episodes,
+      episodes: dedupedEpisodes,
       pagination,
     };
   }
-  return episodes;
+  return dedupedEpisodes;
 }
 
 async function scrapeDynamicShow(targetUrl) {
@@ -1446,13 +1490,12 @@ async function buildCatalogPayload(rawUrlParam, reqType, mirrorList = []) {
       ),
       scrapeMoviesCatalog(),
     ]);
-    const episodes = showLists.flat();
+    const episodes = dedupeEpisodes(showLists.flat());
     return {
       ok: true,
       shows: CATALOG_SHOWS,
       episodes,
       movies,
-      items: episodes,
     };
   }
 
@@ -1460,10 +1503,11 @@ async function buildCatalogPayload(rawUrlParam, reqType, mirrorList = []) {
     /5movierulz|tamil-movies|tamil-featured/i.test(rawUrlParam) || reqType === "movies";
   if (isMovieRequest) {
     const allMovies = await scrapeMoviesCatalog(rawUrlParam);
-    return { ok: true, items: allMovies, movies: allMovies };
+    return { ok: true, movies: allMovies };
   }
 
   const scraped = await scrapeWithMirrorFailover(rawUrlParam, mirrorList);
+  const deduped = dedupeEpisodes(scraped.episodes || []);
   return {
     ok: true,
     showMeta: {
@@ -1472,8 +1516,7 @@ async function buildCatalogPayload(rawUrlParam, reqType, mirrorList = []) {
       coverArtwork: scraped.coverArtwork,
     },
     pagination: scraped.pagination,
-    items: scraped.episodes,
-    episodes: scraped.episodes,
+    episodes: deduped,
   };
 }
 
@@ -1563,7 +1606,7 @@ async function handler(req, res) {
   if (!forceRefresh) {
     const cached = CATALOG_CACHE.get(cacheKey);
     if (cached && now - cached.ts < CACHE_STALE_MS) {
-      res.setHeader("Cache-Control", "public, s-maxage=180, stale-while-revalidate=600");
+      res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=900");
       res.setHeader("X-Cache", now - cached.ts < CACHE_FRESH_MS ? "HIT" : "STALE");
       if (now - cached.ts >= CACHE_FRESH_MS && !cached.refreshing) {
         cached.refreshing = true;
@@ -1586,23 +1629,24 @@ async function handler(req, res) {
     const rawPayload = await buildCatalogPayload(rawUrlParam, reqType, mirrorList);
     const payload = mergeWithLastGoodSnapshot(cacheKey, rawPayload);
     CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload });
-    res.setHeader("Cache-Control", "public, s-maxage=180, stale-while-revalidate=600");
+    res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=900");
     res.setHeader("X-Cache", "MISS");
     return res.status(200).json(payload);
   } catch (err) {
     const lastGood = LAST_GOOD_SNAPSHOT.get(cacheKey);
     if (lastGood) {
-      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=600");
+      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=900");
       res.setHeader("X-Cache", "LAST-GOOD");
       return res.status(200).json(lastGood);
     }
-    const fallbackEpisodes = rawUrlParam
-      ? getInitialEpisodesForUrl(rawUrlParam)
-      : CATALOG_SHOWS.flatMap((s) => getInitialEpisodesForUrl(s.categoryUrl));
+    const fallbackEpisodes = dedupeEpisodes(
+      rawUrlParam
+        ? getInitialEpisodesForUrl(rawUrlParam)
+        : CATALOG_SHOWS.flatMap((s) => getInitialEpisodesForUrl(s.categoryUrl))
+    );
     return res.status(200).json({
       ok: true,
       shows: CATALOG_SHOWS,
-      items: fallbackEpisodes,
       episodes: fallbackEpisodes,
       movies: getInitialMovies(),
       error: String(err.message || err),
@@ -1616,5 +1660,6 @@ handler._internals = {
   parseTamilDhoolEpisodeTitle,
   extractPaginationUrls,
   mergeWithLastGoodSnapshot,
+  dedupeEpisodes,
 };
 module.exports = handler;

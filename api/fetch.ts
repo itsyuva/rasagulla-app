@@ -193,7 +193,7 @@ function sendJson(res: VercelRes, statusCode: number, payload: unknown): void {
 export default async function handler(req: VercelReq, res: VercelRes): Promise<void> {
   try {
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET,POST,HEAD,OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept, X-Requested-With");
     res.setHeader("Access-Control-Expose-Headers", "X-Final-Url, X-Upstream-Status, Content-Type");
 
@@ -203,12 +203,12 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
       return;
     }
 
-    if (req.method !== "POST" && req.method !== "GET" && req.method !== "HEAD") {
+    if (req.method !== "POST") {
       sendJson(res, 405, { ok: false, code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
       return;
     }
 
-    const body = req.method === "POST" ? await parseJsonBody(req) : {};
+    const body = await parseJsonBody(req);
     const queryUrl = getQueryParam(req, "url");
     const queryReferer = getQueryParam(req, "referer");
     const targetUrl = String(body.url || queryUrl || "").trim();

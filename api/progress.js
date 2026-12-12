@@ -74,7 +74,8 @@ module.exports = async function handler(req, res) {
   if (req.method === "POST") {
     const body = await readJsonBody(req);
     const incoming = body?.history && typeof body.history === "object" ? body.history : null;
-    const single = body?.entry && typeof body.entry === "object" ? body.entry : null;
+    const singleRaw = body?.entry || body?.item;
+    const single = singleRaw && typeof singleRaw === "object" ? singleRaw : null;
 
     const existing = await readUpstashProgress();
     const merged = { ...(existing.history || {}) };

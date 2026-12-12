@@ -158,8 +158,15 @@ function inferHeadersForHost(
   customReferer: string,
   customOrigin: string
 ): { referer: string; origin: string } {
-  let referer = customReferer;
-  let origin = customOrigin;
+  let targetOrigin = "";
+  try {
+    targetOrigin = new URL(target.toString()).origin;
+  } catch {
+    targetOrigin = target?.origin || "";
+  }
+
+  let referer = String(customReferer || "").trim();
+  let origin = String(customOrigin || "").trim();
 
   if (!referer) {
     const u = target.toString();
@@ -168,14 +175,18 @@ function inferHeadersForHost(
     else if (/vimeocdn\.com|vimeo\.com/i.test(u)) referer = "https://player.vimeo.com/";
     else if (/okcdn\.ru|ok\.ru/i.test(u)) referer = "https://ok.ru/";
     else if (/vcdnx\.com/i.test(u)) referer = "https://vcdnlare.com/";
-    else referer = `${target.origin}/`;
+    else referer = targetOrigin ? `${targetOrigin}/` : "";
   }
 
-  if (!origin && referer) {
-    try {
-      origin = new URL(referer).origin;
-    } catch {
-      origin = target.origin;
+  if (!origin) {
+    if (referer) {
+      try {
+        origin = new URL(referer).origin;
+      } catch {
+        origin = targetOrigin;
+      }
+    } else {
+      origin = targetOrigin;
     }
   }
 

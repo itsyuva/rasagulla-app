@@ -43,6 +43,6 @@
     { "source": "/api/custom-library", "destination": "/api/custom-library.js" },
     { "source": "/api/progress", "destination": "/api/progress.js" },
     { "source": "/api/tmdb", "destination": "/api/tmdb.js" },
-    { "source": "/((?!api/|assets/|sprites/|manifest\\.json|rasagulla-core\\.js|app\\.js|styles\\.css).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|sprites/|manifest\\.json|rasagulla-core\\.js|app\\.js|styles\\.css|favicon\\.ico|robots\\.txt|sw\\.js).*)", "destination": "/index.html" }
   ]
 }

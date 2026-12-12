@@ -524,6 +524,31 @@ function buildEditorialFallbackMarkup(showTitle = "Rasagulla", channelName = "",
   `;
 }
 
+function upgradeArtworkUrlWithFallback(rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (!url) return { primary: "", fallback: "", isYtMaxres: false };
+
+  // Upgrade YouTube 4:3 hqdefault.jpg (black bars) to 16:9 maxresdefault with mqdefault fallback
+  const ytMatch = url.match(/^(https?:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]+\/)hqdefault\.jpg(\?.*)?$/i);
+  if (ytMatch) {
+    return {
+      primary: `${ytMatch[1]}maxresdefault.jpg${ytMatch[2] || ""}`,
+      fallback: `${ytMatch[1]}mqdefault.jpg${ytMatch[2] || ""}`,
+      isYtMaxres: true,
+    };
+  }
+
+  // Strip WordPress -230x150 thumbnail suffix from arivumani.net URLs (direct or via /api/image) with safe fallback
+  if (/arivumani\.net/i.test(url) && /-230x150(?=\.(?:jpe?g|png|webp)|%2E)/i.test(url)) {
+    const upgraded = url.replace(/-230x150(?=(?:\.|%2E)(?:jpe?g|png|webp))/i, "");
+    if (upgraded !== url) {
+      return { primary: upgraded, fallback: url, isYtMaxres: false };
+    }
+  }
+
+  return { primary: url, fallback: "", isYtMaxres: false };
+}
+
 function renderTieredThumbnailMarkup({
   rawUrl,
   showTitle,
@@ -531,6 +556,7 @@ function renderTieredThumbnailMarkup({
   episodeBadge = "",
   preferPortrait = false,
   isMovie = false,
+  eager = false,
 }) {
   const tmdbKey = getTmdbCacheKey(showTitle, isMovie);
   const meta = isMovie ? null : SHOW_METADATA[showTitle];
@@ -545,22 +571,26 @@ function renderTieredThumbnailMarkup({
   const metaPoster =
     meta?.poster && !meta.poster.startsWith("/sprites/") ? resolveDirectScrapedImageUrl(meta.poster) : null;
 
-  const chosenUrl = primary || tmdbUrl || metaPoster;
+  const chosenRaw = primary || tmdbUrl || metaPoster;
   if (!primary && !cachedTmdb && tmdbKey) {
     // Trigger background TMDB + episode-cover lookup (updates DOM smoothly when resolved)
     setTimeout(() => requestTmdbArtworkForShow(showTitle, null, isMovie), 10);
   }
 
-  if (chosenUrl) {
+  if (chosenRaw) {
+    const upgraded = upgradeArtworkUrlWithFallback(chosenRaw);
+    const chosenUrl = upgraded.primary || chosenRaw;
     const isParentBackdropFallback = !primary && Boolean(tmdbUrl || metaPoster);
     return `
       <img
         src="${escapeAttr(chosenUrl)}"
         alt=""
-        loading="lazy"
+        ${eager ? 'loading="eager"' : 'loading="lazy"'}
         decoding="async"
         referrerpolicy="no-referrer"
         ${isPosterTopCrop ? 'class="tmdb-poster-top-crop"' : ""}
+        ${upgraded.fallback ? `data-upgrade-fallback="${escapeAttr(upgraded.fallback)}"` : ""}
+        ${upgraded.isYtMaxres ? 'data-yt-maxres="1" onload="if(this.dataset.ytMaxres && this.naturalWidth<=120 && this.dataset.upgradeFallback){ delete this.dataset.ytMaxres; this.dataset.upgradeFallbackUsed=\'1\'; this.src=this.dataset.upgradeFallback; }"' : ""}
         data-tmdb-key="${escapeAttr(tmdbKey)}"
         data-tmdb-shape="${preferPortrait ? "poster" : "backdrop"}"
         data-tmdb-type="${isMovie ? "movie" : "tv"}"
@@ -578,9 +608,18 @@ function renderTieredThumbnailMarkup({
   return buildEditorialFallbackMarkup(showTitle, channelName, episodeBadge);
 }
 
-// 3-Tier Thumbnail Error Handler: Tier 1 Scraped -> Tier 2 TMDB Backdrop/Poster / Episode Cover -> Tier 3 Apple TV Editorial Fallback
+// 3-Tier Thumbnail Error Handler: Tier 0 Upgrade Fallback -> Tier 1 Scraped -> Tier 2 TMDB Backdrop/Poster -> Tier 3 Editorial Fallback
 window.__onImgErr = function (imgEl, showTitle, channelName, isMovieArg = false) {
   if (!imgEl) return;
+  if (imgEl.dataset.upgradeFallback && !imgEl.dataset.upgradeFallbackUsed) {
+    imgEl.dataset.upgradeFallbackUsed = "1";
+    delete imgEl.dataset.ytMaxres;
+    const fb = imgEl.dataset.upgradeFallback;
+    if (fb && imgEl.src !== fb) {
+      imgEl.src = fb;
+      return;
+    }
+  }
   const isMovie = Boolean(isMovieArg || imgEl.dataset.tmdbType === "movie");
   const stage = Number(imgEl.dataset.fallbackStage || "0");
   const preferPortrait = imgEl.dataset.tmdbShape === "poster";
@@ -1304,6 +1343,9 @@ const state = {
   seasonPagination: null,
   emptySeasonIds: {},
   loadingSeason: false,
+  seasonFetchSeq: 0,
+  seasonAbortController: null,
+  progressStorage: "local",
   webInputMode: isNativePlatformRuntime() ? "dpad" : "pointer",
   heroIndex: 7, // Front Row Center: Thalapathy Vijay (Movie Catalog)
   ambientWashLayer: 0,
@@ -1349,16 +1391,20 @@ const state = {
   lastMainStageFocusId: "hero-primary-btn",
   lastLaunchedCardFocusId: "hero-primary-btn",
   modalHistoryDepth: 0,
-  ignoreNextPopstate: false,
   player: {
     open: false,
+    sessionSeq: 0,
     episode: null,
     sources: [],
     activeSourceIndex: 0,
     loadingStream: false,
-    extractionStage: 1, // 1: Fetching episode page, 2: Resolving primary HD stream, 3: Switching to backup player
+    extractionStage: 1, // 1: Fetching episode/movie page, 2: Resolving primary HD stream, 3: Switching to backup player
     extractionStalled: false,
     extractionWatchdogTimer: null,
+    firstFrameWatchdogTimer: null,
+    firstFrameRendered: false,
+    offlineBanner: false,
+    liveHealthNotice: null,
     error: null,
     isPlaying: true,
     isMuted: false,
@@ -1366,6 +1412,8 @@ const state = {
     isBuffering: false,
     pausedAt: null,
     pendingSeekSec: 0,
+    scrubThrottleTimer: null,
+    pendingScrubSec: null,
     isLive: false,
     currentTime: 0,
     duration: 0,
@@ -1375,6 +1423,8 @@ const state = {
     networkRetryTimer: null,
     iframeLoadTimer: null,
     playerAbort: null,
+    availableQualityLevels: [],
+    activeStreamHeight: 0,
     subtitleTracks: [],
     activeSubtitleTrack: -1,
     audioTracks: [],
@@ -1579,6 +1629,9 @@ async function hydrateProgressFromCloud() {
   try {
     const res = await fetch("/api/progress");
     const data = await res.json();
+    if (data?.storage) {
+      state.progressStorage = data.storage;
+    }
     if (data?.ok && data.history && typeof data.history === "object") {
       let changed = false;
       Object.entries(data.history).forEach(([id, remote]) => {
@@ -1600,6 +1653,31 @@ async function hydrateProgressFromCloud() {
   } catch (_) {}
 }
 
+function recordIframeWatchStarted(episode, syncCloud = true) {
+  if (!episode || !episode.id || episode.isLiveStream) return;
+  const prev = state.watchHistory[episode.id];
+  const entry = {
+    id: episode.id,
+    title: episode.title,
+    showName: episode.showName || "Tamil Cinema",
+    date: episode.date || "1080p HD",
+    thumbnailUrl: episode.thumbnailUrl || episode.posterUrl,
+    episodePageUrl: episode.episodePageUrl || episode.moviePageUrl,
+    isLiveStream: false,
+    positionSec: prev?.positionSec || 0,
+    durationSec: prev?.durationSec || 0,
+    progressRatio: prev?.progressRatio || 0,
+    started: true,
+    watched: Boolean(prev?.watched),
+    updatedAt: Date.now(),
+  };
+  state.watchHistory[episode.id] = entry;
+  saveJsonStorage("rasagulla_history_v3", state.watchHistory);
+  if (syncCloud) {
+    syncProgressItemToCloud(entry);
+  }
+}
+
 function saveWatchProgress(episode, positionSec, durationSec, syncCloud = true) {
   if (!episode || !episode.id || durationSec <= 0 || episode.isLiveStream) return;
   const ratio = Math.min(1, Math.max(0, positionSec / durationSec));
@@ -1615,6 +1693,7 @@ function saveWatchProgress(episode, positionSec, durationSec, syncCloud = true) 
     positionSec: Math.floor(positionSec),
     durationSec: Math.floor(durationSec),
     progressRatio: ratio,
+    started: true,
     watched,
     updatedAt: Date.now(),
   };
@@ -1778,9 +1857,17 @@ async function fetchLiveCatalog(silent = false, forceRefresh = false) {
   } finally {
     state.loadingCatalog = false;
     const prevScrollY = window.scrollY;
+    const prevStageEl = document.querySelector(".main-stage");
+    const prevStageScrollTop = prevStageEl ? prevStageEl.scrollTop : 0;
     renderApp();
-    if (silent && prevScrollY > 0) {
-      window.scrollTo(0, prevScrollY);
+    if (silent) {
+      if (prevStageScrollTop > 0) {
+        const nextStageEl = document.querySelector(".main-stage");
+        if (nextStageEl) nextStageEl.scrollTop = prevStageScrollTop;
+      }
+      if (prevScrollY > 0) {
+        window.scrollTo(0, prevScrollY);
+      }
     }
   }
 }
@@ -1918,6 +2005,11 @@ function renderApp() {
       ${state.settingsDrawerOpen ? renderSettingsDrawer() : ""}
       ${state.player.open ? renderPlayerModal() : ""}
     `;
+
+    // Ensure every [data-focusable] node is keyboard-reachable via Tab / Arrow focus
+    root.querySelectorAll("[data-focusable]:not([tabindex])").forEach((el) => {
+      el.setAttribute("tabindex", "0");
+    });
 
     // Bind scroll performance throttle onto .main-stage (primary web scroll container)
     const stageEl = root.querySelector(".main-stage");
@@ -2681,6 +2773,38 @@ function renderActiveTabView() {
   return renderHomeHubView();
 }
 
+function renderSkeletonEpisodeCards(count = 4) {
+  return Array.from({ length: count })
+    .map(
+      () => `
+      <div class="media-card skeleton-shimmer-card" aria-hidden="true">
+        <div class="media-thumb-wrap skeleton-shimmer-box"></div>
+        <div class="media-card-body">
+          <div class="skeleton-shimmer-line" style="width:84%; height:13px;"></div>
+          <div class="skeleton-shimmer-line" style="width:52%; height:10px; margin-top:4px;"></div>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function renderSkeletonMovieCards(count = 8) {
+  return Array.from({ length: count })
+    .map(
+      () => `
+      <div class="movie-poster-card skeleton-shimmer-card" aria-hidden="true">
+        <div class="movie-poster-wrap skeleton-shimmer-box"></div>
+        <div class="media-card-body">
+          <div class="skeleton-shimmer-line" style="width:78%; height:13px;"></div>
+          <div class="skeleton-shimmer-line" style="width:48%; height:10px; margin-top:4px;"></div>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+}
+
 function renderFeaturedShowSection() {
   const selectedShowEps = state.episodes.filter((e) => e.showName === state.selectedShow);
   return `
@@ -2709,10 +2833,14 @@ function renderFeaturedShowSection() {
         </div>
       </div>
       <div class="horizontal-rail" id="rail-featured-show">
-        ${selectedShowEps
-          .slice(0, 14)
-          .map((ep, idx) => renderEpisodeCard(ep, `sel-ep-${idx}`, "row-featured-show"))
-          .join("")}
+        ${
+          state.loadingCatalog && selectedShowEps.length <= 2
+            ? renderSkeletonEpisodeCards(5)
+            : selectedShowEps
+                .slice(0, 14)
+                .map((ep, idx) => renderEpisodeCard(ep, `sel-ep-${idx}`, "row-featured-show"))
+                .join("") + (state.loadingCatalog ? renderSkeletonEpisodeCards(2) : "")
+        }
       </div>
     </section>
   `;
@@ -2840,12 +2968,14 @@ function renderHomeHubView() {
         </button>
       </div>
       <div class="movies-grid-4col">
-        ${state.movies
-          .slice(0, 8)
-          .map((mov, idx) =>
-            renderMovieCard(mov, `home-mov-${idx}`, `row-home-movies-${Math.floor(idx / 4)}`)
-          )
-          .join("")}
+        ${
+          state.loadingCatalog && state.movies.length <= 2
+            ? renderSkeletonMovieCards(8)
+            : state.movies
+                .slice(0, 8)
+                .map((mov, idx) => renderMovieCard(mov, `home-mov-${idx}`, "row-home-movies-grid"))
+                .join("")
+        }
       </div>
     </section>
   `;
@@ -3131,15 +3261,17 @@ function renderMoviesGridView() {
     <div class="section-header">
       <div class="section-title-group">
         <h1 class="section-title" style="font-size:22px;">${ICONS.film}<span>Tamil Blockbuster Movies</span></h1>
-        <span class="section-badge">Streamlare • Filelions • 1080p HLS</span>
+        <span class="section-badge">Multi-Mirror Adaptive HLS</span>
       </div>
     </div>
     <div class="movies-grid-4col">
-      ${state.movies
-        .map((mov, idx) =>
-          renderMovieCard(mov, `grid-mov-${idx}`, `row-movies-grid-${Math.floor(idx / 4)}`)
-        )
-        .join("")}
+      ${
+        state.loadingCatalog && state.movies.length <= 2
+          ? renderSkeletonMovieCards(8)
+          : state.movies
+              .map((mov, idx) => renderMovieCard(mov, `grid-mov-${idx}`, "row-movies-grid"))
+              .join("")
+      }
     </div>
   `;
 }
@@ -3150,19 +3282,13 @@ function renderLiveStreamHubView() {
     <div class="section-header">
       <div class="section-title-group">
         <h1 class="section-title" style="font-size:22px;">${ICONS.live}<span>24/7 Live Broadcast Channels</span></h1>
-        <span class="section-badge">Real-Time 1080p HLS Feeds</span>
+        <span class="section-badge">Real-Time HLS Feeds</span>
       </div>
     </div>
     <div class="movies-grid-4col live-tv-grid">
       ${liveEps
         .map((ep, idx) =>
-          renderEpisodeCard(
-            ep,
-            `live-ep-${idx}`,
-            `row-live-grid-${Math.floor(idx / 4)}`,
-            undefined,
-            true
-          )
+          renderEpisodeCard(ep, `live-ep-${idx}`, "row-live-grid", undefined, true)
         )
         .join("")}
     </div>
@@ -3292,7 +3418,7 @@ function renderMyListView() {
                         class="media-card"
                         style="width:100%; border:none; border-radius:0;"
                         data-focusable
-                        data-focus-row="row-custom-grid-${Math.floor(idx / 4)}"
+                        data-focus-row="row-custom-grid"
                         data-focus-id="custom-show-${escapeAttr(cShow.id)}"
                         data-hold-quickplay="custom-show"
                         data-hold-id="${escapeAttr(cShow.id)}"
@@ -3373,7 +3499,7 @@ function renderMyListView() {
                   renderEpisodeCard(
                     ep,
                     `mylist-${idx}`,
-                    `row-mylist-grid-${Math.floor(idx / 4)}`,
+                    "row-mylist-grid",
                     undefined,
                     true
                   )
@@ -3653,12 +3779,14 @@ function renderEpisodeCard(ep, focusId, rowName = "row-featured-show", progressR
         }
       </div>
       <div class="media-card-body">
-        <div class="media-card-title">${escapeHtml(formatEpisodeDisplayTitle(ep))}</div>
+        <div class="media-card-title ${ep.isLiveStream ? "live-feed-title" : ""}">${escapeHtml(formatEpisodeDisplayTitle(ep))}</div>
         <div class="media-card-meta">
           <span class="media-card-date">${escapeHtml(ep.date || "Latest Broadcast")}</span>
           ${
             watched
               ? `<span class="watched-pill-badge" title="Completed"><span class="watched-emerald-dot"></span>Watched</span>`
+              : historyEntry?.started && ratio <= 0.02
+              ? `<span class="watched-pill-badge" title="Started"><span class="watched-emerald-dot" style="background:#38bdf8;"></span>Started</span>`
               : `<span class="card-play-hd-cta">Play HD</span>`
           }
         </div>
@@ -3899,6 +4027,7 @@ function renderSearchResultsMarkup() {
                   showTitle: ep.showName || ep.title,
                   channelName: SHOW_METADATA[ep.showName]?.channel || "Tamil TV",
                   episodeBadge: ep.date || "",
+                  eager: idx < 6,
                 })}
               </div>
               <div style="flex:1; min-width:0;">
@@ -3943,6 +4072,7 @@ function renderSearchResultsMarkup() {
                   channelName: "Tamil Cinema",
                   preferPortrait: true,
                   isMovie: true,
+                  eager: idx < 6,
                 })}
               </div>
               <div style="flex:1; min-width:0;">
@@ -4014,6 +4144,16 @@ function renderSearchModal() {
 // autoplay works synchronously on TV & mobile browsers.
 // ============================================================================
 
+function formatResolutionLabel(height) {
+  const h = Number(height || 0);
+  if (h >= 2160) return "4K UHD";
+  if (h >= 1080) return "1080p HD";
+  if (h >= 720) return "720p HD";
+  if (h >= 480) return "480p SD";
+  if (h > 0) return `${h}p SD`;
+  return "";
+}
+
 function renderPlayerHudMarkup() {
   const p = state.player;
   const ep = p.episode || {};
@@ -4026,6 +4166,26 @@ function renderPlayerHudMarkup() {
       activeSource?.isLive ||
       (activeSource?.url && /live1channel|live2channel|watch-live-stream/i.test(activeSource.url))
   );
+  const detectedResLabel = formatResolutionLabel(p.activeStreamHeight);
+  const qualityLevels = Array.isArray(p.availableQualityLevels) ? p.availableQualityLevels : [];
+  const hasMultiQuality = qualityLevels.length > 1;
+  const subtitleQualityText = isIframe
+    ? "Web Embed"
+    : detectedResLabel
+    ? hasMultiQuality && p.selectedQuality === "Auto"
+      ? `Auto (${detectedResLabel})`
+      : detectedResLabel
+    : hasMultiQuality
+    ? p.selectedQuality
+    : "Direct Stream";
+  const liveHealthLabel = p.liveHealthNotice
+    ? p.liveHealthNotice
+    : p.offlineBanner
+    ? "Offline — Waiting for Network"
+    : p.isBuffering
+    ? "Buffering Feed"
+    : "Live Signal OK";
+  const liveHealthClass = p.liveHealthNotice || p.offlineBanner ? "degraded" : p.isBuffering ? "buffering" : "healthy";
 
   return `
     <!-- Top Bar -->
@@ -4045,7 +4205,7 @@ function renderPlayerHudMarkup() {
         <div class="player-title-meta">
           <div class="player-title-text">${escapeHtml(ep.title || "Rasagulla Stream")}</div>
           <div class="player-subtitle-text" id="rasagulla-player-subtitle">
-            ${escapeHtml(activeSource ? activeSource.label : "Connecting 1080p Mirror...")} • ${escapeHtml(p.selectedQuality)}
+            ${escapeHtml(activeSource ? activeSource.label : "Connecting Stream...")} • ${escapeHtml(subtitleQualityText)}
           </div>
         </div>
       </div>
@@ -4245,11 +4405,12 @@ function renderPlayerHudMarkup() {
           ? isLive
             ? `
           <div class="live-broadcast-bar">
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="live-dot"></span>
               <span style="font-size:12px; font-weight:900; letter-spacing:0.6px; color:#fff;">
-                LIVE BROADCAST • 1080P REAL-TIME STREAM
+                LIVE BROADCAST • ${escapeHtml(detectedResLabel ? detectedResLabel.toUpperCase() : "REAL-TIME STREAM")}
               </span>
+              <span class="live-health-badge ${liveHealthClass}">${escapeHtml(liveHealthLabel)}</span>
             </div>
             <button
               class="player-chip-btn crimson-chip"
@@ -4283,7 +4444,8 @@ function renderPlayerHudMarkup() {
                 data-focusable
                 data-focus-row="player-row-seek"
                 data-focus-id="player-seek-bar"
-                oninput="window.__playerScrub(this.value)"
+                oninput="window.__playerScrubPreview(this.value)"
+                onchange="window.__playerScrubCommit(this.value)"
               />
             </div>
             <span class="player-time-badge" id="rasagulla-time-badge">${formatTime(p.duration)}</span>
@@ -4314,21 +4476,29 @@ function renderPlayerHudMarkup() {
 
           ${
             !isIframe
-              ? ["1080p", "720p", "480p", "Auto"]
-                  .map(
-                    (q) => `
+              ? hasMultiQuality
+                ? [...qualityLevels, "Auto"]
+                    .map(
+                      (q) => `
               <button
                 class="player-chip-btn ${p.selectedQuality === q ? "crimson-chip" : ""}"
                 data-focusable
                 data-focus-row="player-row-bottom"
-                data-focus-id="player-q-${q}"
-                onclick="window.__selectQuality('${q}')"
+                data-focus-id="player-q-${escapeAttr(q)}"
+                onclick="window.__selectQuality('${escapeAttr(q)}')"
               >
-                <span>${q === "1080p" ? "1080p HD" : q}</span>
+                <span>${q === "Auto" ? "Auto" : escapeHtml(formatResolutionLabel(parseInt(q, 10)) || q)}</span>
               </button>
             `
-                  )
-                  .join("")
+                    )
+                    .join("")
+                : `<span
+                    class="player-chip-btn player-quality-readonly"
+                    aria-label="Stream Resolution"
+                    title="Single-variant stream resolution"
+                  >
+                    <span>${escapeHtml(detectedResLabel || (p.loadingStream ? "Detecting..." : "Direct Stream"))}</span>
+                  </span>`
               : ""
           }
 
@@ -4580,8 +4750,9 @@ function renderPlayerModal() {
   const p = state.player;
   const veilOpacity = Math.max(0, Math.min(0.68, 1 - (p.brightness || 1)));
   const isIframe = p.sources[p.activeSourceIndex]?.type === "iframe";
+  const showBufferingClass = Boolean((p.isBuffering || p.offlineBanner) && !p.loadingStream && !p.error);
   return `
-    <div class="player-modal" id="rasagulla-player-modal" onmousemove="window.__onPlayerPointerActivity()">
+    <div class="player-modal ${showBufferingClass ? "is-buffering" : ""}" id="rasagulla-player-modal" onmousemove="window.__onPlayerPointerActivity()">
       <div
         class="player-video-stage ${getAspectStageClass(p.aspectMode)}"
         id="rasagulla-video-stage"
@@ -4612,16 +4783,20 @@ function renderPlayerModal() {
           id="rasagulla-iframe-sensor-top"
           class="iframe-hud-sensor top ${isIframe ? "active" : ""}"
           onmouseenter="window.__onPlayerPointerActivity()"
+          onpointerenter="window.__onPlayerPointerActivity()"
+          onpointermove="window.__onPlayerPointerActivity()"
           ontouchstart="window.__onPlayerPointerActivity()"
         ></div>
         <div
           id="rasagulla-iframe-sensor-bottom"
           class="iframe-hud-sensor bottom ${isIframe ? "active" : ""}"
           onmouseenter="window.__onPlayerPointerActivity()"
+          onpointerenter="window.__onPlayerPointerActivity()"
+          onpointermove="window.__onPlayerPointerActivity()"
           ontouchstart="window.__onPlayerPointerActivity()"
         ></div>
         <div id="rasagulla-gesture-badge-slot"></div>
-        <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:8;">
+        <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:135;">
           ${renderPlayerStageStatusMarkup()}
         </div>
         ${renderFailoverTelemetryPillMarkup()}
@@ -4633,16 +4808,29 @@ function renderPlayerModal() {
 
       ${
         isWebPlatformRuntime()
-          ? `<button
-              type="button"
-              class="player-persistent-close"
-              aria-label="Close Player"
-              title="Close Player (Esc)"
-              onclick="window.__confirmClosePlayer()"
-            >
-              ${ICONS.close}
-              <span>Close</span>
-            </button>`
+          ? `<div class="player-persistent-controls-group">
+              <button
+                type="button"
+                id="rasagulla-iframe-controls-btn"
+                class="player-iframe-controls-toggle ${isIframe ? "visible" : ""}"
+                aria-label="Toggle Player Controls"
+                title="Show or Hide Player Controls"
+                onclick="window.__toggleIframePlayerHud()"
+              >
+                ${ICONS.server}
+                <span>Controls</span>
+              </button>
+              <button
+                type="button"
+                class="player-persistent-close"
+                aria-label="Close Player"
+                title="Close Player (Esc)"
+                onclick="window.__confirmClosePlayer()"
+              >
+                ${ICONS.close}
+                <span>Close</span>
+              </button>
+            </div>`
           : ""
       }
 
@@ -4657,8 +4845,13 @@ function renderPlayerStageStatusMarkup() {
   const p = state.player;
   if (p.loadingStream) {
     const stage = p.extractionStage || 1;
+    const isMovieItem = Boolean(
+      p.episode?.isMovie ||
+        p.episode?.moviePageUrl ||
+        /movie|cinema/i.test(String(p.episode?.showName || ""))
+    );
     const steps = [
-      { id: 1, label: "Fetching episode page" },
+      { id: 1, label: isMovieItem ? "Fetching movie page" : "Fetching episode page" },
       { id: 2, label: "Resolving primary HD stream" },
       { id: 3, label: "Switching to backup player" },
     ];
@@ -4700,7 +4893,7 @@ function renderPlayerStageStatusMarkup() {
   if (p.error) {
     return `
       <div style="max-width:440px; padding:24px; border-radius:18px; background:rgba(15,19,30,0.95); border:1.5px solid var(--border-bright); text-align:center; pointer-events:auto;">
-        <div style="font-size:16px; font-weight:700; color:#fff; margin-bottom:6px;">Stream Mirror Busy</div>
+        <div style="font-size:16px; font-weight:700; color:#fff; margin-bottom:6px;">${p.isLive ? "Live Broadcast Unavailable" : "Stream Mirror Busy"}</div>
         <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:16px;">${escapeHtml(p.error)}</div>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
           <button class="player-chip-btn crimson-chip" tabindex="0" data-focusable data-focus-row="player-row-center" data-focus-id="player-err-retry" onclick="window.__retryStreamExtraction()">
@@ -4720,6 +4913,14 @@ function renderPlayerStageStatusMarkup() {
       </div>
     `;
   }
+  if (p.offlineBanner) {
+    return `
+      <div id="rasagulla-buffering-spinner" class="player-buffering-spinner offline-mode" role="status" aria-live="polite">
+        <div class="player-buffering-ring"></div>
+        <span>Waiting for network...</span>
+      </div>
+    `;
+  }
   if (p.isBuffering) {
     return `
       <div id="rasagulla-buffering-spinner" class="player-buffering-spinner" role="status" aria-live="polite">
@@ -4733,12 +4934,31 @@ function renderPlayerStageStatusMarkup() {
 
 function updatePlayerBufferingUi(isBuffering) {
   state.player.isBuffering = Boolean(isBuffering);
+  const modal = document.getElementById("rasagulla-player-modal");
+  if (modal) {
+    modal.classList.toggle(
+      "is-buffering",
+      Boolean((state.player.isBuffering || state.player.offlineBanner) && !state.player.loadingStream && !state.player.error)
+    );
+  }
   if (state.player.loadingStream || state.player.error) return;
   const statusEl = document.getElementById("rasagulla-stage-status");
   if (statusEl) {
     statusEl.innerHTML = renderPlayerStageStatusMarkup();
   }
 }
+
+window.__toggleIframePlayerHud = function () {
+  if (!state.player.open) return;
+  if (state.player.hudVisible) {
+    clearTimeout(state.player.hudTimer);
+    state.player.hudVisible = false;
+    const h = document.getElementById("rasagulla-player-hud");
+    if (h) h.classList.add("hud-hidden");
+  } else {
+    scheduleHudAutoHide();
+  }
+};
 
 function updatePlayerHudInPlace() {
   const statusEl = document.getElementById("rasagulla-stage-status");
@@ -4751,6 +4971,15 @@ function updatePlayerHudInPlace() {
   const bottomSensor = document.getElementById("rasagulla-iframe-sensor-bottom");
   if (topSensor) topSensor.classList.toggle("active", Boolean(isIframe));
   if (bottomSensor) bottomSensor.classList.toggle("active", Boolean(isIframe));
+  const controlsBtn = document.getElementById("rasagulla-iframe-controls-btn");
+  if (controlsBtn) controlsBtn.classList.toggle("visible", Boolean(isIframe));
+  const modal = document.getElementById("rasagulla-player-modal");
+  if (modal) {
+    modal.classList.toggle(
+      "is-buffering",
+      Boolean((state.player.isBuffering || state.player.offlineBanner) && !state.player.loadingStream && !state.player.error)
+    );
+  }
 
   const hudEl = document.getElementById("rasagulla-player-hud");
   if (hudEl) {
@@ -4773,19 +5002,24 @@ function updatePlayerHudInPlace() {
 function pushModalHistoryState(modalName) {
   try {
     state.modalHistoryDepth += 1;
-    window.history.pushState({ rasagullaModal: modalName }, "");
+    window.history.pushState(
+      {
+        rasagullaModal: modalName,
+        tab: state.activeTab,
+        show: state.activeTab === "shows" ? state.selectedShow : null,
+      },
+      "",
+      window.location.hash || "#home"
+    );
   } catch (_) {}
 }
 
 function popModalHistoryIfNeeded() {
   if (state.modalHistoryDepth > 0) {
     state.modalHistoryDepth -= 1;
-    state.ignoreNextPopstate = true;
     try {
       window.history.back();
-    } catch (_) {
-      state.ignoreNextPopstate = false;
-    }
+    } catch (_) {}
   }
 }
 
@@ -4793,6 +5027,10 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   if (launchedFromFocusId) {
     state.lastLaunchedCardFocusId = launchedFromFocusId;
   }
+  const wasAlreadyOpen = Boolean(state.player.open);
+  state.player.sessionSeq = (state.player.sessionSeq || 0) + 1;
+  const sessionId = state.player.sessionSeq;
+
   destroyActiveVideo(false);
   clearTimeout(state.player.extractionWatchdogTimer);
 
@@ -4806,6 +5044,11 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   state.player.error = null;
   state.player.isPlaying = true;
   state.player.isBuffering = false;
+  state.player.offlineBanner = false;
+  state.player.liveHealthNotice = "";
+  state.player.firstFrameRendered = false;
+  state.player.availableQualityLevels = [];
+  state.player.activeStreamHeight = 0;
   state.player.pausedAt = null;
   state.player.pendingSeekSec = 0;
   state.player.isLive = Boolean(mediaItem.isLiveStream);
@@ -4835,7 +5078,9 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
     };
   }
 
-  pushModalHistoryState("player");
+  if (!wasAlreadyOpen) {
+    pushModalHistoryState("player");
+  }
 
   const existingModal = document.getElementById("rasagulla-player-modal");
   if (existingModal) existingModal.remove();
@@ -4853,7 +5098,8 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
 
   // Advance staged extraction HUD: Stage 1 -> Stage 2 shortly after fetch starts
   const stage2Timer = setTimeout(() => {
-    if (state.player.open && state.player.loadingStream && state.player.extractionStage < 2) {
+    if (sessionId !== state.player.sessionSeq || !state.player.open) return;
+    if (state.player.loadingStream && state.player.extractionStage < 2) {
       state.player.extractionStage = 2;
       updatePlayerHudInPlace();
     }
@@ -4861,11 +5107,13 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
 
   // 8-second stall watchdog: automatically advance to Stage 3 and reveal focusable "Try Backup Source"
   state.player.extractionWatchdogTimer = setTimeout(() => {
-    if (state.player.open && state.player.loadingStream) {
+    if (sessionId !== state.player.sessionSeq || !state.player.open) return;
+    if (state.player.loadingStream) {
       state.player.extractionStage = 3;
       state.player.extractionStalled = true;
       updatePlayerHudInPlace();
       setTimeout(() => {
+        if (sessionId !== state.player.sessionSeq || !state.player.open) return;
         const btn = document.querySelector('[data-focus-id="player-try-backup-btn"]');
         if (btn) applyTvFocus(btn, false);
       }, 30);
@@ -4877,7 +5125,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   clearTimeout(stage2Timer);
   clearTimeout(state.player.extractionWatchdogTimer);
 
-  if (!state.player.open) return;
+  if (sessionId !== state.player.sessionSeq || !state.player.open) return;
 
   if (Array.isArray(resolved) && resolved.length > 0) {
     state.player.sources = resolved;
@@ -4888,7 +5136,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
     if (mediaItem.isLiveStream) {
       state.player.sources = [
         {
-          label: "Live Cam 1 • 1080p HD",
+          label: "Live Cam 1 • Primary Feed",
           url: "https://newcdn.tamils.click/live1channel/index.m3u8",
           rawUrl: "https://newcdn.tamils.click/live1channel/index.m3u8",
           type: "hls",
@@ -4916,7 +5164,7 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
       const diagList = STREAM_FAILURE_DIAGNOSTICS.get(targetUrl) || [];
       const diagSummary = diagList.length > 0 ? ` Failed hosts: ${diagList.join(" · ")}` : "";
       state.player.error =
-        `Could not extract a direct video stream from this episode mirror right now.${diagSummary}`;
+        `Could not extract a direct video stream from this mirror right now.${diagSummary}`;
       if (diagList.length > 0) {
         showToast(`Playback failed: ${diagList[0]}`);
       }
@@ -5082,11 +5330,20 @@ function destroyActiveVideo(resetDomElement = true) {
   clearInterval(state.player.progressInterval);
   clearTimeout(state.player.hudTimer);
   clearTimeout(state.player.extractionWatchdogTimer);
+  clearTimeout(state.player.firstFrameWatchdogTimer);
   clearTimeout(state.player.networkRetryTimer);
   clearTimeout(state.player.iframeLoadTimer);
+  clearTimeout(state.player.scrubThrottleTimer);
+  state.player.firstFrameWatchdogTimer = null;
   state.player.networkRetryTimer = null;
   state.player.iframeLoadTimer = null;
+  state.player.scrubThrottleTimer = null;
+  state.player.pendingScrubSec = null;
   state.player.isBuffering = false;
+  state.player.offlineBanner = false;
+  state.player.firstFrameRendered = false;
+  const modalEl = document.getElementById("rasagulla-player-modal");
+  if (modalEl) modalEl.classList.remove("is-buffering");
   clearPauseIdleTimer();
   if (resetDomElement) {
     releasePlayerWakeLock();
@@ -5119,6 +5376,18 @@ function destroyActiveVideo(resetDomElement = true) {
     } catch (_) {}
     state.player.hlsInstance = null;
   }
+  if (resetDomElement) {
+    const iframeEl = document.getElementById("rasagulla-iframe-player");
+    if (iframeEl) {
+      try {
+        iframeEl.src = "about:blank";
+      } catch (_) {}
+    }
+    const iframeSlot = document.getElementById("rasagulla-iframe-slot");
+    if (iframeSlot) {
+      iframeSlot.innerHTML = "";
+    }
+  }
   const vid = document.getElementById("rasagulla-video-el");
   if (vid) {
     vid.onplaying = null;
@@ -5130,6 +5399,7 @@ function destroyActiveVideo(resetDomElement = true) {
     vid.onprogress = null;
     vid.onended = null;
     vid.ontimeupdate = null;
+    vid.onresize = null;
     if (resetDomElement) {
       try {
         vid.pause();
@@ -5144,6 +5414,7 @@ function destroyActiveVideo(resetDomElement = true) {
 async function recoverExpiredVodStream(resumeAtSec) {
   const p = state.player;
   if (!p.open || !p.episode || p.isLive) return;
+  const sessionId = p.sessionSeq;
   const targetUrl = p.episode.episodePageUrl || p.episode.moviePageUrl || p.episode.url || "";
   if (!targetUrl) return;
   const savedPos = Number.isFinite(resumeAtSec) && resumeAtSec > 2 ? resumeAtSec : p.currentTime || 0;
@@ -5151,7 +5422,7 @@ async function recoverExpiredVodStream(resumeAtSec) {
   updatePlayerBufferingUi(true);
   showToast("Refreshing expired stream session...");
   const freshSources = await resolveStreamWithCache(targetUrl, p.episode.title || "", true);
-  if (!state.player.open) return;
+  if (sessionId !== state.player.sessionSeq || !state.player.open) return;
   if (Array.isArray(freshSources) && freshSources.length > 0) {
     p.sources = freshSources;
     p.activeSourceIndex = Math.min(p.activeSourceIndex, freshSources.length - 1);
@@ -5198,6 +5469,7 @@ function mountActiveStreamSource() {
   destroyActiveVideo(false);
 
   const p = state.player;
+  const sessionId = p.sessionSeq;
   const srcObj = p.sources[p.activeSourceIndex];
   if (!srcObj) return;
 
@@ -5205,6 +5477,12 @@ function mountActiveStreamSource() {
   p.hlsRecoveryAttempts = 0;
   p.hlsNetworkRetries = 0;
   p.pausedAt = null;
+  p.firstFrameRendered = false;
+  p.offlineBanner = false;
+  p.liveHealthNotice = "";
+  p.availableQualityLevels = [];
+  p.activeStreamHeight = 0;
+  p.lastHlsNonFatalDetail = "";
   p.subtitleTracks = [];
   p.activeSubtitleTrack = -1;
   p.audioTracks = [];
@@ -5215,6 +5493,7 @@ function mountActiveStreamSource() {
   scheduleHudAutoHide();
 
   setTimeout(() => {
+    if (sessionId !== state.player.sessionSeq || !state.player.open) return;
     const seekBar = document.querySelector('[data-focus-id="player-seek-bar"]');
     const liveSyncBtn = document.querySelector('[data-focus-id="player-sync-live-btn"]');
     const playBtn = document.querySelector('[data-focus-id="player-play-btn"]');
@@ -5252,6 +5531,9 @@ function mountActiveStreamSource() {
           src="${escapeAttr(srcObj.url)}"
           sandbox="allow-scripts allow-same-origin allow-presentation"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowfullscreen
+          webkitallowfullscreen
+          mozallowfullscreen
           referrerpolicy="strict-origin-when-cross-origin"
           style="width:100%; height:100%; border:none;"
         ></iframe>
@@ -5260,7 +5542,7 @@ function mountActiveStreamSource() {
       const markIframeLocked = () => {
         clearTimeout(p.iframeLoadTimer);
         p.iframeLoadTimer = null;
-        if (state.player.open && state.player.failoverState === "switching") {
+        if (sessionId === state.player.sessionSeq && state.player.open && state.player.failoverState === "switching") {
           updateFailoverTelemetryPill("locked");
         }
       };
@@ -5269,17 +5551,20 @@ function mountActiveStreamSource() {
       }
       p.iframeLoadTimer = setTimeout(markIframeLocked, 4000);
     }
-    // Record iframe-only episodes in watchHistory so Continue Watching / Watch History reflects them
+    // Record iframe-only episodes cleanly as "Started" without fabricating 60/2700 progress
     if (p.episode && p.episode.id && !p.isLive) {
-      const prev = state.watchHistory[p.episode.id];
-      const existingPos = prev?.positionSec || 60;
-      const existingDur = prev?.durationSec || 2700;
-      saveWatchProgress(p.episode, existingPos, existingDur, true);
+      recordIframeWatchStarted(p.episode, true);
     }
     return;
   }
 
   if (iframeSlot) {
+    const prevIframe = document.getElementById("rasagulla-iframe-player");
+    if (prevIframe) {
+      try {
+        prevIframe.src = "about:blank";
+      } catch (_) {}
+    }
     iframeSlot.style.display = "none";
     iframeSlot.innerHTML = "";
   }
@@ -5345,13 +5630,64 @@ function mountActiveStreamSource() {
       (video.canPlayType("application/vnd.apple.mpegurl") || video.canPlayType("audio/mpegurl"))
   );
 
+  const syncVideoElementResolution = () => {
+    const vh = Number(video.videoHeight || 0);
+    if (vh > 0 && vh !== p.activeStreamHeight) {
+      p.activeStreamHeight = vh;
+      updatePlayerHudInPlace();
+    }
+  };
+
+  const clearFirstFrameWatchdog = () => {
+    clearTimeout(p.firstFrameWatchdogTimer);
+    p.firstFrameWatchdogTimer = null;
+  };
+
+  const handleFirstFrameFailover = (reasonText) => {
+    if (sessionId !== state.player.sessionSeq || !state.player.open) return;
+    const failedHostLabel = srcObj.label || "Upstream mirror";
+    p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
+    p.failedMirrorLogs.push(`${failedHostLabel} (${reasonText})`);
+    if (
+      !nativeMode &&
+      !isCurrentlyProxied &&
+      !p.useProxy &&
+      !p.proxyFailedDirectFallback &&
+      effectiveProxyUrl &&
+      effectiveProxyUrl !== rawOrProxiedUrl
+    ) {
+      p.useProxy = true;
+      showToast("Direct stream stalled — trying Proxy Boost...");
+      mountActiveStreamSource();
+      return;
+    }
+    if (p.activeSourceIndex + 1 < p.sources.length) {
+      p.useProxy = false;
+      p.proxyFailedDirectFallback = false;
+      p.activeSourceIndex += 1;
+      updateFailoverTelemetryPill("switching");
+      mountActiveStreamSource();
+      return;
+    }
+    updatePlayerBufferingUi(false);
+    if (p.isLive) {
+      p.liveHealthNotice = "Upstream live feed offline or stalled";
+      p.error = `Live broadcast feed is currently offline or stalled (${reasonText}). Tap Retry Stream or switch Live Cam.`;
+    } else {
+      const diag = p.failedMirrorLogs.slice(-3).join(" · ");
+      p.error = `Stream stalled at 0:00 (${diag}). Tap Retry Stream, Boost with Proxy, or try another mirror.`;
+    }
+    showToast(`Stalled: ${failedHostLabel}`);
+    updatePlayerHudInPlace();
+  };
+
   if (canUseHlsJs) {
     const hls = new window.Hls({
       enableWorker: true,
       lowLatencyMode: p.isLive,
       capLevelToPlayerSize: false,
       startLevel: -1,
-      abrEwmaDefaultEstimate: 12000000,
+      abrEwmaDefaultEstimate: 1500000,
       maxBufferLength: 30,
       maxMaxBufferLength: 60,
       manifestLoadingTimeOut: 9000,
@@ -5360,6 +5696,53 @@ function mountActiveStreamSource() {
     p.hlsInstance = hls;
     hls.loadSource(rawOrProxiedUrl);
     hls.attachMedia(video);
+    updatePlayerBufferingUi(true);
+
+    let stallMediaRecoverUsed = false;
+    const scheduleFirstFrameWatchdog = (delayMs = 10000) => {
+      clearFirstFrameWatchdog();
+      p.firstFrameWatchdogTimer = setTimeout(() => {
+        if (sessionId !== state.player.sessionSeq || !state.player.open || state.player.hlsInstance !== hls) return;
+        if (p.firstFrameRendered || (video.currentTime || 0) > 0.5) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          p.offlineBanner = true;
+          updatePlayerBufferingUi(true);
+          return;
+        }
+        const detail = p.lastHlsNonFatalDetail || "initial segment stall";
+        console.warn("[Rasagulla HLS] First-frame stall watchdog triggered:", detail);
+        if (!stallMediaRecoverUsed) {
+          stallMediaRecoverUsed = true;
+          try {
+            hls.recoverMediaError();
+            hls.startLoad();
+          } catch (_) {}
+          scheduleFirstFrameWatchdog(7000);
+          return;
+        }
+        handleFirstFrameFailover(detail);
+      }, delayMs);
+    };
+    scheduleFirstFrameWatchdog(10000);
+
+    const syncHlsLevelsAndHeight = () => {
+      const levels = Array.isArray(hls.levels) ? hls.levels : [];
+      const uniqueHeights = Array.from(
+        new Set(levels.map((l) => Number(l?.height || 0)).filter((h) => h > 0))
+      ).sort((a, b) => b - a);
+      const nextLabels = uniqueHeights.map((h) => `${h}p`);
+      const activeIdx = hls.currentLevel >= 0 ? hls.currentLevel : hls.nextLevel >= 0 ? hls.nextLevel : 0;
+      const activeHeight =
+        Number(levels[activeIdx]?.height || 0) ||
+        uniqueHeights[0] ||
+        Number(video.videoHeight || 0);
+      const changed =
+        nextLabels.join(",") !== (p.availableQualityLevels || []).join(",") ||
+        activeHeight !== (p.activeStreamHeight || 0);
+      p.availableQualityLevels = nextLabels;
+      if (activeHeight > 0) p.activeStreamHeight = activeHeight;
+      if (changed) updatePlayerHudInPlace();
+    };
 
     const syncHlsTracks = () => {
       const subs = Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
@@ -5375,6 +5758,8 @@ function mountActiveStreamSource() {
     };
 
     hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      if (sessionId !== state.player.sessionSeq || !state.player.open) return;
+      syncHlsLevelsAndHeight();
       applyHlsQualityPreference(hls, p.selectedQuality);
       syncHlsTracks();
       if (resumeSec > 0) {
@@ -5384,6 +5769,13 @@ function mountActiveStreamSource() {
       }
       safePlayVideo(video);
     });
+
+    if (window.Hls.Events.LEVEL_SWITCHED) {
+      hls.on(window.Hls.Events.LEVEL_SWITCHED, () => {
+        if (sessionId !== state.player.sessionSeq || !state.player.open) return;
+        syncHlsLevelsAndHeight();
+      });
+    }
 
     if (window.Hls.Events.SUBTITLE_TRACKS_UPDATED) {
       hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, syncHlsTracks);
@@ -5404,28 +5796,57 @@ function mountActiveStreamSource() {
       }
     });
 
-    // Online recovery: automatically resume HLS segment loading when connectivity returns
+    // Offline / Online auto-recovery: pause failover while offline, resume cleanly when back online
+    window.addEventListener(
+      "offline",
+      () => {
+        if (sessionId === state.player.sessionSeq && state.player.open && state.player.hlsInstance === hls) {
+          p.offlineBanner = true;
+          clearTimeout(p.networkRetryTimer);
+          updatePlayerBufferingUi(true);
+        }
+      },
+      { signal: p.playerAbort.signal }
+    );
+
     window.addEventListener(
       "online",
       () => {
-        if (state.player.open && state.player.hlsInstance === hls) {
+        if (sessionId === state.player.sessionSeq && state.player.open && state.player.hlsInstance === hls) {
+          p.offlineBanner = false;
+          p.hlsNetworkRetries = 0;
           showToast("Connection restored — resuming stream...");
+          updatePlayerBufferingUi(true);
           try {
             hls.startLoad();
+            if (video.paused && p.isPlaying) safePlayVideo(video);
           } catch (_) {}
+          if (!p.firstFrameRendered) scheduleFirstFrameWatchdog(10000);
         }
       },
       { signal: p.playerAbort.signal }
     );
 
     hls.on(window.Hls.Events.ERROR, (_ev, data) => {
+      if (sessionId !== state.player.sessionSeq || !state.player.open) return;
       const httpCode = Number(data?.response?.code || 0);
+      if (data?.details) {
+        p.lastHlsNonFatalDetail = data.details;
+      }
 
-      // Post-pause expired token recovery (403 / 410)
+      // Check offline state BEFORE incrementing retries or failing over mirrors
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        p.offlineBanner = true;
+        clearTimeout(p.networkRetryTimer);
+        updatePlayerBufferingUi(true);
+        return;
+      }
+
+      // Post-pause expired token recovery (401 / 403 / 410)
       if (
         !p.isLive &&
-        (httpCode === 403 || httpCode === 410) &&
-        p.currentTime > 10 &&
+        (httpCode === 401 || httpCode === 403 || httpCode === 410) &&
+        p.currentTime > 1 &&
         !p.didTokenRefresh
       ) {
         p.didTokenRefresh = true;
@@ -5460,7 +5881,12 @@ function mountActiveStreamSource() {
         updatePlayerBufferingUi(true);
         clearTimeout(p.networkRetryTimer);
         p.networkRetryTimer = setTimeout(() => {
-          if (state.player.open && state.player.hlsInstance === hls) {
+          if (sessionId === state.player.sessionSeq && state.player.open && state.player.hlsInstance === hls) {
+            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+              p.offlineBanner = true;
+              updatePlayerBufferingUi(true);
+              return;
+            }
             try {
               hls.startLoad();
             } catch (_) {}
@@ -5484,6 +5910,7 @@ function mountActiveStreamSource() {
         return;
       }
 
+      clearFirstFrameWatchdog();
       const failedHostLabel = srcObj.label || "Upstream mirror";
       const failReason = data?.details || data?.type || "network error";
       p.failedMirrorLogs = Array.isArray(p.failedMirrorLogs) ? p.failedMirrorLogs : [];
@@ -5499,7 +5926,12 @@ function mountActiveStreamSource() {
       } else {
         updatePlayerBufferingUi(false);
         const diag = p.failedMirrorLogs.slice(-3).join(" · ");
-        p.error = `All stream mirrors failed: ${diag}. Tap Retry Stream or select another episode.`;
+        if (p.isLive) {
+          p.liveHealthNotice = "Upstream live feed offline or unreachable";
+          p.error = `Live broadcast feed is currently offline or unreachable (${diag}).`;
+        } else {
+          p.error = `All stream mirrors failed: ${diag}. Tap Retry Stream or select another episode.`;
+        }
         showToast(`Failed: ${failedHostLabel} (${failReason})`);
         updatePlayerHudInPlace();
       }
@@ -5511,10 +5943,45 @@ function mountActiveStreamSource() {
       mountActiveStreamSource();
       return;
     }
+    updatePlayerBufferingUi(true);
     video.src = rawOrProxiedUrl;
+    p.firstFrameWatchdogTimer = setTimeout(() => {
+      if (sessionId !== state.player.sessionSeq || !state.player.open) return;
+      if (p.firstFrameRendered || (video.currentTime || 0) > 0.5) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        p.offlineBanner = true;
+        updatePlayerBufferingUi(true);
+        return;
+      }
+      handleFirstFrameFailover("native playback stall");
+    }, 10000);
+
+    window.addEventListener(
+      "offline",
+      () => {
+        if (sessionId === state.player.sessionSeq && state.player.open) {
+          p.offlineBanner = true;
+          updatePlayerBufferingUi(true);
+        }
+      },
+      { signal: p.playerAbort.signal }
+    );
+    window.addEventListener(
+      "online",
+      () => {
+        if (sessionId === state.player.sessionSeq && state.player.open) {
+          p.offlineBanner = false;
+          updatePlayerBufferingUi(false);
+          safePlayVideo(video);
+        }
+      },
+      { signal: p.playerAbort.signal }
+    );
+
     video.addEventListener(
       "loadedmetadata",
       () => {
+        syncVideoElementResolution();
         if (resumeSec > 0) {
           try {
             video.currentTime = resumeSec;
@@ -5527,6 +5994,12 @@ function mountActiveStreamSource() {
     video.addEventListener(
       "error",
       () => {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          p.offlineBanner = true;
+          updatePlayerBufferingUi(true);
+          return;
+        }
+        clearFirstFrameWatchdog();
         if (isCurrentlyProxied && !p.proxyFailedDirectFallback && directCandidateUrl && !directCandidateUrl.startsWith("/api/stream")) {
           p.useProxy = false;
           p.proxyFailedDirectFallback = true;
@@ -5565,6 +6038,9 @@ function mountActiveStreamSource() {
     );
   }
 
+  video.onresize = () => {
+    syncVideoElementResolution();
+  };
   video.onwaiting = () => {
     updatePlayerBufferingUi(true);
   };
@@ -5574,9 +6050,15 @@ function mountActiveStreamSource() {
     }
   };
   video.oncanplay = () => {
-    updatePlayerBufferingUi(false);
+    syncVideoElementResolution();
+    if (!p.offlineBanner) updatePlayerBufferingUi(false);
   };
   video.onplaying = () => {
+    p.firstFrameRendered = true;
+    p.offlineBanner = false;
+    p.liveHealthNotice = "";
+    clearFirstFrameWatchdog();
+    syncVideoElementResolution();
     updatePlayerBufferingUi(false);
     p.didTokenRefresh = false;
     clearPauseIdleTimer();
@@ -5593,6 +6075,7 @@ function mountActiveStreamSource() {
     if (!p.isLive && p.pausedAt && Date.now() - p.pausedAt > 120000) {
       const resumePos = video.currentTime || p.currentTime || 0;
       p.pausedAt = null;
+      destroyActiveVideo(false);
       recoverExpiredVodStream(resumePos);
       return;
     }
@@ -5639,6 +6122,11 @@ function mountActiveStreamSource() {
   video.ontimeupdate = () => {
     const cur = video.currentTime || 0;
     const dur = video.duration;
+    if (cur > 0.5 && !p.firstFrameRendered) {
+      p.firstFrameRendered = true;
+      clearFirstFrameWatchdog();
+      syncVideoElementResolution();
+    }
     p.currentTime = cur;
     if (Number.isFinite(dur) && dur > 0) {
       p.duration = dur;
@@ -5692,7 +6180,7 @@ function applyHlsQualityPreference(hls, quality) {
     return;
   }
 
-  // Find the highest resolution / bitrate variant for explicit 1080p HD lock
+  // Find the highest resolution / bitrate variant as baseline
   let highestIdx = hls.levels.length - 1;
   let highestScore = -1;
   hls.levels.forEach((lvl, idx) => {
@@ -5703,19 +6191,19 @@ function applyHlsQualityPreference(hls, quality) {
     }
   });
 
-  if (quality === "1080p") {
+  const parsedTarget = parseInt(String(quality || ""), 10);
+  if (!Number.isFinite(parsedTarget) || parsedTarget <= 0 || quality === "1080p") {
     hls.startLevel = highestIdx;
     hls.currentLevel = highestIdx;
     hls.nextLevel = highestIdx;
     return;
   }
 
-  const targetHeight = quality === "720p" ? 720 : 480;
   let bestIdx = highestIdx;
   let bestDiff = Infinity;
   hls.levels.forEach((lvl, idx) => {
     const h = lvl.height || 720;
-    const diff = Math.abs(h - targetHeight);
+    const diff = Math.abs(h - parsedTarget);
     if (diff < bestDiff) {
       bestDiff = diff;
       bestIdx = idx;
@@ -5966,11 +6454,12 @@ window.__closeShelfModal = function (fromPopstate = false) {
   if (heroBtn) applyTvFocus(heroBtn, false);
 };
 
-async function fetchSeasonWithMirrors(sObj) {
+async function fetchSeasonWithMirrors(sObj, signal) {
   if (!sObj || !sObj.categoryUrl) return { episodes: [], pagination: null };
   if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
     const urlsToTry = [sObj.categoryUrl, ...(Array.isArray(sObj.mirrorUrls) ? sObj.mirrorUrls : [])];
     for (const u of urlsToTry) {
+      if (signal?.aborted) return { episodes: [], pagination: null, aborted: true };
       const scraped = await window.RasagullaExtractor.scrapeShowEpisodesPage(u, state.selectedShow || "");
       if (Array.isArray(scraped?.episodes) && scraped.episodes.length > 0) {
         return { episodes: scraped.episodes, pagination: scraped.pagination || null };
@@ -5982,12 +6471,24 @@ async function fetchSeasonWithMirrors(sObj) {
   if (Array.isArray(sObj.mirrorUrls) && sObj.mirrorUrls.length > 0) {
     params.set("mirrors", sObj.mirrorUrls.join("|"));
   }
-  const res = await fetch(`/api/catalog?${params.toString()}`);
+  const res = await fetch(`/api/catalog?${params.toString()}`, signal ? { signal } : undefined);
   const data = await res.json();
   return {
     episodes: Array.isArray(data.episodes) ? data.episodes : [],
     pagination: data.pagination || null,
   };
+}
+
+function beginNewSeasonRequest() {
+  if (state.seasonAbortController) {
+    try {
+      state.seasonAbortController.abort();
+    } catch (_) {}
+  }
+  state.seasonFetchSeq = (state.seasonFetchSeq || 0) + 1;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  state.seasonAbortController = controller;
+  return { reqSeq: state.seasonFetchSeq, signal: controller ? controller.signal : undefined };
 }
 
 // Smart Auto-Season Selection: silently probe unified seasons & land on the first season with actual episodes
@@ -5996,15 +6497,17 @@ async function autoSelectFirstPopulatedSeason(showName) {
   const seasons = currentMeta?.seasons || [];
   if (seasons.length === 0) return;
 
+  const { reqSeq, signal } = beginNewSeasonRequest();
   state.loadingSeason = true;
   state.seasonPagination = null;
   renderApp();
 
   try {
     for (const sObj of seasons) {
-      if (state.selectedShow !== showName) return;
+      if (reqSeq !== state.seasonFetchSeq || state.selectedShow !== showName || signal?.aborted) return;
       try {
-        const result = await fetchSeasonWithMirrors(sObj);
+        const result = await fetchSeasonWithMirrors(sObj, signal);
+        if (reqSeq !== state.seasonFetchSeq || state.selectedShow !== showName || signal?.aborted) return;
         if (result.episodes.length > 0) {
           state.selectedSeason = sObj.id;
           state.seasonEpisodes = result.episodes;
@@ -6022,11 +6525,15 @@ async function autoSelectFirstPopulatedSeason(showName) {
         } else {
           state.emptySeasonIds[`${showName}:${sObj.id}`] = true;
         }
-      } catch (_) {}
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
     }
   } finally {
-    state.loadingSeason = false;
-    renderApp();
+    if (reqSeq === state.seasonFetchSeq) {
+      state.loadingSeason = false;
+      renderApp();
+    }
   }
 }
 
@@ -6144,23 +6651,26 @@ window.__selectShowPill = function (showName) {
 };
 
 window.__selectSeason = async function (seasonId) {
+  const targetShow = state.selectedShow;
   state.selectedSeason = String(seasonId);
-  const currentMeta = SHOW_METADATA[state.selectedShow];
+  const currentMeta = SHOW_METADATA[targetShow];
   const sObj = currentMeta?.seasons?.find((s) => s.id === state.selectedSeason);
   if (!sObj || !sObj.categoryUrl) {
     renderApp();
     return;
   }
+  const { reqSeq, signal } = beginNewSeasonRequest();
   state.loadingSeason = true;
   state.seasonPagination = null;
   renderApp();
   try {
-    const result = await fetchSeasonWithMirrors(sObj);
+    const result = await fetchSeasonWithMirrors(sObj, signal);
+    if (reqSeq !== state.seasonFetchSeq || state.selectedShow !== targetShow || signal?.aborted) return;
     if (result.episodes.length > 0) {
       state.seasonEpisodes = result.episodes;
-      state.seasonEpisodesKey = `${state.selectedShow}:${sObj.id}`;
+      state.seasonEpisodesKey = `${targetShow}:${sObj.id}`;
       state.seasonPagination = result.pagination;
-      delete state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`];
+      delete state.emptySeasonIds[`${targetShow}:${sObj.id}`];
       const existingIds = new Set(state.episodes.map((e) => e.id));
       result.episodes.forEach((ep) => {
         if (!existingIds.has(ep.id)) {
@@ -6169,18 +6679,21 @@ window.__selectSeason = async function (seasonId) {
         }
       });
     } else {
-      state.emptySeasonIds[`${state.selectedShow}:${sObj.id}`] = true;
+      state.emptySeasonIds[`${targetShow}:${sObj.id}`] = true;
       showToast("No episodes on this season — switching to active season");
-      await autoSelectFirstPopulatedSeason(state.selectedShow);
+      await autoSelectFirstPopulatedSeason(targetShow);
       return;
     }
   } catch (err) {
+    if (err?.name === "AbortError") return;
     console.warn("Season fetch fallback:", err);
   } finally {
-    state.loadingSeason = false;
-    renderApp();
-    const pill = document.querySelector(`[data-focus-id="season-pill-${CSS.escape(String(state.selectedSeason || seasonId))}"]`);
-    if (pill) applyTvFocus(pill, false);
+    if (reqSeq === state.seasonFetchSeq) {
+      state.loadingSeason = false;
+      renderApp();
+      const pill = document.querySelector(`[data-focus-id="season-pill-${CSS.escape(String(state.selectedSeason || seasonId))}"]`);
+      if (pill) applyTvFocus(pill, false);
+    }
   }
 };
 
@@ -6438,24 +6951,52 @@ window.__playerTogglePlay = function () {
 window.__playerSeekRelative = function (deltaSec) {
   scheduleHudAutoHide();
   const video = document.getElementById("rasagulla-video-el");
-  if (!video || state.player.isLive) return;
-  const target = Math.max(0, Math.min(video.duration || Infinity, (video.currentTime || 0) + deltaSec));
+  if (!video || state.player.isLive || !Number.isFinite(video.duration) || video.duration <= 0) return;
+  const target = Math.max(0, Math.min(video.duration, (video.currentTime || 0) + deltaSec));
   video.currentTime = target;
   state.player.currentTime = target;
   updateSeekDom();
   showPlayerGestureBadge(deltaSec > 0 ? `+${deltaSec}s` : `${deltaSec}s`);
 };
 
-window.__playerScrub = function (val) {
+window.__playerScrubPreview = function (val) {
   scheduleHudAutoHide();
   const video = document.getElementById("rasagulla-video-el");
   const sec = Number(val);
-  if (video && Number.isFinite(sec)) {
-    video.currentTime = sec;
-    state.player.currentTime = sec;
+  if (!video || !Number.isFinite(sec)) return;
+  const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : state.player.duration || 0;
+  const clamped = dur > 0 ? Math.max(0, Math.min(dur, sec)) : Math.max(0, sec);
+  state.player.currentTime = clamped;
+  state.player.pendingScrubSec = clamped;
+  updateSeekDom();
+  if (!state.player.scrubThrottleTimer) {
+    state.player.scrubThrottleTimer = setTimeout(() => {
+      state.player.scrubThrottleTimer = null;
+      const v = document.getElementById("rasagulla-video-el");
+      const target = state.player.pendingScrubSec;
+      if (v && Number.isFinite(target) && Number.isFinite(v.duration) && v.duration > 0) {
+        v.currentTime = Math.max(0, Math.min(v.duration, target));
+      }
+    }, 150);
+  }
+};
+
+window.__playerScrubCommit = function (val) {
+  scheduleHudAutoHide();
+  clearTimeout(state.player.scrubThrottleTimer);
+  state.player.scrubThrottleTimer = null;
+  state.player.pendingScrubSec = null;
+  const video = document.getElementById("rasagulla-video-el");
+  const sec = Number(val);
+  if (video && Number.isFinite(sec) && Number.isFinite(video.duration) && video.duration > 0) {
+    const clamped = Math.max(0, Math.min(video.duration, sec));
+    video.currentTime = clamped;
+    state.player.currentTime = clamped;
     updateSeekDom();
   }
 };
+
+window.__playerScrub = window.__playerScrubCommit;
 
 window.__syncLiveEdge = function () {
   scheduleHudAutoHide();
@@ -6503,6 +7044,12 @@ window.__selectQuality = function (quality) {
 
 window.__toggleProxyMode = function () {
   scheduleHudAutoHide();
+  const video = document.getElementById("rasagulla-video-el");
+  if (video && !state.player.isLive && Number.isFinite(video.currentTime) && video.currentTime > 1) {
+    state.player.pendingSeekSec = video.currentTime;
+  } else if (!state.player.isLive && Number.isFinite(state.player.currentTime) && state.player.currentTime > 1) {
+    state.player.pendingSeekSec = state.player.currentTime;
+  }
   state.player.useProxy = !state.player.useProxy;
   state.player.error = null;
   showToast(state.player.useProxy ? "Proxy Boost Enabled" : "Direct Stream Mode");
@@ -6510,6 +7057,12 @@ window.__toggleProxyMode = function () {
 };
 
 window.__retryWithProxy = function () {
+  const video = document.getElementById("rasagulla-video-el");
+  if (video && !state.player.isLive && Number.isFinite(video.currentTime) && video.currentTime > 1) {
+    state.player.pendingSeekSec = video.currentTime;
+  } else if (!state.player.isLive && Number.isFinite(state.player.currentTime) && state.player.currentTime > 1) {
+    state.player.pendingSeekSec = state.player.currentTime;
+  }
   state.player.useProxy = true;
   state.player.error = null;
   mountActiveStreamSource();
@@ -6723,6 +7276,7 @@ window.__toggleCurrentEpisodeMyList = function () {
 };
 
 window.__confirmClosePlayer = function (fromPopstate = false) {
+  state.player.sessionSeq = (state.player.sessionSeq || 0) + 1;
   const vid = document.getElementById("rasagulla-video-el");
   let historyUpdated = false;
   if (vid && state.player.episode && !state.player.isLive && state.player.duration > 30) {
@@ -6760,6 +7314,41 @@ window.__confirmClosePlayer = function (fromPopstate = false) {
 // DETERMINISTIC ROW-BASED TV D-PAD, REMOTE KEYCODE & POINTER NAVIGATION ENGINE
 // ============================================================================
 
+function syncStateFromLocationHash(historyState = null) {
+  if (!isWebPlatformRuntime()) return;
+  const nav = historyState?.rasagullaNav ? historyState : null;
+  if (nav) {
+    if (nav.tab === "shows" && nav.show && SHOW_METADATA[nav.show]) {
+      if (state.activeTab !== "shows" || state.selectedShow !== nav.show) {
+        window.__openShowHub(nav.show, null, true);
+      }
+      return;
+    }
+    if (nav.tab && state.activeTab !== nav.tab) {
+      window.__switchTab(nav.tab, true);
+    }
+    return;
+  }
+
+  const hash = String(window.location.hash || "").replace(/^#/, "");
+  if (hash.startsWith("shows/")) {
+    const showName = decodeURIComponent(hash.slice(6));
+    if (SHOW_METADATA[showName] && (state.activeTab !== "shows" || state.selectedShow !== showName)) {
+      window.__openShowHub(showName, null, true);
+    }
+    return;
+  }
+  if (["home", "shows", "movies", "live", "mylist"].includes(hash)) {
+    if (state.activeTab !== hash) {
+      window.__switchTab(hash, true);
+    }
+    return;
+  }
+  if (state.activeTab !== "home") {
+    window.__returnFromShowDetail(true);
+  }
+}
+
 function setupSpatialDpadNavigation() {
   // 0. Flush watch progress cleanly on tab close or backgrounding
   const flushActiveWatchProgress = () => {
@@ -6778,12 +7367,8 @@ function setupSpatialDpadNavigation() {
     }
   });
 
-  // 1. Hardware Back button on Android TV & Browser Back/Forward history navigation
+  // 1. Hardware Back button on Android TV & deterministic Web Browser Back/Forward sync
   window.addEventListener("popstate", (ev) => {
-    if (state.ignoreNextPopstate) {
-      state.ignoreNextPopstate = false;
-      return;
-    }
     if (state.modalHistoryDepth > 0) {
       state.modalHistoryDepth = Math.max(0, state.modalHistoryDepth - 1);
     }
@@ -6807,31 +7392,14 @@ function setupSpatialDpadNavigation() {
       window.__closeShelfModal(true);
       return;
     }
-    if (isWebPlatformRuntime()) {
-      const nav = ev.state?.rasagullaNav ? ev.state : null;
-      if (nav) {
-        if (nav.tab === "shows" && nav.show && SHOW_METADATA[nav.show]) {
-          window.__openShowHub(nav.show, null, true);
-        } else if (nav.tab) {
-          window.__switchTab(nav.tab, true);
-        }
-        return;
-      }
-      // Fallback: sync from URL hash if user navigates back to initial entry
-      const hash = String(window.location.hash || "").replace(/^#/, "");
-      if (hash.startsWith("shows/")) {
-        const showName = decodeURIComponent(hash.slice(6));
-        if (SHOW_METADATA[showName]) {
-          window.__openShowHub(showName, null, true);
-          return;
-        }
-      } else if (["home", "shows", "movies", "live", "mylist"].includes(hash)) {
-        window.__switchTab(hash, true);
-        return;
-      } else if (state.activeTab !== "home") {
-        window.__returnFromShowDetail(true);
-      }
+    syncStateFromLocationHash(ev.state);
+  });
+
+  window.addEventListener("hashchange", () => {
+    if (state.player.open || state.settingsDrawerOpen || state.addLinksModalOpen || state.searchModalOpen || state.shelfOpenForShow) {
+      return;
     }
+    syncStateFromLocationHash(window.history.state);
   });
 
   // 2. Sync pointer vs D-Pad input mode cleanly
@@ -6902,6 +7470,13 @@ function setupSpatialDpadNavigation() {
       e.keyCode === 27 ||
       e.keyCode === 461 ||
       e.keyCode === 10009;
+
+    // Unconditional Escape dismissal for Search Modal regardless of focused element
+    if ((e.key === "Escape" || e.keyCode === 27) && state.searchModalOpen) {
+      e.preventDefault();
+      window.__closeSearch();
+      return;
+    }
 
     // Allow typing inside Search Input, Settings Inputs, or Add Show Links Textarea
     if (tag === "textarea") {
@@ -7047,23 +7622,39 @@ function setupSpatialDpadNavigation() {
         return;
       }
 
-      // Deterministic 2-Zone vertical movement when HUD is visible:
-      // Bottom Progress Bar (player-row-seek) --Up--> Top Control Bar (player-row-top)
-      // Top Control Bar (player-row-top) --Down--> Bottom Progress Bar (player-row-seek)
-      if (!hudWasHidden && isUp && (focusedRow === "player-row-seek" || focusedRow === "player-row-center")) {
-        e.preventDefault();
-        scheduleHudAutoHide();
+      // Deterministic vertical movement when HUD is visible:
+      // player-row-top <-> player-row-center <-> player-row-seek <-> player-row-bottom
+      if (!hudWasHidden && (isUp || isDown)) {
+        const centerPlay = document.querySelector('#rasagulla-player-modal [data-focus-id="player-play-btn"]');
         const topTarget =
           document.querySelector('[data-focus-id="player-speed-btn"]') ||
           document.querySelector('#rasagulla-player-modal [data-focus-row="player-row-top"]');
-        if (topTarget) applyTvFocus(topTarget, false);
-        return;
-      }
-      if (!hudWasHidden && isDown && focusedRow === "player-row-top") {
-        e.preventDefault();
-        scheduleHudAutoHide();
-        focusSeekBar();
-        return;
+        if (isUp && focusedRow === "player-row-seek") {
+          e.preventDefault();
+          scheduleHudAutoHide();
+          if (centerPlay) applyTvFocus(centerPlay, false);
+          else if (topTarget) applyTvFocus(topTarget, false);
+          return;
+        }
+        if (isUp && focusedRow === "player-row-center") {
+          e.preventDefault();
+          scheduleHudAutoHide();
+          if (topTarget) applyTvFocus(topTarget, false);
+          return;
+        }
+        if (isDown && focusedRow === "player-row-top") {
+          e.preventDefault();
+          scheduleHudAutoHide();
+          if (centerPlay) applyTvFocus(centerPlay, false);
+          else focusSeekBar();
+          return;
+        }
+        if (isDown && focusedRow === "player-row-center") {
+          e.preventDefault();
+          scheduleHudAutoHide();
+          focusSeekBar();
+          return;
+        }
       }
 
       if (isUp || isDown || isLeft || isRight) {
@@ -7200,9 +7791,13 @@ function moveFocusByRow(direction) {
       ? document.activeElement
       : null;
 
-  let current = validTvFocused || activeValid;
+  let current = activeValid || validTvFocused;
 
   if (!current || !allNodes.includes(current)) {
+    if (isWebPlatformRuntime()) {
+      state.webInputMode = "dpad";
+      document.documentElement.classList.add("dpad-active");
+    }
     const fallback =
       scopeRoot.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
       scopeRoot.querySelector('[data-focus-id="hero-primary-btn"]') ||
@@ -7238,21 +7833,60 @@ function moveFocusByRow(direction) {
     return;
   }
 
-  // Build ordered list of Main Rows
-  const rowOrder = [];
-  const rowMap = new Map();
+  // Build ordered list of Main Rows, dynamically clustering multi-row CSS grids via getBoundingClientRect().top
+  const rawOrder = [];
+  const rawMap = new Map();
   for (const node of mainNodes) {
     const rName = node.getAttribute("data-focus-row") || "default";
-    if (!rowMap.has(rName)) {
-      rowMap.set(rName, []);
-      rowOrder.push(rName);
+    if (!rawMap.has(rName)) {
+      rawMap.set(rName, []);
+      rawOrder.push(rName);
     }
-    rowMap.get(rName).push(node);
+    rawMap.get(rName).push(node);
   }
 
-  const currentRowItems = rowMap.get(currentRowName) || [current];
+  const rowOrder = [];
+  const rowMap = new Map();
+  const nodeToVisualRow = new Map();
+  const DYNAMIC_GRID_ROWS = new Set([
+    "row-home-movies-grid",
+    "row-movies-grid",
+    "row-live-grid",
+    "row-custom-grid",
+    "row-mylist-grid",
+  ]);
+
+  for (const rName of rawOrder) {
+    const nodes = rawMap.get(rName) || [];
+    if (DYNAMIC_GRID_ROWS.has(rName) && nodes.length > 1) {
+      const clusters = [];
+      for (const n of nodes) {
+        const top = Math.round(n.getBoundingClientRect().top);
+        let bucket = clusters.find((c) => Math.abs(c.top - top) <= 18);
+        if (!bucket) {
+          bucket = { top, items: [] };
+          clusters.push(bucket);
+        }
+        bucket.items.push(n);
+      }
+      clusters.sort((a, b) => a.top - b.top);
+      clusters.forEach((c, idx) => {
+        const vKey = `${rName}__vrow_${idx}`;
+        rowOrder.push(vKey);
+        rowMap.set(vKey, c.items);
+        c.items.forEach((n) => nodeToVisualRow.set(n, vKey));
+      });
+    } else {
+      rowOrder.push(rName);
+      rowMap.set(rName, nodes);
+      nodes.forEach((n) => nodeToVisualRow.set(n, rName));
+    }
+  }
+
+  const currentVisualRowKey = nodeToVisualRow.get(current) || currentRowName;
+  const currentRowItems = rowMap.get(currentVisualRowKey) || [current];
   const colIdx = Math.max(0, currentRowItems.indexOf(current));
-  const rowIdx = rowOrder.indexOf(currentRowName);
+  const rowIdx = rowOrder.indexOf(currentVisualRowKey);
 
   // Special vertical Season list navigation on Netflix TV Show Detail (right-hand column)
   if (currentRowName === "detail-seasons") {
@@ -7358,8 +7992,11 @@ function moveFocusByRow(direction) {
       return;
     }
 
-    // 2. If target row is a 4-column grid row, preserve the column index (0..3)
-    if (targetRowName.includes("-grid-") && currentRowName.includes("-grid-")) {
+    // 2. Preserve column index across dynamically clustered grid rows
+    if (
+      (targetRowName.includes("__vrow_") && currentVisualRowKey.includes("__vrow_")) ||
+      (targetRowName.includes("-grid-") && currentVisualRowKey.includes("-grid-"))
+    ) {
       const clampedIdx = Math.min(colIdx, targetRowItems.length - 1);
       applyTvFocus(targetRowItems[clampedIdx], true);
       return;
@@ -8114,7 +8751,13 @@ function renderSettingsDrawer() {
               <div class="settings-section-card settings-card-fill">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
                   <div style="font-size:15px; font-weight:700; color:#fff;">Playback Controls &amp; Shortcuts</div>
-                  <span class="settings-version-pill" style="background:rgba(16,185,129,0.16); border-color:rgba(16,185,129,0.45); color:#6ee7b7;">Web App · Auto-Synced via Vercel</span>
+                  <span class="settings-version-pill" style="background:${
+                    state.progressStorage === "upstash" ? "rgba(16,185,129,0.16)" : "rgba(148,163,184,0.14)"
+                  }; border-color:${
+                    state.progressStorage === "upstash" ? "rgba(16,185,129,0.45)" : "rgba(148,163,184,0.35)"
+                  }; color:${state.progressStorage === "upstash" ? "#6ee7b7" : "#cbd5e1"};">
+                    ${state.progressStorage === "upstash" ? "Cloud Synced" : "Local Device Only"}
+                  </span>
                 </div>
 
                 <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.55;">
@@ -8887,6 +9530,9 @@ document.addEventListener("DOMContentLoaded", () => {
       state.activeTab = hash;
     }
     pushWebRouteHistory(state.activeTab, state.activeTab === "shows" ? state.selectedShow : null, true);
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
   }
   preloadAllSprites();
   renderApp();

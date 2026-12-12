@@ -168,43 +168,104 @@ test("rasagulla-core.js loads cleanly in browser-like sandbox and exports networ
   assert.equal(typeof win.RasagullaExtractor?.resolveUniversalStreams, "function");
 });
 
-test("app.js, styles.css, and index.html pass production QA invariants", () => {
+test("dedupeEpisodes removes duplicate show+title+date entries while preserving distinct live streams", () => {
+  const { dedupeEpisodes } = catalogHandler._internals;
+  assert.equal(typeof dedupeEpisodes, "function");
+  const sample = [
+    { id: "djd-1", showName: "Dance Jodi Dance", title: "Dance Jodi Dance — 20-09-2026", date: "20-09-2026", isLiveStream: false },
+    { id: "djd-2", showName: "Dance Jodi Dance", title: "Dance Jodi Dance — 20-09-2026", date: "20-09-2026", isLiveStream: false },
+    { id: "sl-1", showName: "Second Love", title: "Second Love — Episode 10", date: "18-08-2026", isLiveStream: false },
+    { id: "sl-2", showName: "Second Love", title: "Second Love — Episode 10", date: "18-08-2026", isLiveStream: false },
+    { id: "live-1", showName: "Bigg Boss Tamil", title: "Live Cam 1", date: "LIVE", isLiveStream: true },
+    { id: "live-2", showName: "Bigg Boss Tamil", title: "Live Cam 2", date: "LIVE", isLiveStream: true },
+  ];
+  const deduped = dedupeEpisodes(sample);
+  assert.equal(deduped.length, 4);
+  assert.equal(deduped.filter((e: { showName: string }) => e.showName === "Dance Jodi Dance").length, 1);
+  assert.equal(deduped.filter((e: { showName: string }) => e.showName === "Second Love").length, 1);
+  assert.equal(deduped.filter((e: { isLiveStream: boolean }) => e.isLiveStream).length, 2);
+});
+
+test("app.js, styles.css, and index.html pass v12 production QA invariants", () => {
   const appJs = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
   const stylesCss = fs.readFileSync(path.join(ROOT, "public/styles.css"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public/index.html"), "utf8");
 
   // No leaked internal Secrets copy
   assert.doesNotMatch(appJs, /configure in Secrets panel|AI Studio Secrets/i);
-  // No redundant allowfullscreen attribute on iframe player
-  assert.doesNotMatch(appJs, /id="rasagulla-iframe-player"[\s\S]{0,300}\ballowfullscreen\b/);
+  // Iframe fullscreen restored & fake 60/2700 progress removed
+  assert.match(appJs, /id="rasagulla-iframe-player"[\s\S]{0,350}allowfullscreen[\s\S]{0,80}webkitallowfullscreen[\s\S]{0,80}mozallowfullscreen/);
+  assert.doesNotMatch(appJs, /existingDur\s*=\s*prev\?\.durationSec\s*\|\|\s*2700/);
+  assert.match(appJs, /recordIframeWatchStarted\(p\.episode,\s*true\)/);
   // No transient Infinity -> LIVE bug
   assert.doesNotMatch(appJs, /if\s*\(\s*dur\s*===\s*Infinity\s*&&\s*!p\.isLive\s*\)/);
-  // Real ABR Auto level (-1) and 480p quality support
+  // Real ABR Auto level (-1), 1.5Mbps initial estimate, offline guard, dynamic resolution badge
   assert.match(appJs, /if\s*\(\s*quality\s*===\s*"Auto"\s*\)\s*\{\s*hls\.currentLevel\s*=\s*-1;\s*hls\.nextLevel\s*=\s*-1;/);
-  assert.match(appJs, /\["1080p",\s*"720p",\s*"480p",\s*"Auto"\]/);
-  // Ensemble hero flex-shrink: 0 & Settings 2-col align-items: start & Telemetry pill clearance
+  assert.match(appJs, /abrEwmaDefaultEstimate:\s*1500000/);
+  assert.match(appJs, /navigator\.onLine\s*===\s*false/);
+  assert.match(appJs, /player-quality-readonly/);
+  assert.match(appJs, /formatResolutionLabel/);
+  // Deterministic history sync, async race-condition guards, iframe cleanup, honest storage label, SW registration
+  assert.match(appJs, /function syncStateFromLocationHash/);
+  assert.doesNotMatch(appJs, /ignoreNextPopstate/);
+  assert.match(appJs, /state\.player\.sessionSeq/);
+  assert.match(appJs, /state\.seasonFetchSeq/);
+  assert.match(appJs, /iframeEl\.src\s*=\s*"about:blank"/);
+  assert.match(appJs, /Local Device Only/);
+  assert.match(appJs, /serviceWorker\.register\("\/sw\.js"\)/);
+
+  // CSS invariants: Firefox slider, aligned 821px desktop shell, gesture badge clearance, iframe fixed hot-zones, 44px mobile buttons, skeletons
   assert.match(stylesCss, /\.ensemble-stage-section\s*\{[\s\S]*?flex-shrink:\s*0;/);
   assert.match(stylesCss, /html\.web-mode\s+\.settings-grid-2col\s*\{\s*align-items:\s*start;/);
   assert.match(stylesCss, /\.failover-telemetry-pill\s*\{[\s\S]*?top:\s*68px;/);
-  // Cache-busted v=11 static assets
-  assert.match(indexHtml, /\/styles\.css\?v=11/);
-  assert.match(indexHtml, /\/rasagulla-core\.js\?v=11/);
-  assert.match(indexHtml, /\/app\.js\?v=11/);
+  assert.match(stylesCss, /\.player-seek-slider::-moz-range-thumb/);
+  assert.match(stylesCss, /@media\s*\(min-width:\s*821px\)/);
+  assert.match(stylesCss, /\.player-gesture-badge\s*\{[\s\S]*?top:\s*76px;/);
+  assert.match(stylesCss, /\.iframe-hud-sensor\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*140;/);
+  assert.match(stylesCss, /\.skeleton-shimmer-card/);
+
+  // Viewport zoom unlocked & cache-busted v=12 static assets
+  assert.doesNotMatch(indexHtml, /user-scalable=no|maximum-scale=1\.0/);
+  assert.match(indexHtml, /\/styles\.css\?v=12/);
+  assert.match(indexHtml, /\/rasagulla-core\.js\?v=12/);
+  assert.match(indexHtml, /\/app\.js\?v=12/);
 });
 
-test("Live HTTP server endpoints return structured JSON and zero 500 crashes", async () => {
+test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only routes, static PWA files, and zero 500 crashes", async () => {
   await new Promise<void>((resolve) => devServer.listen(0, resolve));
   const addr = devServer.address() as { port: number };
   const base = `http://127.0.0.1:${addr.port}`;
 
   try {
-    // 1. Static files & index.html
+    // 1. Static files, index.html, favicon.ico, robots.txt, sw.js
     const idxRes = await fetch(`${base}/`);
     assert.equal(idxRes.status, 200);
     const idxHtml = await idxRes.text();
     assert.match(idxHtml, /Rasagulla/);
+    assert.match(idxHtml, /\?v=12/);
 
-    // 2. /api/fetch SSRF guard returns 403 structured JSON (never 500)
+    const favRes = await fetch(`${base}/favicon.ico`);
+    assert.equal(favRes.status, 200);
+    assert.ok((await favRes.arrayBuffer()).byteLength > 22);
+
+    const robotsRes = await fetch(`${base}/robots.txt`);
+    assert.equal(robotsRes.status, 200);
+    assert.match(await robotsRes.text(), /User-agent:/i);
+
+    const swRes = await fetch(`${base}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.match(await swRes.text(), /rasagulla-shell-v12/);
+
+    // 2. GET on POST-only routes (/api/fetch, /api/proxy) returns 405 structured JSON (never 500)
+    for (const route of ["/api/fetch", "/api/proxy"]) {
+      const res405 = await fetch(`${base}${route}`, { method: "GET" });
+      assert.equal(res405.status, 405, `Expected 405 on GET ${route}`);
+      const json405 = (await res405.json()) as { ok: boolean; error: string };
+      assert.equal(json405.ok, false);
+      assert.match(json405.error, /Method not allowed/i);
+    }
+
+    // 3. /api/fetch SSRF guard returns 403 structured JSON (never 500)
     const fetchSsrf = await fetch(`${base}/api/fetch`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -215,7 +276,7 @@ test("Live HTTP server endpoints return structured JSON and zero 500 crashes", a
     assert.equal(fetchSsrfJson.ok, false);
     assert.equal(fetchSsrfJson.code, "SSRF_IP_BLOCKED");
 
-    // 3. /api/stream SSRF guard returns 403 structured JSON (never 500)
+    // 4. /api/stream SSRF guard & omitted referer/origin handling (never 500)
     const streamSsrf = await fetch(
       `${base}/api/stream?url=${encodeURIComponent("http://169.254.169.254/latest/meta-data/")}`
     );
@@ -224,18 +285,23 @@ test("Live HTTP server endpoints return structured JSON and zero 500 crashes", a
     assert.equal(streamSsrfJson.ok, false);
     assert.equal(streamSsrfJson.code, "SSRF_IP_BLOCKED");
 
-    // 4. /api/tmdb returns clean 200 JSON without crashing even if key is unset
+    const streamMissingUrl = await fetch(`${base}/api/stream`);
+    assert.equal(streamMissingUrl.status, 400);
+
+    // 5. /api/tmdb returns clean 200 JSON without crashing even if key is unset
     const tmdbRes = await fetch(`${base}/api/tmdb?title=Bigg+Boss+Tamil`);
     assert.equal(tmdbRes.status, 200);
     const tmdbJson = (await tmdbRes.json()) as { ok: boolean };
     assert.equal(tmdbJson.ok, true);
 
-    // 5. /api/catalog Second Love & Super Singer Jr 11 live scrapes
+    // 6. /api/catalog omits duplicate items array, sets proper Cache-Control, and scrapes cleanly
     const slRes = await fetch(
       `${base}/api/catalog?url=${encodeURIComponent("https://arivumani.net/categories/second-love/")}`
     );
     assert.equal(slRes.status, 200);
-    const slJson = (await slRes.json()) as { episodes: Array<{ title: string }> };
+    assert.match(String(slRes.headers.get("cache-control") || ""), /s-maxage=300/);
+    const slJson = (await slRes.json()) as { episodes: Array<{ title: string }>; items?: unknown };
+    assert.equal(slJson.items, undefined, "Expected duplicate 'items' key to be omitted from /api/catalog");
     assert.ok(slJson.episodes.length >= 15, `Expected >=15 Second Love episodes, got ${slJson.episodes.length}`);
     assert.ok(
       slJson.episodes.some((e) => /Episode 0?1\b/i.test(e.title)),
