@@ -417,12 +417,17 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
         contentType.includes("video/webm") ||
         contentType.includes("iso.segment");
 
+      const isImmutableMediaSegment =
+        isMp4OrWebmOrM4s ||
+        /\.ts(?:$|[?#])/i.test(finalUrl) ||
+        contentType.includes("video/mp2t");
+
       const isDisguisedTsSegment =
         !isMp4OrWebmOrM4s &&
         !clientRange &&
         upstream.status === 200 &&
         (contentType.includes("image/") ||
-          /\.(?:ts|jpg|jpeg|png|gif|ico|bmp|webp|bin)(?:$|[?#])/i.test(finalUrl));
+          /\.(?:jpg|jpeg|png|gif|ico|bmp|webp|bin)(?:$|[?#])/i.test(finalUrl));
 
       const outContentType = isDisguisedTsSegment
         ? "video/mp2t"
@@ -441,32 +446,56 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
         res.setHeader("Content-Length", contentLengthHeader);
       }
 
-      res.setHeader("Cache-Control", isMp4OrWebmOrM4s ? "public, max-age=3600" : "public, max-age=60");
+      res.setHeader(
+        "Cache-Control",
+        isImmutableMediaSegment || isDisguisedTsSegment ? "public, max-age=3600" : "public, max-age=60"
+      );
 
       if (req.method === "HEAD" || !upstream.body) {
         res.end();
         return;
       }
 
-      const nodeStream = Readable.fromWeb(upstream.body as unknown as WebReadableStream);
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          if (!res.writableEnded) res.end();
-          resolve();
-        };
-        nodeStream.on("error", done);
-        res.on("finish", resolve);
-        res.on("close", resolve);
-        res.on("error", done);
-
-        if (isDisguisedTsSegment) {
+      if (isDisguisedTsSegment) {
+        const nodeStream = Readable.fromWeb(upstream.body as unknown as WebReadableStream);
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            if (!res.writableEnded) res.end();
+            resolve();
+          };
           const stripper = createTsSyncStripperTransform();
+          nodeStream.on("error", done);
           stripper.on("error", done);
+          res.on("finish", resolve);
+          res.on("close", resolve);
+          res.on("error", done);
           nodeStream.pipe(stripper).pipe(res);
-        } else {
-          nodeStream.pipe(res);
-        }
-      });
+        });
+      } else {
+        // Direct zero-buffer Web Streams piping for .ts / .m4s / .mp4 segments
+        const writable = new WritableStream<Uint8Array>({
+          write(chunk) {
+            if (res.writableEnded || res.destroyed) return;
+            const ok = res.write(chunk);
+            if (!ok) {
+              return new Promise<void>((resolve) => {
+                res.once("drain", resolve);
+                res.once("close", resolve);
+                res.once("error", resolve);
+              });
+            }
+          },
+          close() {
+            if (!res.writableEnded) res.end();
+          },
+          abort() {
+            if (!res.writableEnded) res.end();
+          },
+        });
+        await upstream.body.pipeTo(writable).catch(() => {
+          if (!res.writableEnded) res.end();
+        });
+      }
     } catch (err) {
       clearTimeout(connectTimer);
       const isTimeout =

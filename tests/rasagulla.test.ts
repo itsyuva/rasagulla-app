@@ -186,25 +186,47 @@ test("dedupeEpisodes removes duplicate show+title+date entries while preserving 
   assert.equal(deduped.filter((e: { isLiveStream: boolean }) => e.isLiveStream).length, 2);
 });
 
-test("app.js, styles.css, and index.html pass v12 production QA invariants", () => {
+test("app.js, styles.css, sw.js, stream.ts, and index.html pass v13 production QA invariants", () => {
   const appJs = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
   const stylesCss = fs.readFileSync(path.join(ROOT, "public/styles.css"), "utf8");
   const indexHtml = fs.readFileSync(path.join(ROOT, "public/index.html"), "utf8");
+  const swJs = fs.readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
+  const streamTs = fs.readFileSync(path.join(ROOT, "api/stream.ts"), "utf8");
 
   // No leaked internal Secrets copy
   assert.doesNotMatch(appJs, /configure in Secrets panel|AI Studio Secrets/i);
-  // Iframe fullscreen restored & fake 60/2700 progress removed
-  assert.match(appJs, /id="rasagulla-iframe-player"[\s\S]{0,350}allowfullscreen[\s\S]{0,80}webkitallowfullscreen[\s\S]{0,80}mozallowfullscreen/);
+  // Part 1.1: Iframe fullscreen + no-referrer + direct HLS prioritization + fallback hint
+  assert.match(appJs, /id="rasagulla-iframe-player"[\s\S]{0,420}allowfullscreen[\s\S]{0,80}webkitallowfullscreen[\s\S]{0,80}mozallowfullscreen[\s\S]{0,120}referrerpolicy="no-referrer"/);
+  assert.match(appJs, /iframe-fallback-hint/);
+  assert.match(appJs, /if\s*\(state\.player\?\.open\s*\|\|\s*state\.settingsDrawerOpen\)/);
   assert.doesNotMatch(appJs, /existingDur\s*=\s*prev\?\.durationSec\s*\|\|\s*2700/);
   assert.match(appJs, /recordIframeWatchStarted\(p\.episode,\s*true\)/);
   // No transient Infinity -> LIVE bug
   assert.doesNotMatch(appJs, /if\s*\(\s*dur\s*===\s*Infinity\s*&&\s*!p\.isLive\s*\)/);
+
+  // Part 1.2: Movie isMovieItem detection, strict offline banner guard, tightened 6s+4s stall watchdog, non-fatal detail capture
+  assert.match(appJs, /isMovie:\s*true/);
+  assert.match(appJs, /\/5movierulz\/i\.test/);
+  assert.match(appJs, /const isActuallyOffline = typeof navigator !== "undefined" && navigator\.onLine === false;[\s\S]{0,80}if \(p\.offlineBanner && isActuallyOffline\)/);
+  assert.match(appJs, /scheduleFirstFrameWatchdog\(6000\)/);
+  assert.match(appJs, /lastHlsNonFatalDetail/);
+
+  // Part 1.3: Capture-phase keydown, fresh #home hero fallback, left-rail Settings + data-focusable, row-custom-ep-grid
+  assert.match(appJs, /window\.addEventListener\(\s*"keydown",[\s\S]*?true\s*\);/);
+  assert.match(appJs, /rail-nav-settings/);
+  assert.match(appJs, /row-custom-ep-grid/);
+
+  // Part 1.4: Catalog skeleton loaders + scroll restoration
+  assert.match(appJs, /state\.catalogSynced/);
+  assert.match(appJs, /prevStageTop/);
+
   // Real ABR Auto level (-1), 1.5Mbps initial estimate, offline guard, dynamic resolution badge
   assert.match(appJs, /if\s*\(\s*quality\s*===\s*"Auto"\s*\)\s*\{\s*hls\.currentLevel\s*=\s*-1;\s*hls\.nextLevel\s*=\s*-1;/);
   assert.match(appJs, /abrEwmaDefaultEstimate:\s*1500000/);
   assert.match(appJs, /navigator\.onLine\s*===\s*false/);
   assert.match(appJs, /player-quality-readonly/);
   assert.match(appJs, /formatResolutionLabel/);
+
   // Deterministic history sync, async race-condition guards, iframe cleanup, honest storage label, SW registration
   assert.match(appJs, /function syncStateFromLocationHash/);
   assert.doesNotMatch(appJs, /ignoreNextPopstate/);
@@ -214,7 +236,27 @@ test("app.js, styles.css, and index.html pass v12 production QA invariants", () 
   assert.match(appJs, /Local Device Only/);
   assert.match(appJs, /serviceWorker\.register\("\/sw\.js"\)/);
 
-  // CSS invariants: Firefox slider, aligned 821px desktop shell, gesture badge clearance, iframe fixed hot-zones, 44px mobile buttons, skeletons
+  // Part 2: Proactive GitHub update notifier, throttle, dismissal, floating banner, __applyAppUpdate & SW SKIP_WAITING
+  assert.match(appJs, /rasagulla_ota_last_check_v1/);
+  assert.match(appJs, /rasagulla_ota_dismissed_version_v1/);
+  assert.match(appJs, /function renderUpdateToastBanner/);
+  assert.match(appJs, /window\.__applyAppUpdate\s*=\s*async function/);
+  assert.match(appJs, /window\.__dismissUpdateBanner\s*=\s*function/);
+  assert.match(appJs, /type:\s*"SKIP_WAITING"/);
+  assert.match(appJs, /AndroidBridge/);
+  assert.match(swJs, /SKIP_WAITING/);
+  assert.match(swJs, /rasagulla-shell-v13/);
+
+  // Part 3: Adaptive resolution step-down, VOD HLS buffer tuning, zero-buffer segment pipeTo + 1h cache
+  assert.match(appJs, /autoLevelCapping\s*=\s*lowerTier\.idx/);
+  assert.match(appJs, /maxBufferLength:\s*p\.isLive\s*\?\s*30\s*:\s*60/);
+  assert.match(appJs, /maxMaxBufferLength:\s*p\.isLive\s*\?\s*60\s*:\s*120/);
+  assert.match(appJs, /fragLoadingMaxRetry:\s*4/);
+  assert.match(appJs, /Switch to Backup Mirror/);
+  assert.match(streamTs, /public,\s*max-age=3600/);
+  assert.match(streamTs, /upstream\.body\.pipeTo/);
+
+  // CSS invariants: v12 + v13 (64px pills padding, truncation, #38bdf8 dpad ring, update toast z-index 160)
   assert.match(stylesCss, /\.ensemble-stage-section\s*\{[\s\S]*?flex-shrink:\s*0;/);
   assert.match(stylesCss, /html\.web-mode\s+\.settings-grid-2col\s*\{\s*align-items:\s*start;/);
   assert.match(stylesCss, /\.failover-telemetry-pill\s*\{[\s\S]*?top:\s*68px;/);
@@ -223,12 +265,16 @@ test("app.js, styles.css, and index.html pass v12 production QA invariants", () 
   assert.match(stylesCss, /\.player-gesture-badge\s*\{[\s\S]*?top:\s*76px;/);
   assert.match(stylesCss, /\.iframe-hud-sensor\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*140;/);
   assert.match(stylesCss, /\.skeleton-shimmer-card/);
+  assert.match(stylesCss, /padding-right:\s*64px/);
+  assert.match(stylesCss, /scroll-padding-right:\s*64px/);
+  assert.match(stylesCss, /#38bdf8/);
+  assert.match(stylesCss, /\.update-toast-banner\s*\{[\s\S]*?z-index:\s*160;/);
 
-  // Viewport zoom unlocked & cache-busted v=12 static assets
+  // Viewport zoom unlocked & cache-busted v=13 static assets
   assert.doesNotMatch(indexHtml, /user-scalable=no|maximum-scale=1\.0/);
-  assert.match(indexHtml, /\/styles\.css\?v=12/);
-  assert.match(indexHtml, /\/rasagulla-core\.js\?v=12/);
-  assert.match(indexHtml, /\/app\.js\?v=12/);
+  assert.match(indexHtml, /\/styles\.css\?v=13/);
+  assert.match(indexHtml, /\/rasagulla-core\.js\?v=13/);
+  assert.match(indexHtml, /\/app\.js\?v=13/);
 });
 
 test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only routes, static PWA files, and zero 500 crashes", async () => {
@@ -242,7 +288,7 @@ test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only ro
     assert.equal(idxRes.status, 200);
     const idxHtml = await idxRes.text();
     assert.match(idxHtml, /Rasagulla/);
-    assert.match(idxHtml, /\?v=12/);
+    assert.match(idxHtml, /\?v=13/);
 
     const favRes = await fetch(`${base}/favicon.ico`);
     assert.equal(favRes.status, 200);
@@ -254,7 +300,7 @@ test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only ro
 
     const swRes = await fetch(`${base}/sw.js`);
     assert.equal(swRes.status, 200);
-    assert.match(await swRes.text(), /rasagulla-shell-v12/);
+    assert.match(await swRes.text(), /rasagulla-shell-v13/);
 
     // 2. GET on POST-only routes (/api/fetch, /api/proxy) returns 405 structured JSON (never 500)
     for (const route of ["/api/fetch", "/api/proxy"]) {

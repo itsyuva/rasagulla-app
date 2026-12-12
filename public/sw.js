@@ -1,11 +1,11 @@
 // Rasagulla Minimal Network-First PWA Service Worker
-const CACHE_NAME = "rasagulla-shell-v12";
+const CACHE_NAME = "rasagulla-shell-v13";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
-  "/styles.css?v=12",
-  "/rasagulla-core.js?v=12",
-  "/app.js?v=12",
+  "/styles.css?v=13",
+  "/rasagulla-core.js?v=13",
+  "/app.js?v=13",
   "/favicon.ico",
 ];
 
@@ -16,6 +16,12 @@ self.addEventListener("install", (event) => {
       .then((cache) => cache.addAll(SHELL_ASSETS).catch(() => {}))
       .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
