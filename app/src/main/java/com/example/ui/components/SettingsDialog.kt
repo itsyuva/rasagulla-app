@@ -439,6 +439,15 @@ private fun OtaUpdatesSection(
 
             val rel = otaState.latestRelease
             if (rel != null) {
+                Text(
+                    text = if (rel.hasUpdate) {
+                        "Update Available • ${rel.displayLabel}"
+                    } else {
+                        "You're up to date • ${rel.displayLabel}"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (rel.hasUpdate) LiveEmerald else Color.White.copy(alpha = 0.78f)
+                )
                 if (rel.releaseNotes.isNotBlank()) {
                     Text(
                         text = rel.releaseNotes.take(260),
@@ -446,18 +455,13 @@ private fun OtaUpdatesSection(
                         color = Color.White.copy(alpha = 0.74f)
                     )
                 }
-                if (rel.apkDownloadUrl != null) {
-                    val versionLabel = if (rel.version.firstOrNull()?.isDigit() == true) {
-                        "v${rel.version}"
-                    } else {
-                        rel.apkFileName ?: rel.version
-                    }
+                if (rel.apkDownloadUrl != null && rel.hasUpdate) {
                     Button(
                         onClick = { onDownloadAndInstall(rel.apkDownloadUrl) },
                         enabled = !otaState.downloading,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (rel.hasUpdate) LiveEmerald else MaterialTheme.colorScheme.secondary,
+                            containerColor = LiveEmerald,
                             contentColor = Color(0xFF001F12)
                         ),
                         modifier = Modifier
@@ -469,7 +473,11 @@ private fun OtaUpdatesSection(
                         Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            if (rel.hasUpdate) "Download & Install $versionLabel" else "Reinstall $versionLabel",
+                            if (otaState.downloading) {
+                                "Downloading ${otaState.downloadProgress}%…"
+                            } else {
+                                "Update Now (v${rel.version.removePrefix("v").removePrefix("V")})"
+                            },
                             maxLines = 1
                         )
                     }

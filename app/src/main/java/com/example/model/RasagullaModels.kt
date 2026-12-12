@@ -1,10 +1,12 @@
 package com.example.model
 
 import androidx.annotation.DrawableRes
+import com.example.BuildConfig
 import kotlinx.serialization.Serializable
 
 object AppMeta {
-    const val APP_VERSION = "2.0.0"
+    val APP_VERSION: String
+        get() = BuildConfig.VERSION_NAME.ifBlank { "2.0.0" }
     const val DEFAULT_OTA_REPO = "itsyuva/rasagulla-app"
 }
 
@@ -246,8 +248,21 @@ data class OtaReleaseInfo(
     val hasUpdate: Boolean,
     val releaseNotes: String,
     val apkDownloadUrl: String?,
-    val apkFileName: String?
-)
+    val apkFileName: String?,
+    val publishedAtIso: String = "",
+    val publishedAtFormatted: String = ""
+) {
+    val displayLabel: String
+        get() = buildString {
+            val cleanVer = version.removePrefix("v").removePrefix("V")
+            append("v")
+            append(cleanVer)
+            if (publishedAtFormatted.isNotBlank()) {
+                append(" • ")
+                append(publishedAtFormatted)
+            }
+        }
+}
 
 data class OtaUiState(
     val repo: String = AppMeta.DEFAULT_OTA_REPO,
@@ -256,5 +271,6 @@ data class OtaUiState(
     val downloading: Boolean = false,
     val downloadProgress: Int = 0,
     val statusMessage: String = "Current version v${AppMeta.APP_VERSION}",
-    val latestRelease: OtaReleaseInfo? = null
+    val latestRelease: OtaReleaseInfo? = null,
+    val dismissedVersion: String = ""
 )

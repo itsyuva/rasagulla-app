@@ -19,8 +19,7 @@ local.properties
 debug.keystore
 
 *.apk
-!Rasagulla_TV.apk
-!Rasagulla_*.apk
+/*.apk
 *.aab
 .build-outputs/
 output-metadata.json

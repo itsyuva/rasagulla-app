@@ -866,6 +866,31 @@ class RasagullaRepository {
         }
     }
 
+    private fun formatReleasePublishedAt(isoRaw: String): String {
+        val clean = isoRaw.trim()
+        if (clean.isBlank()) return ""
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX"
+        )
+        for (pattern in patterns) {
+            val parsedDate = runCatching {
+                val parser = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                parser.parse(clean)
+            }.getOrNull()
+            if (parsedDate != null) {
+                val localFormatter = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault()).apply {
+                    timeZone = java.util.TimeZone.getDefault()
+                }
+                return localFormatter.format(parsedDate)
+            }
+        }
+        return ""
+    }
+
     suspend fun checkGithubLatestRelease(repoInput: String): OtaReleaseInfo = withContext(Dispatchers.IO) {
         val cleanRepo = repoInput.trim()
             .removePrefix("https://github.com/")
@@ -879,20 +904,27 @@ class RasagullaRepository {
             val remoteVersion = tagName.removePrefix("v").removePrefix("V").ifBlank { "0.0.0" }
             val notes = root.optString("body", "").trim()
                 .ifBlank { root.optString("name", "Latest Rasagulla update") }
+            val publishedIso = root.optString("published_at", "").ifBlank { root.optString("created_at", "") }.trim()
+            val publishedFormatted = formatReleasePublishedAt(publishedIso)
 
             var apkUrl: String? = null
             var apkName: String? = null
             val assets = root.optJSONArray("assets")
             if (assets != null) {
+                val apkAssets = mutableListOf<Pair<String, String>>()
                 for (i in 0 until assets.length()) {
                     val asset = assets.optJSONObject(i) ?: continue
                     val name = asset.optString("name", "")
                     val url = asset.optString("browser_download_url", "")
                     if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("http")) {
-                        apkUrl = url
-                        apkName = name
-                        break
+                        apkAssets.add(name to url)
                     }
+                }
+                val preferred = apkAssets.firstOrNull { it.first.startsWith("Rasagulla", ignoreCase = true) }
+                    ?: apkAssets.firstOrNull()
+                if (preferred != null) {
+                    apkName = preferred.first
+                    apkUrl = preferred.second
                 }
             }
 
@@ -901,7 +933,9 @@ class RasagullaRepository {
                 hasUpdate = compareSemver(remoteVersion, AppMeta.APP_VERSION) > 0,
                 releaseNotes = notes,
                 apkDownloadUrl = apkUrl,
-                apkFileName = apkName
+                apkFileName = apkName,
+                publishedAtIso = publishedIso,
+                publishedAtFormatted = publishedFormatted
             )
         }
 
@@ -925,7 +959,7 @@ class RasagullaRepository {
             throw IllegalStateException("GitHub API rate limit reached (HTTP $latestCode). Try again shortly.")
         }
 
-        // 2. Any GitHub Release including pre-releases (/releases?per_page=10)
+        // 2. Fallback to recent published GitHub Releases (/releases?per_page=10)
         val (allRelCode, allRelBody) = githubGet("https://api.github.com/repos/$cleanRepo/releases?per_page=10")
         if (allRelCode in 200..299 && allRelBody.trim().startsWith("[")) {
             val arr = JSONArray(allRelBody)
@@ -940,47 +974,12 @@ class RasagullaRepository {
             if (fallbackRelease != null) return@withContext fallbackRelease
         }
 
-        // 3. Fallback: Latest committed .apk file in the repository root (/contents)
-        val (contentsCode, contentsBody) = githubGet("https://api.github.com/repos/$cleanRepo/contents")
-        if (contentsCode in 200..299 && contentsBody.trim().startsWith("[")) {
-            val items = JSONArray(contentsBody)
-            val apkCandidates = mutableListOf<Pair<String, String>>()
-            for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
-                if (item.optString("type") != "file") continue
-                val name = item.optString("name", "")
-                val downloadUrl = item.optString("download_url", "")
-                if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.startsWith("http")) {
-                    apkCandidates.add(name to downloadUrl)
-                }
-            }
-            val best = apkCandidates
-                .sortedWith(
-                    compareByDescending<Pair<String, String>> { it.first.startsWith("Rasagulla", ignoreCase = true) }
-                        .thenByDescending { it.first }
-                )
-                .firstOrNull()
-            if (best != null) {
-                val (fileName, downloadUrl) = best
-                return@withContext OtaReleaseInfo(
-                    version = fileName.removeSuffix(".apk"),
-                    hasUpdate = true,
-                    releaseNotes = "Latest APK found in $cleanRepo repository ($fileName).",
-                    apkDownloadUrl = downloadUrl,
-                    apkFileName = fileName
-                )
-            }
+        if (latestCode == 404 || allRelCode == 404) {
             throw IllegalStateException(
-                "No published GitHub Release or .apk file found in $cleanRepo. Run the Build & Release workflow or attach an .apk to a GitHub Release."
+                "No published GitHub Releases found yet for $cleanRepo. Push to main to build a release or use a Direct .apk URL."
             )
         }
-
-        if (contentsCode == 404) {
-            throw IllegalStateException(
-                "Repository $cleanRepo not found or is private. Make the repo Public to use GitHub OTA updates, or paste a Direct .apk URL below."
-            )
-        }
-        throw IllegalStateException("GitHub API returned HTTP $contentsCode for $cleanRepo")
+        throw IllegalStateException("GitHub API returned HTTP $latestCode for $cleanRepo")
     }
 
     suspend fun downloadApkWithProgress(

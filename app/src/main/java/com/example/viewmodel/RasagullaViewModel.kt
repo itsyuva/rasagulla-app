@@ -255,7 +255,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     private val _otaState = MutableStateFlow(
         OtaUiState(
             repo = libraryStore.getOtaGithubRepo(),
-            manualUrl = libraryStore.getOtaManualUrl()
+            manualUrl = libraryStore.getOtaManualUrl(),
+            dismissedVersion = libraryStore.getOtaDismissedVersion()
         )
     )
     val otaState: StateFlow<OtaUiState> = _otaState.asStateFlow()
@@ -388,6 +389,10 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         loadMovies(MovieCategory.FEATURED)
         refreshTodayFreshnessIndicators()
+        viewModelScope.launch {
+            delay(3_000L)
+            checkForOtaUpdates(silent = true, force = false)
+        }
     }
 
     fun selectClusterNode(index: Int) {
@@ -655,26 +660,38 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
-    fun checkForOtaUpdates() {
+    fun dismissOtaBanner() {
+        val ver = _otaState.value.latestRelease?.version.orEmpty()
+        if (ver.isNotBlank()) {
+            libraryStore.setOtaDismissedVersion(ver)
+            _otaState.value = _otaState.value.copy(dismissedVersion = ver)
+        }
+    }
+
+    fun checkForOtaUpdates(silent: Boolean = false, force: Boolean = true) {
         val repo = _otaState.value.repo.trim()
         if (repo.isBlank() || _otaState.value.checking) return
+        val now = System.currentTimeMillis()
+        if (!force && now - libraryStore.getOtaLastCheckMs() < OTA_CHECK_THROTTLE_MS) {
+            return
+        }
         libraryStore.setOtaGithubRepo(repo)
+        libraryStore.setOtaLastCheckMs(now)
         viewModelScope.launch {
             _otaState.value = _otaState.value.copy(
                 checking = true,
-                statusMessage = "Checking GitHub Releases…"
+                statusMessage = if (silent) _otaState.value.statusMessage else "Checking GitHub Releases…"
             )
             try {
                 val release = repository.checkGithubLatestRelease(repo)
-                val versionLabel = if (release.version.firstOrNull()?.isDigit() == true) {
-                    "v${release.version}"
-                } else {
-                    release.apkFileName ?: release.version
-                }
                 val msg = if (release.hasUpdate) {
-                    "Update $versionLabel available!"
+                    if (!release.apkDownloadUrl.isNullOrBlank()) {
+                        "Update Available: ${release.displayLabel}"
+                    } else {
+                        "Update ${release.displayLabel} found, but no .apk asset was attached."
+                    }
                 } else {
-                    "You are up to date (v${AppMeta.APP_VERSION})"
+                    "You're up to date (v${AppMeta.APP_VERSION})"
                 }
                 _otaState.value = _otaState.value.copy(
                     checking = false,
@@ -684,10 +701,18 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: Exception) {
                 _otaState.value = _otaState.value.copy(
                     checking = false,
-                    statusMessage = e.message ?: "Unable to check updates"
+                    statusMessage = if (silent) {
+                        _otaState.value.statusMessage
+                    } else {
+                        e.message ?: "Unable to check updates"
+                    }
                 )
             }
         }
+    }
+
+    companion object {
+        private const val OTA_CHECK_THROTTLE_MS = 30L * 60L * 1000L
     }
 
     fun downloadAndInstallApk(context: Context, apkUrl: String) {

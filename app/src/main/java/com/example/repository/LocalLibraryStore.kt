@@ -158,7 +158,20 @@ class LocalLibraryStore(context: Context) {
         prefs.edit()
             .putString(KEY_OTA_REPO, AppMeta.DEFAULT_OTA_REPO)
             .putString(KEY_OTA_MANUAL_URL, "")
+            .remove(KEY_OTA_DISMISSED_VERSION)
             .apply()
+    }
+
+    fun getOtaLastCheckMs(): Long = prefs.getLong(KEY_OTA_LAST_CHECK, 0L)
+
+    fun setOtaLastCheckMs(timestampMs: Long) {
+        prefs.edit().putLong(KEY_OTA_LAST_CHECK, timestampMs).apply()
+    }
+
+    fun getOtaDismissedVersion(): String = prefs.getString(KEY_OTA_DISMISSED_VERSION, "").orEmpty().trim()
+
+    fun setOtaDismissedVersion(version: String) {
+        prefs.edit().putString(KEY_OTA_DISMISSED_VERSION, version.trim()).apply()
     }
 
     fun upsertCustomShow(show: CustomLibraryShow) {
@@ -424,6 +437,8 @@ class LocalLibraryStore(context: Context) {
         private const val KEY_CUSTOM_LIBRARY = "custom_library_shows_v1"
         private const val KEY_OTA_REPO = "ota_github_repo_v1"
         private const val KEY_OTA_MANUAL_URL = "ota_manual_url_v1"
+        private const val KEY_OTA_LAST_CHECK = "ota_last_check_ms_v1"
+        private const val KEY_OTA_DISMISSED_VERSION = "ota_dismissed_version_v1"
         private const val KEY_HOLD_OK_DONE = "hold_ok_hint_completed_v1"
         private const val KEY_AUTO_NEXT = "playback_auto_next_v1"
         private const val KEY_DEFAULT_ASPECT = "playback_default_aspect_v1"

@@ -28,15 +28,21 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -45,7 +51,9 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +91,7 @@ import com.example.ui.components.SpriteSheetCache
 import com.example.ui.components.tvFocusGlow
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
+import com.example.ui.theme.LiveEmerald
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.LibraryRoute
 import com.example.ui.navigation.MoviesRoute
@@ -667,6 +676,117 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
             }
         }
 
+        val pendingRelease = otaState.latestRelease
+        val pendingApkUrl = pendingRelease?.apkDownloadUrl
+        val isPlayerDest = currentDest?.hasRoute(PlayerRoute::class) == true
+        val showUpdateBanner = pendingRelease != null &&
+            pendingRelease.hasUpdate &&
+            !pendingApkUrl.isNullOrBlank() &&
+            otaState.dismissedVersion != pendingRelease.version &&
+            !showSettingsDialog &&
+            !showAddLinksDialog &&
+            !isPlayerDest
+
+        if (showUpdateBanner && pendingRelease != null && !pendingApkUrl.isNullOrBlank()) {
+            val bottomOffset = if (isTopLevel && !useNavRail && !isTvWide) 92.dp else 24.dp
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = androidx.compose.ui.graphics.Color(0xF20B0D17),
+                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.50f)),
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(start = 16.dp, end = 16.dp, bottom = bottomOffset)
+                    .widthIn(max = 420.dp)
+                    .testTag("ota_update_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(LiveEmerald, CircleShape)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Update Available • ${pendingRelease.displayLabel}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = pendingRelease.releaseNotes
+                                    .replace(Regex("""[#*_`>~]+"""), "")
+                                    .replace(Regex("""\s+"""), " ")
+                                    .trim()
+                                    .ifBlank { "New playback improvements & stability fixes." },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { viewModel.downloadAndInstallApk(context, pendingRelease.apkDownloadUrl) },
+                            enabled = !otaState.downloading,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LiveEmerald,
+                                contentColor = androidx.compose.ui.graphics.Color(0xFF001F12)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("ota_banner_update_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (otaState.downloading) {
+                                    "Downloading ${otaState.downloadProgress}%…"
+                                } else {
+                                    "Update Now"
+                                },
+                                maxLines = 1
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { viewModel.dismissOtaBanner() },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, JuicyGlassBorder),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("ota_banner_dismiss_button")
+                        ) {
+                            Text(
+                                text = "Later",
+                                color = androidx.compose.ui.graphics.Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (showAddLinksDialog) {
             AddShowLinksDialog(
                 statuses = extractionStatuses,
@@ -691,7 +811,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 onDismiss = { viewModel.closeSettingsDialog() },
                 onRepoChange = { viewModel.updateOtaRepo(it) },
                 onManualUrlChange = { viewModel.updateOtaManualUrl(it) },
-                onCheckUpdates = { viewModel.checkForOtaUpdates() },
+                onCheckUpdates = { viewModel.checkForOtaUpdates(silent = false, force = true) },
                 onDownloadAndInstall = { url -> viewModel.downloadAndInstallApk(context, url) },
                 onResetOtaSource = { viewModel.resetOtaSource() },
                 onSyncAllCustom = { viewModel.syncAllCustomShows() },

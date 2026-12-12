@@ -9132,10 +9132,35 @@ function formatOneLineReleaseNotes(notes) {
   return cleaned || "New playback improvements, bug fixes & performance updates.";
 }
 
+function formatReleasePublishedAt(isoString) {
+  const raw = String(isoString || "").trim();
+  if (!raw) return "";
+  try {
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) return "";
+    return new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(dt);
+  } catch (_) {
+    return "";
+  }
+}
+
+function formatReleaseDisplayLabel(rel) {
+  if (!rel) return `v${APP_VERSION}`;
+  const cleanVer = String(rel.version || "0.0.0").replace(/^v/i, "");
+  const formattedTime = rel.publishedAtFormatted || formatReleasePublishedAt(rel.publishedAtIso);
+  return formattedTime ? `v${cleanVer} • ${formattedTime}` : `v${cleanVer}`;
+}
+
 function renderUpdateToastBanner() {
   if (!shouldShowUpdateBanner()) return "";
   const ota = state.ota;
   const rel = ota.latestRelease;
+  const releaseLabel = formatReleaseDisplayLabel(rel);
   const busy = Boolean(ota.applyingWebUpdate || ota.downloading);
   const busyLabel = ota.downloading
     ? `Downloading ${ota.downloadProgress}%...`
@@ -9146,7 +9171,7 @@ function renderUpdateToastBanner() {
       <div class="update-toast-header">
         <span class="update-toast-badge-dot" aria-hidden="true"></span>
         <div style="min-width:0; flex:1;">
-          <div class="update-toast-title tabular-nums">Update Available • v${escapeHtml(rel.version)}</div>
+          <div class="update-toast-title tabular-nums">Update Available • ${escapeHtml(releaseLabel)}</div>
           <div class="update-toast-notes">${escapeHtml(formatOneLineReleaseNotes(rel.notes))}</div>
         </div>
       </div>
@@ -9220,8 +9245,12 @@ function renderSettingsDrawer() {
           ? `
         <div style="padding:12px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <span style="font-size:13.5px; font-weight:700; color:#fff;" class="tabular-nums">
-              ${rel.hasUpdate ? `Update Available: v${escapeHtml(rel.version)}` : `Up to date (v${escapeHtml(rel.version)})`}
+            <span style="font-size:13.5px; font-weight:700; color:${rel.hasUpdate ? "#34d399" : "#fff"};" class="tabular-nums">
+              ${
+                rel.hasUpdate
+                  ? `Update Available • ${escapeHtml(formatReleaseDisplayLabel(rel))}`
+                  : `You're up to date (${escapeHtml(formatReleaseDisplayLabel(rel))})`
+              }
             </span>
           </div>
           ${
@@ -9377,10 +9406,13 @@ function renderSettingsDrawer() {
                     ? `
                   <div style="padding:12px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); display:flex; flex-direction:column; gap:8px;">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                      <span style="font-size:13.5px; font-weight:700; color:#fff;" class="tabular-nums">
-                        ${rel.hasUpdate ? `Update Available: v${escapeHtml(rel.version)}` : `Up to date (v${escapeHtml(rel.version)})`}
+                      <span style="font-size:13.5px; font-weight:700; color:${rel.hasUpdate ? "#34d399" : "#fff"};" class="tabular-nums">
+                        ${
+                          rel.hasUpdate
+                            ? `Update Available • ${escapeHtml(formatReleaseDisplayLabel(rel))}`
+                            : `You're up to date (${escapeHtml(formatReleaseDisplayLabel(rel))})`
+                        }
                       </span>
-                      ${rel.apkName ? `<span class="section-badge">${escapeHtml(rel.apkName)}</span>` : ""}
                     </div>
                     ${
                       rel.notes
@@ -9388,18 +9420,18 @@ function renderSettingsDrawer() {
                         : ""
                     }
                     ${
-                      rel.apkUrl
+                      rel.hasUpdate && rel.apkUrl
                         ? `
                       <button
                         class="pill-action-btn"
-                        style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.7); color:#fff;"
+                        style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.7); color:#fff; justify-content:center;"
                         data-focusable="true"
                         data-focus-row="settings-row-2"
                         data-focus-id="settings-download-update-btn"
                         onclick="window.__applyAppUpdate()"
                       >
                         ${ICONS.download}
-                        <span>${ota.downloading ? `Downloading ${ota.downloadProgress}%...` : "Download & Install Update"}</span>
+                        <span>${ota.downloading ? `Downloading ${ota.downloadProgress}%...` : "Update Now"}</span>
                       </button>
                     `
                         : ""
@@ -9728,31 +9760,66 @@ async function checkForOtaUpdates({ silent = false, force = false } = {}) {
       localStorage.setItem(OTA_LAST_CHECK_KEY, String(Date.now()));
     } catch (_) {}
 
+    let data = null;
     const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
       headers: { Accept: "application/vnd.github+json" },
     });
-    if (!resp.ok) throw new Error(`GitHub API HTTP ${resp.status}`);
-    const data = await resp.json();
-    const version = String(data.tag_name || data.name || "0.0.0").replace(/^v/i, "");
+    if (resp.ok) {
+      data = await resp.json();
+    } else if (resp.status === 404) {
+      const listResp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, {
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (listResp.ok) {
+        const list = await listResp.json();
+        if (Array.isArray(list)) {
+          data =
+            list.find(
+              (r) =>
+                !r?.draft &&
+                Array.isArray(r?.assets) &&
+                r.assets.some((a) => /\.apk$/i.test(String(a?.name || "")))
+            ) ||
+            list.find((r) => !r?.draft) ||
+            null;
+        }
+      }
+      if (!data) {
+        throw new Error("No published releases found yet.");
+      }
+    } else {
+      throw new Error(`GitHub API HTTP ${resp.status}`);
+    }
+
+    const version = String(data.tag_name || data.name || "0.0.0").replace(/^v/i, "").trim();
     const assets = Array.isArray(data.assets) ? data.assets : [];
-    const apkAsset = assets.find((a) => /\.apk$/i.test(String(a.name || ""))) || null;
+    const apkAsset =
+      assets.find((a) => /^rasagulla.*\.apk$/i.test(String(a.name || ""))) ||
+      assets.find((a) => /\.apk$/i.test(String(a.name || ""))) ||
+      null;
+    const publishedAtIso = String(data.published_at || data.created_at || "").trim();
+    const publishedAtFormatted = formatReleasePublishedAt(publishedAtIso);
     const hasUpdate = compareSemver(version, APP_VERSION) > 0;
-    state.ota.latestRelease = {
+    const releaseObj = {
       version,
       hasUpdate,
       notes: String(data.body || "").slice(0, 600),
       apkUrl: apkAsset ? apkAsset.browser_download_url : "",
       apkName: apkAsset ? apkAsset.name : "",
+      publishedAtIso,
+      publishedAtFormatted,
       htmlUrl: data.html_url || "",
     };
+    state.ota.latestRelease = releaseObj;
+    const releaseLabel = formatReleaseDisplayLabel(releaseObj);
     if (hasUpdate) {
       state.ota.statusText = isNativePlatformRuntime()
         ? apkAsset
-          ? `Version v${version} is ready to download and install.`
-          : `Version v${version} found, but no .apk asset was attached.`
-        : `Version v${version} is ready to install.`;
+          ? `Update Available: ${releaseLabel}`
+          : `Update ${releaseLabel} found, but no .apk asset was attached.`
+        : `Update Available: ${releaseLabel}`;
     } else if (!silent) {
-      state.ota.statusText = `You are running the latest version (v${APP_VERSION}).`;
+      state.ota.statusText = `You're up to date (v${APP_VERSION}).`;
     }
   } catch (err) {
     if (!silent) {
