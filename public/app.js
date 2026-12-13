@@ -2344,8 +2344,8 @@ function renderSleekTopBar() {
 
         <button
           class="icon-glass-btn"
-          title="${hasPendingAppUpdate() ? `Settings • Update v${escapeAttr(state.ota.latestRelease.version)} Available` : "Settings & App Updates"}"
-          aria-label="Settings & App Updates"
+          title="${hasPendingAppUpdate() ? `Settings • Update v${escapeAttr(state.ota.latestRelease.version)} Available` : isWebPlatformRuntime() ? "Settings" : "Settings & App Updates"}"
+          aria-label="${isWebPlatformRuntime() ? "Settings" : "Settings & App Updates"}"
           data-focusable
           data-focus-row="row-top-bar"
           data-focus-id="top-settings-btn"
@@ -8177,7 +8177,7 @@ function setupSpatialDpadNavigation() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       flushActiveWatchProgress();
-    } else if (document.visibilityState === "visible") {
+    } else if (document.visibilityState === "visible" && isNativePlatformRuntime()) {
       checkForOtaUpdates({ silent: true, force: false });
     }
   });
@@ -9562,6 +9562,7 @@ function compareSemver(a, b) {
 }
 
 function hasPendingAppUpdate() {
+  if (!isNativePlatformRuntime()) return false;
   return Boolean(state.ota?.latestRelease?.hasUpdate && state.ota?.latestRelease?.version);
 }
 
@@ -9690,77 +9691,6 @@ function renderSettingsDrawer() {
     state.defaultAspectMode === "fill" ? "Fill" : state.defaultAspectMode === "zoom" ? "Zoom" : "Fit";
 
   const webMode = isWebPlatformRuntime();
-  const busyUpdate = Boolean(ota.applyingWebUpdate || ota.downloading);
-
-  const webUpdateCardHtml = `
-    <div class="settings-section-card">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-        <div style="font-size:15px; font-weight:700; color:#fff;">App Updates (OTA)</div>
-        <span class="settings-version-pill tabular-nums">v${escapeHtml(APP_VERSION)}</span>
-      </div>
-
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button
-          class="pill-action-btn live-pill"
-          style="flex:1; justify-content:center;"
-          data-focusable="true"
-          data-focus-row="settings-row-1"
-          data-focus-id="settings-check-updates-btn"
-          onclick="window.__checkForOtaUpdates()"
-        >
-          ${ICONS.refresh}
-          <span>${ota.checking ? "Checking..." : "Check for Updates"}</span>
-        </button>
-      </div>
-
-      ${
-        ota.statusText
-          ? `<div style="font-size:12.5px; color:#e2e8f0; line-height:1.45;">${escapeHtml(ota.statusText)}</div>`
-          : ""
-      }
-
-      ${
-        rel
-          ? `
-        <div style="padding:12px; border-radius:14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); display:flex; flex-direction:column; gap:8px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <span style="font-size:13.5px; font-weight:700; color:${rel.hasUpdate ? "#34d399" : "#fff"};" class="tabular-nums">
-              ${
-                rel.hasUpdate
-                  ? `Update Available • ${escapeHtml(formatReleaseDisplayLabel(rel))}`
-                  : `You're up to date (${escapeHtml(formatReleaseDisplayLabel(rel))})`
-              }
-            </span>
-          </div>
-          ${
-            rel.notes
-              ? `<div style="font-size:12px; color:var(--text-secondary); max-height:84px; overflow-y:auto; white-space:pre-line;">${escapeHtml(rel.notes)}</div>`
-              : ""
-          }
-          ${
-            rel.hasUpdate
-              ? `
-            <button
-              class="pill-action-btn"
-              style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.7); color:#fff; justify-content:center;"
-              data-focusable="true"
-              data-focus-row="settings-row-2"
-              data-focus-id="settings-download-update-btn"
-              onclick="window.__applyAppUpdate()"
-              ${busyUpdate ? "disabled" : ""}
-            >
-              ${ICONS.download}
-              <span>${busyUpdate ? `Updating to v${escapeHtml(rel.version)}...` : "Update Now"}</span>
-            </button>
-          `
-              : ""
-          }
-        </div>
-      `
-          : ""
-      }
-    </div>
-  `;
 
   return `
     <div class="settings-drawer-backdrop" onclick="if(event.target===this) window.__closeSettingsDrawer()">
@@ -9785,12 +9715,11 @@ function renderSettingsDrawer() {
         </div>
 
         <div class="settings-grid-2col">
-          <!-- Left Column: App Updates OTA (Web + Native) & Consumer Shortcuts (Web) -->
+          <!-- Left Column: Playback Shortcuts (Web) or App Updates OTA (Native APK only) -->
           <div class="settings-col">
             ${
               webMode
                 ? `
-              ${webUpdateCardHtml}
               <div class="settings-section-card settings-card-fill">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
                   <div style="font-size:15px; font-weight:700; color:#fff;">Playback Controls &amp; Shortcuts</div>
@@ -10223,6 +10152,7 @@ window.__resetOtaSource = function () {
 };
 
 async function checkForOtaUpdates({ silent = false, force = false } = {}) {
+  if (!isNativePlatformRuntime()) return;
   if (state.ota.checking) return;
   if (!force) {
     try {
@@ -10354,52 +10284,17 @@ window.__dismissUpdateBanner = function () {
 };
 
 window.__applyAppUpdate = async function () {
+  if (!isNativePlatformRuntime()) return;
   const rel = state.ota?.latestRelease;
   const targetVer = String(rel?.version || "latest");
 
-  if (isNativePlatformRuntime()) {
-    if (rel?.apkUrl) {
-      return window.__downloadAndInstallApk(
-        rel.apkUrl,
-        rel.apkName || `Rasagulla-v${targetVer}.apk`
-      );
-    }
-    showToast("No APK asset attached to this release — use Manual Update URL");
-    return;
+  if (rel?.apkUrl) {
+    return window.__downloadAndInstallApk(
+      rel.apkUrl,
+      rel.apkName || `Rasagulla-v${targetVer}.apk`
+    );
   }
-
-  if (state.ota.applyingWebUpdate) return;
-  state.ota.applyingWebUpdate = true;
-  state.ota.statusText = `Updating to v${targetVer}...`;
-  showToast(`Updating to v${targetVer}...`);
-  renderApp();
-
-  try {
-    if ("serviceWorker" in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(
-        regs.map(async (reg) => {
-          try {
-            await reg.update();
-          } catch (_) {}
-          try {
-            if (reg.waiting) {
-              reg.waiting.postMessage({ type: "SKIP_WAITING" });
-            }
-          } catch (_) {}
-        })
-      );
-    }
-    if (typeof caches !== "undefined" && typeof caches.keys === "function") {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
-    }
-  } catch (_) {}
-
-  const nextUrl = new URL(window.location.href);
-  nextUrl.searchParams.set("_updated", targetVer);
-  nextUrl.searchParams.set("t", String(Date.now()));
-  window.location.replace(nextUrl.toString());
+  showToast("No APK asset attached to this release — use Manual Update URL");
 };
 
 window.__downloadAndInstallApk = async function (apkUrl, filename = "Rasagulla-Update.apk") {
