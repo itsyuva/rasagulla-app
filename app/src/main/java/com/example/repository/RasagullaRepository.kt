@@ -167,7 +167,9 @@ class RasagullaRepository {
     suspend fun resolveStreamsForProvider(
         showTitle: String,
         episodeTitle: String,
-        provider: TvSourceProvider
+        provider: TvSourceProvider,
+        excludedCanonicalKeys: Set<String> = emptySet(),
+        excludedHosts: Set<String> = emptySet()
     ): List<StreamSource> = withContext(Dispatchers.IO) {
         val matchingShow = getCatalogShows().firstOrNull {
             !it.isLive && (it.title.equals(showTitle, ignoreCase = true) ||
@@ -223,7 +225,10 @@ class RasagullaRepository {
 
         // Only search if the category page didn't yield a verified episode for this show
         if (candidatePages.isEmpty()) {
-            val cleanQuery = "${matchingShow?.title ?: showTitle} ${dateMatch.ifBlank { dayNum?.let { "Day $it" } ?: "" }}"
+            val suffix = dateMatch
+                .ifBlank { dayNum?.let { "Day $it" } ?: "" }
+                .ifBlank { epNum?.let { "Episode $it" } ?: "" }
+            val cleanQuery = "${matchingShow?.title ?: showTitle} $suffix"
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .take(48)
@@ -239,21 +244,34 @@ class RasagullaRepository {
                     val doc = Jsoup.parse(searchHtml, searchUrl)
                     parseEpisodesFromDocument(doc, showTitle, matchingShow?.channel ?: "Tamil TV", "")
                         .filter { titleMatchesShow("${it.title} ${it.url}") }
-                        .take(2)
+                        .take(3)
                         .forEach { if (it.url !in candidatePages) candidatePages.add(it.url) }
                 }
             }
         }
 
+        val collected = mutableListOf<StreamSource>()
+        val seenKeys = excludedCanonicalKeys.toMutableSet()
+
         for (epUrl in candidatePages.distinct()) {
             val result = universalExtractor.resolveUniversalStreams(epUrl)
-            if (result.sources.isNotEmpty()) {
-                return@withContext result.sources.map { src ->
-                    src.copy(label = "${provider.shortLabel} • ${src.label}")
-                }
+            val fresh = result.sources.filter { src ->
+                val canonical = UniversalExtractor.canonicalStreamKey(src.url)
+                val baseHost = UniversalExtractor.normalizedBaseHost(src.url)
+                canonical !in excludedCanonicalKeys &&
+                    (baseHost.isBlank() || baseHost !in excludedHosts) &&
+                    seenKeys.add(canonical)
+            }
+            if (fresh.isNotEmpty()) {
+                collected.addAll(
+                    fresh.map { src ->
+                        src.copy(label = "${provider.shortLabel} • ${src.label}")
+                    }
+                )
+                if (collected.any { it.isDirectVideo }) break
             }
         }
-        emptyList()
+        collected
     }
 
     suspend fun extractUniversalLink(
@@ -522,21 +540,36 @@ class RasagullaRepository {
             presetStreams = presetStreams,
             onStage = onStage
         )
-        val found = result.sources.toMutableList()
+        val found = mutableListOf<StreamSource>()
+        val seenKeys = mutableSetOf<String>()
+        result.sources.forEach { src ->
+            if (seenKeys.add(UniversalExtractor.canonicalStreamKey(src.url))) {
+                found.add(src)
+            }
+        }
 
-        if (found.none { it.isDirectVideo } && episodeTitle.isNotBlank() && !universalExtractor.isKnownEmbedHost(pageUrl)) {
+        val directStreams = found.filter { it.isDirectVideo }
+        val onlyThrottledDirect = directStreams.isNotEmpty() &&
+            directStreams.all { UniversalExtractor.isThrottledOrUnreliableCdn(it.url) }
+
+        if ((directStreams.isEmpty() || onlyThrottledDirect) &&
+            episodeTitle.isNotBlank() &&
+            !universalExtractor.isKnownEmbedHost(pageUrl)
+        ) {
             onStage?.invoke(StreamExtractionStage.SWITCHING_BACKUP)
-            val altStreams = probeAlternatePortals(episodeTitle)
+            val altStreams = probeAlternatePortals(episodeTitle, pageUrl)
             if (altStreams.isNotEmpty()) {
-                val seen = found.map { it.url }.toMutableSet()
                 altStreams.forEach { src ->
-                    if (seen.add(src.url)) found.add(src)
+                    if (seenKeys.add(UniversalExtractor.canonicalStreamKey(src.url))) {
+                        found.add(src)
+                    }
                 }
             }
         }
 
-        found.sortedWith(
+        val baseSorted = found.sortedWith(
             compareByDescending<StreamSource> { it.isDirectVideo }
+                .thenBy { UniversalExtractor.isThrottledOrUnreliableCdn(it.url) }
                 .thenBy {
                     when (it.role) {
                         PlayerEngineRole.PRIMARY_JW -> 0
@@ -545,14 +578,26 @@ class RasagullaRepository {
                     }
                 }
         )
+        // Re-rank merged direct streams (primary + alternate portals) by verified segment speed
+        // so fast Playallu/VibrantPulseLab/Vimeo/BunnyCDN streams ALWAYS win #1 over throttled CDNs.
+        if (baseSorted.count { it.isDirectVideo } > 1) {
+            universalExtractor.rankDirectStreamsBySpeed(baseSorted)
+        } else {
+            baseSorted
+        }
     }
 
-    private suspend fun probeAlternatePortals(episodeTitle: String): List<StreamSource> = coroutineScope {
+    private suspend fun probeAlternatePortals(
+        episodeTitle: String,
+        originPageUrl: String = ""
+    ): List<StreamSource> = coroutineScope {
         val query = episodeTitle
             .replace(RX_ALT_QUERY_NOISE, "")
+            .replace(Regex("""\bS\d+\s*Ep\s*\d+\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
             .trim()
             .take(45)
-        if (query.length < 5) return@coroutineScope emptyList()
+        if (query.length < 4) return@coroutineScope emptyList()
 
         val stopWords = setOf(
             "the", "and", "for", "with", "from", "watch", "online", "full", "episode",
@@ -572,6 +617,7 @@ class RasagullaRepository {
         val epNum = Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?(\d{1,4})\b""", RegexOption.IGNORE_CASE)
             .find(episodeTitle)?.groupValues?.get(1)
         val dateMatch = extractDateFromTitle(episodeTitle)
+        val originHost = hostName(originPageUrl).lowercase()
 
         fun matchesStrictly(candidateTitle: String, candidateUrl: String): Boolean {
             val hay = "$candidateTitle $candidateUrl".lowercase().replace("/", "-")
@@ -579,10 +625,22 @@ class RasagullaRepository {
             val matchedWords = requiredWords.count { hay.contains(it) }
             if (matchedWords < minWords) return false
             if (!dayNum.isNullOrBlank()) {
-                return Regex("""\bday\s*[-_]?0*$dayNum\b""").containsMatchIn(hay)
+                if (Regex("""\bday\s*[-_]?0*$dayNum\b""").containsMatchIn(hay)) return true
+                // Fallback when portal uses date instead of Day number
+                if (dateMatch.isNotBlank() && hay.contains(dateMatch.lowercase())) return true
+                return false
             }
             if (!epNum.isNullOrBlank()) {
-                return Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?0*$epNum\b""").containsMatchIn(hay)
+                if (Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?0*$epNum\b""").containsMatchIn(hay)) return true
+                if (dateMatch.isNotBlank() && hay.contains(dateMatch.lowercase())) return true
+                // Arivumani titles daily shows by date (e.g. "Tamizha Tamizha S3 | 13-12-2026") without Ep#;
+                // accept only when date matches or candidate has no conflicting episode number.
+                if (candidateUrl.contains("arivumani.net", ignoreCase = true) &&
+                    !Regex("""\bep(?:isode)?\s*[-_]?\d+\b""").containsMatchIn(hay)
+                ) {
+                    return true
+                }
+                return false
             }
             if (dateMatch.isNotBlank()) {
                 return hay.contains(dateMatch.lowercase())
@@ -591,18 +649,23 @@ class RasagullaRepository {
         }
 
         val encoded = URLEncoder.encode(query, "UTF-8")
+        // Prioritize Arivumani (Playallu direct 720p HD) first when probing alternate portals
         val portals = listOf(
+            "https://arivumani.net/?s=$encoded",
             "https://tamilsiragu.com/?s=$encoded",
-            "https://www.tamildhool.tech/?s=$encoded",
-            "https://arivumani.net/?s=$encoded"
-        )
+            "https://www.tamildhool.tech/?s=$encoded"
+        ).filterNot { originHost.isNotBlank() && it.contains(originHost, ignoreCase = true) }
 
-        // Probe all 3 backup portals in parallel, accepting ONLY strictly verified episode matches
+        // Probe backup portals in parallel, collecting ALL verified direct streams deduplicated by canonical key
         val results = portals.map { searchUrl ->
             async(Dispatchers.IO) {
                 val searchHtml = fetchHtml(searchUrl) ?: return@async emptyList<StreamSource>()
                 val doc = Jsoup.parse(searchHtml, searchUrl)
-                val matchingPostUrl = doc.select("article h2 a, article h3 a, .entry-title a, .post-title a")
+                val scopedRoot = (doc.selectFirst("main, #primary, #main, .site-main, .content-area, #content")
+                    ?: doc.body()
+                    ?: doc).clone()
+                scopedRoot.select("aside, #sidebar, .sidebar, .widget, .widget-area, footer, #footer, nav").remove()
+                val matchingPostUrl = scopedRoot.select("article h2 a, article h3 a, .entry-title a, .post-title a, h2 a, h3 a")
                     .asSequence()
                     .mapNotNull { link ->
                         val href = link.absUrl("href").trim()
@@ -622,7 +685,14 @@ class RasagullaRepository {
             }
         }.awaitAll()
 
-        results.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val merged = mutableListOf<StreamSource>()
+        val seen = mutableSetOf<String>()
+        results.flatten().forEach { src ->
+            if (seen.add(UniversalExtractor.canonicalStreamKey(src.url))) {
+                merged.add(src)
+            }
+        }
+        merged
     }
 
     private fun putHtmlCache(key: String, html: String) {

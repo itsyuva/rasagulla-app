@@ -603,6 +603,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         showTitle: String,
         episodeTitle: String,
         provider: TvSourceProvider,
+        excludedCanonicalKeys: Set<String> = emptySet(),
+        excludedHosts: Set<String> = emptySet(),
         onResult: ((Boolean, String) -> Unit)? = null
     ) {
         libraryStore.setSelectedTvSource(provider)
@@ -616,13 +618,15 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
                 val streams = repository.resolveStreamsForProvider(
                     showTitle = showTitle,
                     episodeTitle = episodeTitle,
-                    provider = provider
+                    provider = provider,
+                    excludedCanonicalKeys = excludedCanonicalKeys,
+                    excludedHosts = excludedHosts
                 )
                 if (streams.isNotEmpty()) {
                     _streamResolveState.value = StreamResolveState.Ready(streams)
                     onResult?.invoke(true, "Switched to ${provider.shortLabel}")
                 } else {
-                    onResult?.invoke(false, "No episode match found on ${provider.shortLabel}")
+                    onResult?.invoke(false, "No distinct working stream on ${provider.shortLabel}")
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce

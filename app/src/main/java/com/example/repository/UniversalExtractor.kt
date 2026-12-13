@@ -12,13 +12,20 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.URI
 import java.net.URLDecoder
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Rasagulla Universal 5-Stage Show & Stream Extractor (Android / OkHttp).
@@ -92,7 +99,19 @@ class UniversalExtractor(
         private val TAMILGUN_PORTAL_PATTERN =
             Regex("""tamilgun\.(?:now|tv|org|com|net|in)""", RegexOption.IGNORE_CASE)
 
-        private const val MIRROR_PROBE_TIMEOUT_MS = 2_500L
+        private const val MIRROR_PROBE_TIMEOUT_MS = 3_500L
+
+        private val PLAYALLU_IDFILE_KEY = "jcLycoRJT6OWjoWspgLMOZwS3aSS0lEn"
+        private val PLAYALLU_IDUSER_KEY = "PZZ3J3LDbLT0GY7qSA5wW5vchqgpO36O"
+        private val PLAYALLU_PAYLOAD_KEY = "vlVbUQhkOhoSfyteyzGeeDzU0BHoeTyZ"
+        private val PLAYALLU_SIGN_SECRET = "KRWN3AdgmxEMcd2vLN1ju9qKe8Feco5h"
+        private val PLAYALLU_RESPONSE_KEY = "oJwmvmVBajMaRCTklxbfjavpQO7SZpsL"
+
+        private val THROTTLED_CDN_PATTERNS = listOf(
+            "acek-cdn.com",
+            "dramiyos-cdn.com",
+            "tamilgun.space"
+        )
 
         private val GENERIC_TITLES = setOf(
             "", "loading", "loading...", "untitled", "video", "watch", "embed",
@@ -113,8 +132,142 @@ class UniversalExtractor(
             Regex("""<video[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE)
         )
         private val RX_DIRECT_MEDIA_SCAN = Regex("""https?://[^\s"'<>\\`]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^\s"'<>\\`]*)?""", RegexOption.IGNORE_CASE)
-        private val RX_HLS_PATH_SCAN = Regex("""https?://[^\s"'<>\\`]+/hls/[a-zA-Z0-9_=\-!+/]{8,}[^\s"'<>\\`]*""", RegexOption.IGNORE_CASE)
+        private val RX_HLS_PATH_SCAN = Regex("""https?://[^\s"'<>\\`]+/(?:hls|m3u8)/[a-zA-Z0-9_=\-!+/]{8,}[^\s"'<>\\`]*""", RegexOption.IGNORE_CASE)
         private val RX_ATOB_CALL = Regex("""atob\(\s*["']([A-Za-z0-9+/=]{16,})["']\s*\)""")
+
+        /**
+         * Returns true when a URL serves an HLS manifest (including tokenized endpoints like
+         * Playallu's `m3u8-play-*.playallu.xyz/m3u8/tp1-tsv1/...` that omit the `.m3u8` suffix).
+         */
+        fun isHlsStreamUrl(url: String): Boolean {
+            val lower = url.trim().lowercase()
+            return lower.contains(".m3u8") || lower.contains("/m3u8/") || lower.contains("/hls/")
+        }
+
+        fun isThrottledOrUnreliableCdn(url: String): Boolean {
+            val lower = url.trim().lowercase()
+            return THROTTLED_CDN_PATTERNS.any { lower.contains(it) }
+        }
+
+        /**
+         * Normalizes randomized CDN edge subdomains (e.g. `hgc0uswxhnn8.acek-cdn.com` -> `acek-cdn.com`,
+         * `s12.dramiyos-cdn.com` -> `dramiyos-cdn.com`, `m3u8-play-151024.playallu.xyz` -> `playallu.xyz`)
+         * to their root domain so dead-host deduplication works across provider switches.
+         */
+        fun normalizedBaseHost(url: String): String {
+            val rawHost = runCatching { URI(url.trim()).host?.lowercase()?.removePrefix("www.") }
+                .getOrNull()
+                .orEmpty()
+            if (rawHost.isBlank()) return ""
+            val parts = rawHost.split('.').filter { it.isNotBlank() }
+            if (parts.size <= 2) return rawHost
+            val lastTwo = parts.takeLast(2).joinToString(".")
+            val multiPartTlds = setOf("co.uk", "co.in", "com.au", "com.br", "org.uk", "net.in")
+            return if (lastTwo in multiPartTlds && parts.size >= 3) {
+                parts.takeLast(3).joinToString(".")
+            } else {
+                lastTwo
+            }
+        }
+
+        /**
+         * Canonical stream identity key stripping ephemeral signed tokens (`?t=...&s=...&e=...`)
+         * and randomized edge subdomains so two providers pointing to the same dead host/video
+         * (e.g. TamilDhool + TamilSiragu both resolving to `*.acek-cdn.com/.../l03lknz5v3g7_n/master.m3u8`)
+         * are deterministically recognized as the EXACT same stream.
+         */
+        fun canonicalStreamKey(url: String): String {
+            val trimmed = url.trim()
+            return runCatching {
+                val uri = URI(trimmed)
+                val baseHost = normalizedBaseHost(trimmed).ifBlank { uri.host?.lowercase().orEmpty() }
+                val rawPath = uri.path.orEmpty().lowercase().trimEnd('/')
+                // For Playallu tokenized HLS URLs (/m3u8/tp1-tsv1/<userId>/<fileId>/<enc>/<exp>/<sig>),
+                // the stable identity is baseHost + userId + fileId.
+                val playalluMatch = Regex("""^/m3u8/[^/]+/([a-f0-9]+)/([a-f0-9]+)""").find(rawPath)
+                if (playalluMatch != null) {
+                    return@runCatching "$baseHost/playallu/${playalluMatch.groupValues[1]}/${playalluMatch.groupValues[2]}"
+                }
+                // Preserve non-token identity query params if present (e.g. video_id, v, id)
+                val query = uri.rawQuery.orEmpty()
+                val stableParams = query.split('&')
+                    .filter { part ->
+                        val k = part.substringBefore('=').lowercase()
+                        k in setOf("v", "id", "video_id", "vid", "video", "h")
+                    }
+                    .sorted()
+                    .joinToString("&")
+                if (stableParams.isNotBlank()) "$baseHost$rawPath?$stableParams" else "$baseHost$rawPath"
+            }.getOrDefault(trimmed.substringBefore('?').lowercase())
+        }
+
+        internal fun hexToBytes(hex: String): ByteArray {
+            val clean = hex.trim()
+            val len = clean.length / 2
+            val out = ByteArray(len)
+            for (i in 0 until len) {
+                out[i] = ((Character.digit(clean[i * 2], 16) shl 4) + Character.digit(clean[i * 2 + 1], 16)).toByte()
+            }
+            return out
+        }
+
+        internal fun bytesToHex(bytes: ByteArray): String {
+            val sb = StringBuilder(bytes.size * 2)
+            for (b in bytes) {
+                sb.append(String.format("%02x", b))
+            }
+            return sb.toString()
+        }
+
+        internal fun md5Hex(input: String): String {
+            val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+            return bytesToHex(digest)
+        }
+
+        private fun evpBytesToKey(password: ByteArray, salt: ByteArray): Pair<ByteArray, ByteArray> {
+            val derived = ByteArray(48)
+            var prev = ByteArray(0)
+            var offset = 0
+            val md5 = MessageDigest.getInstance("MD5")
+            while (offset < 48) {
+                md5.reset()
+                if (prev.isNotEmpty()) md5.update(prev)
+                md5.update(password)
+                md5.update(salt)
+                prev = md5.digest()
+                val toCopy = minOf(prev.size, 48 - offset)
+                System.arraycopy(prev, 0, derived, offset, toCopy)
+                offset += toCopy
+            }
+            return derived.copyOfRange(0, 32) to derived.copyOfRange(32, 48)
+        }
+
+        internal fun opensslAesDecryptHex(cipherHex: String, passphrase: String): String? = runCatching {
+            val raw = hexToBytes(cipherHex)
+            if (raw.size <= 16) return@runCatching null
+            val header = String(raw, 0, 8, Charsets.US_ASCII)
+            if (header != "Salted__") return@runCatching null
+            val salt = raw.copyOfRange(8, 16)
+            val ct = raw.copyOfRange(16, raw.size)
+            val (key, iv) = evpBytesToKey(passphrase.toByteArray(Charsets.UTF_8), salt)
+            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrNull()
+
+        internal fun opensslAesEncryptHex(plaintext: String, passphrase: String): String {
+            val salt = ByteArray(8).also { SecureRandom().nextBytes(it) }
+            val (key, iv) = evpBytesToKey(passphrase.toByteArray(Charsets.UTF_8), salt)
+            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+            val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            val header = "Salted__".toByteArray(Charsets.US_ASCII)
+            val out = ByteArray(header.size + salt.size + encrypted.size)
+            System.arraycopy(header, 0, out, 0, header.size)
+            System.arraycopy(salt, 0, out, header.size, salt.size)
+            System.arraycopy(encrypted, 0, out, header.size + salt.size, encrypted.size)
+            return bytesToHex(out)
+        }
     }
 
     data class UniversalStreamResult(
@@ -150,7 +303,7 @@ class UniversalExtractor(
         .build()
 
     fun isDirectMediaUrl(url: String): Boolean =
-        Regex("""(?:\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])|/hls/[a-zA-Z0-9_=\-!+/]{8,})""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
+        Regex("""(?:\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])|/(?:hls|m3u8)/[a-zA-Z0-9_=\-!+/]{8,})""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
 
     fun isIptvPlaylistUrl(url: String): Boolean =
         Regex("""\.m3u8?(?:$|[?#&])""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
@@ -728,56 +881,144 @@ class UniversalExtractor(
 
     private data class MirrorProbeResult(
         val latencyMs: Long,
-        val httpCode: Int
+        val httpCode: Int,
+        val segmentVerified: Boolean = false
     ) {
         val isReachable: Boolean get() = httpCode in 200..399 && latencyMs < Long.MAX_VALUE
         val isDefinitivelyDead: Boolean get() = httpCode in listOf(403, 404, 410, 451)
     }
 
+    private fun buildProbeRequest(url: String, headers: Map<String, String>, rangeHeader: String? = null): Request {
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("User-Agent", headers["User-Agent"]?.takeIf { it.isNotBlank() } ?: DESKTOP_USER_AGENT)
+            .get()
+        if (!rangeHeader.isNullOrBlank()) {
+            reqBuilder.header("Range", rangeHeader)
+        }
+        headers["Referer"]?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Referer", it) }
+        headers["Origin"]?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("Origin", it) }
+        return reqBuilder.build()
+    }
+
     /**
-     * Fast 2.5s Range probe to measure mirror reachability, HTTP status, and real CDN latency.
+     * Deep 3.5s stream probe:
+     * - For HLS manifests (.m3u8 / /m3u8/), downloads the manifest, resolves 1 hop from master -> media playlist,
+     *   and downloads the first 32KB of the FIRST ACTUAL MEDIA SEGMENT to prove video bytes are reachable
+     *   and measure real segment throughput (catches dead 403/throttled `acek-cdn.com` segments even when
+     *   `master.m3u8` returns HTTP 200!).
+     * - For progressive MP4/MKV/WEBM, fetches a 32KB byte-range sample and verifies non-HTML bytes.
      */
     private fun probeStream(source: StreamSource): MirrorProbeResult {
         val start = System.nanoTime()
         return runCatching {
-            val reqBuilder = Request.Builder()
-                .url(source.url)
-                .header("User-Agent", DESKTOP_USER_AGENT)
-                .header("Range", "bytes=0-32767")
-                .get()
-            source.requestHeaders["Referer"]?.takeIf { it.isNotBlank() }?.let {
-                reqBuilder.header("Referer", it)
-            }
-            source.requestHeaders["Origin"]?.takeIf { it.isNotBlank() }?.let {
-                reqBuilder.header("Origin", it)
-            }
-            probeClient.newCall(reqBuilder.build()).execute().use { resp ->
-                val code = resp.code
-                if (code in 200..399) {
-                    // Read a small sample so slow/throttled hosts accurately show higher latency
-                    resp.body?.byteStream()?.use { stream ->
-                        val buf = ByteArray(8192)
-                        stream.read(buf)
+            val isHls = isHlsStreamUrl(source.url)
+            if (isHls) {
+                val manifestResp = probeClient.newCall(buildProbeRequest(source.url, source.requestHeaders)).execute()
+                val manifestCode = manifestResp.code
+                val manifestBody = manifestResp.use { resp ->
+                    if (resp.code !in 200..399) return@runCatching MirrorProbeResult(Long.MAX_VALUE, resp.code, false)
+                    resp.body?.string().orEmpty().take(96_000)
+                }
+                if (!manifestBody.contains("#EXTM3U", ignoreCase = true)) {
+                    return@runCatching MirrorProbeResult(Long.MAX_VALUE, 404, false)
+                }
+
+                // If master playlist, hop to first variant playlist
+                var mediaPlaylistUrl = source.url
+                var mediaPlaylistBody = manifestBody
+                if (manifestBody.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
+                    val variantRel = manifestBody.lineSequence()
+                        .map { it.trim() }
+                        .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                    if (!variantRel.isNullOrBlank()) {
+                        val variantAbs = normalizeUrl(variantRel, source.url)
+                        if (variantAbs.startsWith("http")) {
+                            val varResp = probeClient.newCall(buildProbeRequest(variantAbs, source.requestHeaders)).execute()
+                            val varBody = varResp.use { resp ->
+                                if (resp.code !in 200..399) {
+                                    return@runCatching MirrorProbeResult(Long.MAX_VALUE, resp.code, false)
+                                }
+                                resp.body?.string().orEmpty().take(96_000)
+                            }
+                            if (varBody.contains("#EXTM3U", ignoreCase = true)) {
+                                mediaPlaylistUrl = variantAbs
+                                mediaPlaylistBody = varBody
+                            }
+                        }
                     }
-                    val elapsed = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
-                    MirrorProbeResult(elapsed, code)
-                } else {
-                    MirrorProbeResult(Long.MAX_VALUE, code)
+                }
+
+                // Extract first real media segment URL and verify actual bytes download!
+                val firstSegRel = mediaPlaylistBody.lineSequence()
+                    .map { it.trim() }
+                    .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                if (!firstSegRel.isNullOrBlank()) {
+                    val firstSegAbs = normalizeUrl(firstSegRel, mediaPlaylistUrl)
+                    if (firstSegAbs.startsWith("http")) {
+                        probeClient.newCall(buildProbeRequest(firstSegAbs, source.requestHeaders, "bytes=0-32767")).execute().use { segResp ->
+                            val segCode = segResp.code
+                            if (segCode !in 200..399) {
+                                return@runCatching MirrorProbeResult(Long.MAX_VALUE, segCode, false)
+                            }
+                            val bytesRead = segResp.body?.byteStream()?.use { stream ->
+                                val buf = ByteArray(16384)
+                                val n = stream.read(buf)
+                                if (n > 0) {
+                                    val prefix = String(buf, 0, minOf(n, 64), Charsets.ISO_8859_1).trimStart().lowercase()
+                                    if (prefix.startsWith("<!doctype") || prefix.startsWith("<html")) {
+                                        return@runCatching MirrorProbeResult(Long.MAX_VALUE, 403, false)
+                                    }
+                                }
+                                n
+                            } ?: 0
+                            if (bytesRead <= 0) {
+                                return@runCatching MirrorProbeResult(Long.MAX_VALUE, 502, false)
+                            }
+                            val elapsed = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                            return@runCatching MirrorProbeResult(elapsed, manifestCode, true)
+                        }
+                    }
+                }
+
+                val elapsed = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                MirrorProbeResult(elapsed, manifestCode, false)
+            } else {
+                probeClient.newCall(buildProbeRequest(source.url, source.requestHeaders, "bytes=0-32767")).execute().use { resp ->
+                    val code = resp.code
+                    if (code in 200..399) {
+                        val bytesRead = resp.body?.byteStream()?.use { stream ->
+                            val buf = ByteArray(8192)
+                            val n = stream.read(buf)
+                            if (n > 0) {
+                                val prefix = String(buf, 0, minOf(n, 64), Charsets.ISO_8859_1).trimStart().lowercase()
+                                if (prefix.startsWith("<!doctype") || prefix.startsWith("<html")) {
+                                    return@runCatching MirrorProbeResult(Long.MAX_VALUE, 403, false)
+                                }
+                            }
+                            n
+                        } ?: 0
+                        if (bytesRead <= 0) return@runCatching MirrorProbeResult(Long.MAX_VALUE, 502, false)
+                        val elapsed = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                        MirrorProbeResult(elapsed, code, true)
+                    } else {
+                        MirrorProbeResult(Long.MAX_VALUE, code, false)
+                    }
                 }
             }
-        }.getOrDefault(MirrorProbeResult(Long.MAX_VALUE, 0))
+        }.getOrDefault(MirrorProbeResult(Long.MAX_VALUE, 0, false))
     }
 
-    private suspend fun rankDirectStreamsBySpeed(sources: List<StreamSource>): List<StreamSource> {
+    internal suspend fun rankDirectStreamsBySpeed(sources: List<StreamSource>): List<StreamSource> {
         val directList = sources.filter { it.isDirectVideo }
-        if (directList.size <= 1) return sources
+        if (directList.isEmpty()) return sources
         val toProbe = directList.take(5)
         val probeResults = coroutineScope {
             toProbe.map { src ->
                 async(Dispatchers.IO) {
-                    val result = withTimeoutOrNull(MIRROR_PROBE_TIMEOUT_MS + 200L) {
+                    val result = withTimeoutOrNull(MIRROR_PROBE_TIMEOUT_MS + 600L) {
                         probeStream(src)
-                    } ?: MirrorProbeResult(Long.MAX_VALUE, 0)
+                    } ?: MirrorProbeResult(Long.MAX_VALUE, 0, false)
                     src.url to result
                 }
             }.awaitAll().toMap()
@@ -788,12 +1029,14 @@ class UniversalExtractor(
             // Drop mirrors confirmed HTTP 403/404/410 so ExoPlayer never cycles into dead links
             directList.filterNot { probeResults[it.url]?.isDefinitivelyDead == true }
         } else {
-            directList
+            // Even when only 1 direct mirror exists, drop it if definitively HTTP 403/404/410 so alternate portals kick in!
+            directList.filterNot { probeResults[it.url]?.isDefinitivelyDead == true }
         }
 
         val rankedDirect = filteredDirect.sortedWith(
             compareBy<StreamSource> { TAMILGUN_PORTAL_PATTERN.containsMatchIn(it.url) }
                 .thenBy { probeResults[it.url]?.isReachable != true }
+                .thenBy { probeResults[it.url]?.segmentVerified != true }
                 .thenBy {
                     val raw = probeResults[it.url]?.latencyMs ?: Long.MAX_VALUE
                     if (raw == Long.MAX_VALUE) {
@@ -801,11 +1044,13 @@ class UniversalExtractor(
                     } else {
                         val lower = it.url.lowercase()
                         when {
-                            // Deprioritize chronically throttled dramiyos-cdn when a faster mirror responded
-                            lower.contains("dramiyos-cdn.com") -> raw + 1_500L
-                            // Slightly prefer higher-res unencrypted ABR CDNs (VibrantPulseLab / Vimeo / vcdnx)
-                            lower.contains("vibrantpulselab.com") || lower.contains("vcdnx.com") || lower.contains("vimeocdn.com") ->
-                                (raw - 250L).coerceAtLeast(1L)
+                            // Heavily deprioritize chronically throttled EarnVids/VidHide CDNs (acek-cdn / dramiyos-cdn)
+                            lower.contains("acek-cdn.com") || lower.contains("dramiyos-cdn.com") -> raw + 2_500L
+                            // Prefer fast, verified direct HLS CDNs (Playallu / VibrantPulseLab / Vimeo / BunnyCDN)
+                            lower.contains("playallu.xyz") || lower.contains("vibrantpulselab.com") ||
+                                lower.contains("vcdnx.com") || lower.contains("vimeocdn.com") ||
+                                lower.contains("b-cdn.net") ->
+                                (raw - 300L).coerceAtLeast(1L)
                             else -> raw
                         }
                     }
@@ -838,6 +1083,7 @@ class UniversalExtractor(
         val cleanUrl = targetUrl.trim()
         val found = mutableListOf<StreamSource>()
         val seenUrls = mutableSetOf<String>()
+        val seenCanonicalKeys = mutableSetOf<String>()
         var detectedLive = isLivePlatformUrl(cleanUrl)
         var detectedTitle = ""
         var needsUserTitle = false
@@ -847,7 +1093,9 @@ class UniversalExtractor(
 
         fun addSource(source: StreamSource) {
             val u = source.url.trim()
-            if ((u.startsWith("http://") || u.startsWith("https://")) && seenUrls.add(u)) {
+            if (!u.startsWith("http://") && !u.startsWith("https://")) return
+            val canonical = canonicalStreamKey(u)
+            if (seenUrls.add(u) && seenCanonicalKeys.add(canonical)) {
                 found.add(source.copy(url = u))
             }
         }
@@ -1251,6 +1499,22 @@ class UniversalExtractor(
             ?: fetchText(embedUrl, referer = referer, origin = getOriginSafe(referer))
             ?: return UniversalStreamResult(found, "stage-2-embed-host")
 
+        // Native Playallu (`play.playallu.xyz/play/v1/...`) direct HLS extraction via signed AES API.
+        // Eliminates the dead WebView white Play button and delivers native 720p HD ExoPlayer HLS!
+        if (lower.contains("playallu.xyz")) {
+            extractPlayalluDirectStream(embedUrl, embedHtml, referer)?.let { directPlayallu ->
+                val meta = extractPageMetadata(embedHtml, embedUrl)
+                return UniversalStreamResult(
+                    sources = listOf(directPlayallu),
+                    stage = "stage-2-embed-host",
+                    isLive = false,
+                    title = meta.title,
+                    needsUserTitle = meta.needsUserTitle,
+                    thumbnailUrl = meta.thumbnailUrl
+                )
+            }
+        }
+
         // Pure-Kotlin Dean Edwards P.A.C.K.E.R. unpacking (handles luplaylu.com, lulustream, streamwish, filemoon, vidhide)
         val unpacked = unpackAllPackerBlocks(embedHtml)
         val meta = extractPageMetadata(embedHtml, embedUrl, unpacked)
@@ -1340,6 +1604,95 @@ class UniversalExtractor(
             thumbnailUrl = meta.thumbnailUrl
         )
     }
+
+    /**
+     * Native direct HLS extractor for `play.playallu.xyz/play/v1/<id>`.
+     * Decodes `idfile_enc` and `idUser_enc` (OpenSSL AES-256-CBC), signs the API request to
+     * `${DOMAIN_API}/playiframe`, and decrypts the `url-m3u8-encv1` direct HLS playlist so
+     * Android TV plays crisp 720p HD natively in ExoPlayer with ZERO WebView or Play button clicks.
+     */
+    private fun extractPlayalluDirectStream(
+        embedUrl: String,
+        embedHtml: String,
+        referer: String
+    ): StreamSource? = runCatching {
+        val idFileEnc = Regex("""idfile_enc\s*=\s*["']([0-9a-fA-F]+)["']""").find(embedHtml)?.groupValues?.get(1)
+        val idUserEnc = Regex("""idUser_enc\s*=\s*["']([0-9a-fA-F]+)["']""").find(embedHtml)?.groupValues?.get(1)
+        val domainApi = Regex("""DOMAIN_API\s*=\s*["'](https?://[^"']+)["']""").find(embedHtml)?.groupValues?.get(1)
+            ?.trimEnd('/')
+            ?: "https://api-play-151024.playallu.xyz/api/tp1ts"
+
+        val idFile = idFileEnc?.let { opensslAesDecryptHex(it, PLAYALLU_IDFILE_KEY) }
+            ?.takeIf { it.isNotBlank() }
+            ?: Regex("""/play/v\d+/([a-fA-F0-9]{12,})""").find(embedUrl)?.groupValues?.get(1)
+            ?: return@runCatching null
+        val idUser = idUserEnc?.let { opensslAesDecryptHex(it, PLAYALLU_IDUSER_KEY) }
+            ?.takeIf { it.isNotBlank() }
+            ?: return@runCatching null
+
+        val embedOrigin = getOriginSafe(embedUrl).ifBlank { "https://play.playallu.xyz" }
+        val domainPlay = getOriginSafe(referer)
+            .takeIf { it.isNotBlank() && !it.contains("playallu", ignoreCase = true) }
+            ?: "https://arivumani.net"
+
+        fun jsonEscape(v: String): String = v.replace("\\", "\\\\").replace("\"", "\\\"")
+        val payloadJson = buildString {
+            append("""{"idfile":"""").append(jsonEscape(idFile))
+            append("""","iduser":"""").append(jsonEscape(idUser))
+            append("""","domain_play":"""").append(jsonEscape(domainPlay))
+            append("""","platform":"Win32","hlsSupport":true,"jwplayer":{"Browser":{"chrome":true},"OS":{"android":false}}}""")
+        }
+
+        val encHex = opensslAesEncryptHex(payloadJson, PLAYALLU_PAYLOAD_KEY)
+        val signature = md5Hex(encHex + PLAYALLU_SIGN_SECRET)
+        val formBody = FormBody.Builder()
+            .add("data", "$encHex|$signature")
+            .build()
+
+        val req = Request.Builder()
+            .url("$domainApi/playiframe")
+            .post(formBody)
+            .header("User-Agent", DESKTOP_USER_AGENT)
+            .header("Origin", embedOrigin)
+            .header("Referer", "$embedOrigin/")
+            .header("Accept", "application/json, text/javascript, */*; q=0.01")
+            .build()
+
+        val respBody = fastClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            resp.body?.string().orEmpty()
+        }
+        if (respBody.isBlank()) return@runCatching null
+
+        val rawData = Regex(""""data"\s*:\s*"([^"]+)"""").find(respBody)?.groupValues?.get(1)
+            ?.replace("\\/", "/")?.trim().orEmpty()
+        val type = Regex(""""type"\s*:\s*"([^"]+)"""").find(respBody)?.groupValues?.get(1)
+            ?.trim()?.lowercase().orEmpty()
+        if (rawData.isBlank()) return@runCatching null
+
+        val resolvedUrl = when {
+            rawData.startsWith("http://") || rawData.startsWith("https://") -> rawData
+            type.contains("enc") && rawData.length > 32 ->
+                opensslAesDecryptHex(rawData, PLAYALLU_RESPONSE_KEY)?.trim()
+            else -> opensslAesDecryptHex(rawData, PLAYALLU_RESPONSE_KEY)?.trim()
+        }?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: return@runCatching null
+
+        StreamSource(
+            label = "Playallu Direct HD",
+            url = resolvedUrl,
+            quality = "720p HLS",
+            isDirectVideo = true,
+            requestHeaders = mapOf(
+                "Referer" to "$embedOrigin/",
+                "Origin" to embedOrigin,
+                "User-Agent" to DESKTOP_USER_AGENT
+            ),
+            role = PlayerEngineRole.PRIMARY_JW,
+            engineLabel = "Playallu HLS",
+            extractionStage = "stage-2-embed-host"
+        )
+    }.getOrNull()
 
     private fun extractFromGenericWebpage(
         html: String,

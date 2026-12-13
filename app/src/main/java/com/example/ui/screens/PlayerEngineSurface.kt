@@ -2,8 +2,11 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -199,8 +202,10 @@ internal fun DirectExoPlayerSurface(
     }
 
     var isCurrentlyBuffering by remember(source.url) { mutableStateOf(true) }
+    var hasRenderedFirstFrame by remember(source.url) { mutableStateOf(false) }
     var hasStartedPlaybackState by remember(source.url) { mutableStateOf(false) }
     var lastSeekTimestampMs by remember(source.url) { mutableLongStateOf(0L) }
+    var startupWatchdogFired by remember(source.url) { mutableStateOf(false) }
 
     val exoPlayer = remember(source.url) {
         val headers = LinkedHashMap<String, String>(source.requestHeaders.size + 1).apply {
@@ -211,7 +216,7 @@ internal fun DirectExoPlayerSurface(
         val okHttpFactory = OkHttpDataSource.Factory(streamingClient)
             .setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
-        val errorPolicy = DefaultLoadErrorHandlingPolicy(4)
+        val errorPolicy = DefaultLoadErrorHandlingPolicy(3)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
             .setLoadErrorHandlingPolicy(errorPolicy)
 
@@ -228,19 +233,18 @@ internal fun DirectExoPlayerSurface(
             .setBufferDurationsMs(
                 15_000, // minBufferMs (smooth playback without blowing Android TV RAM)
                 40_000, // maxBufferMs
-                2_000,  // bufferForPlaybackMs (fast start)
-                4_000   // bufferForPlaybackAfterRebufferMs (avoids rapid stutter loop)
+                1_500,  // bufferForPlaybackMs (fast first frame)
+                3_500   // bufferForPlaybackAfterRebufferMs (avoids rapid stutter loop)
             )
             .setBackBuffer(8_000, true)
             .setTargetBufferBytes(20 * 1024 * 1024) // 20 MB hard cap prevents TV OOM crashes
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
-            .setInitialBitrateEstimate(5_000_000L)
+            .setInitialBitrateEstimate(3_000_000L)
             .build()
 
-        val isHlsSource = source.url.contains(".m3u8", ignoreCase = true) ||
-            source.url.contains("/hls/", ignoreCase = true) ||
+        val isHlsSource = UniversalExtractor.isHlsStreamUrl(source.url) ||
             source.quality.contains("HLS", ignoreCase = true)
 
         val mediaItemBuilder = MediaItem.Builder().setUri(source.url)
@@ -280,22 +284,38 @@ internal fun DirectExoPlayerSurface(
         runCatching { exoPlayer.setPlaybackSpeed(playbackSpeed) }
     }
 
-    // Progress-aware continuous buffering watchdog:
-    // Never yanks a healthy stream on brief ABR startup/rebuffering; only fails over if
-    // ExoPlayer stays genuinely frozen in STATE_BUFFERING without growing its buffer.
-    LaunchedEffect(exoPlayer, isCurrentlyBuffering, hasStartedPlaybackState) {
-        if (!isCurrentlyBuffering) return@LaunchedEffect
-        val firstWindowMs = if (hasStartedPlaybackState) 4_500L else 8_000L
-        val secondWindowMs = if (hasStartedPlaybackState) 4_500L else 6_000L
-        delay(firstWindowMs)
-        val midState = runCatching {
-            Triple(exoPlayer.playWhenReady, exoPlayer.playbackState, exoPlayer.bufferedPosition)
+    // Strict 7-second First-Frame Decode Watchdog:
+    // If playback does NOT genuinely decode frames and advance past start within 7 seconds,
+    // immediately fail fast so PlayerScreen switches to a genuinely different working source/provider
+    // instead of hanging at 00:00 with an infinite spinner.
+    LaunchedEffect(exoPlayer, source.url) {
+        val baselinePos = resumePositionMs.coerceAtLeast(0L)
+        delay(7_000L)
+        val snapshot = runCatching {
+            Triple(
+                exoPlayer.playWhenReady,
+                exoPlayer.currentPosition.coerceAtLeast(0L),
+                exoPlayer.playbackState
+            )
         }.getOrNull() ?: return@LaunchedEffect
-        if (!isCurrentlyBuffering || !midState.first || midState.second != Player.STATE_BUFFERING) {
-            return@LaunchedEffect
+
+        val wantsToPlay = snapshot.first
+        val curPos = snapshot.second
+        val state = snapshot.third
+        val genuinelyAdvanced = hasRenderedFirstFrame && (curPos > baselinePos + 250L || (exoPlayer.isCurrentMediaItemLive && state == Player.STATE_READY))
+        if (wantsToPlay && !genuinelyAdvanced && !startupWatchdogFired) {
+            startupWatchdogFired = true
+            latestOnBufferingStall(true)
         }
-        val bufferedAtMid = midState.third
-        delay(secondWindowMs)
+    }
+
+    // Strict 7-second Mid-Stream Stall Watchdog:
+    // After playback has started, if ExoPlayer stays frozen in STATE_BUFFERING for 7 seconds
+    // without advancing playback position, fail over fast.
+    LaunchedEffect(exoPlayer, isCurrentlyBuffering, hasStartedPlaybackState) {
+        if (!isCurrentlyBuffering || !hasStartedPlaybackState) return@LaunchedEffect
+        val startPos = runCatching { exoPlayer.currentPosition }.getOrDefault(0L)
+        delay(7_000L)
         val now = System.currentTimeMillis()
         val endState = runCatching {
             Triple(
@@ -305,13 +325,11 @@ internal fun DirectExoPlayerSurface(
             )
         }.getOrNull() ?: return@LaunchedEffect
 
-        val stillStuck = endState.first
-        val curPos = endState.second
-        val bufferedAtEnd = endState.third
-        val bufferGrew = (bufferedAtEnd - bufferedAtMid) >= 1_000L
-        val hasBufferAhead = (bufferedAtEnd - curPos) >= 1_500L
+        val stillBuffering = endState.first
+        val posAdvanced = (endState.second - startPos) >= 300L
+        val hasBufferAhead = (endState.third - endState.second) >= 2_000L
 
-        if (isCurrentlyBuffering && stillStuck && !bufferGrew && !hasBufferAhead && now - lastSeekTimestampMs > 3_500L) {
+        if (isCurrentlyBuffering && stillBuffering && !posAdvanced && !hasBufferAhead && now - lastSeekTimestampMs > 3_500L) {
             latestOnBufferingStall(true)
         }
     }
@@ -341,6 +359,12 @@ internal fun DirectExoPlayerSurface(
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+                hasStartedPlaybackState = true
+                isCurrentlyBuffering = false
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.height > 0) {
                     val label = when {
@@ -441,11 +465,100 @@ internal fun DirectExoPlayerSurface(
     )
 }
 
+private const val EMBED_AUTOPLAY_VERIFIER_JS = """
+(function() {
+  if (window.__rasagullaAutoplayInstalled) return;
+  window.__rasagullaAutoplayInstalled = true;
+  var confirmed = false;
+  var attempts = 0;
+  function tryPlayDoc(doc) {
+    if (!doc) return false;
+    try {
+      if (window.jwplayer && typeof window.jwplayer === 'function') {
+        var jw = window.jwplayer();
+        if (jw) {
+          if (typeof jw.getPosition === 'function' && jw.getPosition() > 0.25 &&
+              typeof jw.getState === 'function' && jw.getState() === 'playing') {
+            return true;
+          }
+          if (typeof jw.play === 'function') {
+            try { jw.play(true); } catch (e) {}
+          }
+        }
+      }
+    } catch (e) {}
+    try {
+      var selectors = [
+        '.jw-display-icon-display',
+        '.jw-icon-playback',
+        '.plyr__control--overlaid',
+        '.vjs-big-play-button',
+        'button[aria-label*="play" i]',
+        '.play-button',
+        '#over'
+      ];
+      for (var i = 0; i < selectors.length; i++) {
+        var el = doc.querySelector(selectors[i]);
+        if (el && el.offsetParent !== null) {
+          try { el.click(); } catch (e) {}
+        }
+      }
+      var vids = doc.querySelectorAll('video');
+      for (var j = 0; j < vids.length; j++) {
+        var v = vids[j];
+        if (!v) continue;
+        if (v.currentTime > 0.25 && !v.paused && v.readyState >= 2) {
+          return true;
+        }
+        try {
+          var p = v.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(function() {
+              try {
+                v.muted = true;
+                v.play();
+              } catch (e2) {}
+            });
+          }
+        } catch (e) {}
+      }
+      var iframes = doc.querySelectorAll('iframe');
+      for (var k = 0; k < iframes.length; k++) {
+        try {
+          if (iframes[k].contentDocument && tryPlayDoc(iframes[k].contentDocument)) {
+            return true;
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return false;
+  }
+  var timer = setInterval(function() {
+    attempts++;
+    var playing = tryPlayDoc(document);
+    if (playing && !confirmed) {
+      confirmed = true;
+      clearInterval(timer);
+      try {
+        if (window.RasagullaEmbedBridge && window.RasagullaEmbedBridge.onVideoPlaying) {
+          window.RasagullaEmbedBridge.onVideoPlaying(1.0);
+        }
+      } catch (e) {}
+    } else if (attempts >= 16) {
+      clearInterval(timer);
+    }
+  }, 350);
+  tryPlayDoc(document);
+})();
+"""
+
 /**
- * Stage 5: In-app ad-blocked & popup-blocked full-screen Sandboxed Embed WebView.
- * Blocks popups (setSupportMultipleWindows(false)), off-origin ad redirects, and ad network hosts.
- * Tracks the requested URL in `view.tag` so recompositions (HUD fade, toast updates) NEVER reload
- * an actively playing embed stream.
+ * Stage 5 (Absolute Last Resort): In-app ad-blocked, non-focus-trapping Sandboxed Embed WebView.
+ * - Never steals Android TV D-pad or hardware Back focus (`isFocusable = false`).
+ * - Programmatically triggers zero-click autoplay (`jwplayer().play(true)`, `<video>.play()`, overlay clicks).
+ * - Enforces a strict 5-second playback verification timeout: ONLY calls `onPageReady` when real video
+ *   frames advance past `0.25s`; otherwise fires `onEmbedFailed` so PlayerScreen discards the dead embed
+ *   instead of freezing on an unclickable Play triangle.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -453,17 +566,27 @@ internal fun SandboxedEmbedWebView(
     embedUrl: String,
     referer: String? = null,
     onPageReady: () -> Unit = {},
+    onEmbedFailed: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val latestOnPageReady by rememberUpdatedState(onPageReady)
+    val latestOnEmbedFailed by rememberUpdatedState(onEmbedFailed)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var playbackConfirmed by remember(embedUrl) { mutableStateOf(false) }
+    var embedFailureFired by remember(embedUrl) { mutableStateOf(false) }
+
     val allowedHost = remember(embedUrl) {
         runCatching { Uri.parse(embedUrl).host.orEmpty().lowercase() }.getOrDefault("")
     }
 
-    // Fallback timeout so "Switching..." HUD clears even if an embed keeps background sockets open
+    // Strict 5-second autoplay verification watchdog:
+    // If actual video frames do NOT start advancing within 5 seconds, discard this embed as dead!
     LaunchedEffect(embedUrl) {
-        delay(3_500L)
-        latestOnPageReady()
+        delay(5_000L)
+        if (!playbackConfirmed && !embedFailureFired) {
+            embedFailureFired = true
+            latestOnEmbedFailed("Web embed did not start playback within 5s")
+        }
     }
 
     AndroidView(
@@ -474,6 +597,10 @@ internal fun SandboxedEmbedWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
+                    // CRITICAL for Android TV: NEVER steal hardware Back / D-pad focus from Compose/Activity!
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     setBackgroundColor(android.graphics.Color.BLACK)
                     runCatching {
                         val cm = CookieManager.getInstance()
@@ -493,11 +620,27 @@ internal fun SandboxedEmbedWebView(
                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         userAgentString = UniversalExtractor.DESKTOP_USER_AGENT
                     }
+                    addJavascriptInterface(
+                        object {
+                            @JavascriptInterface
+                            fun onVideoPlaying(@Suppress("UNUSED_PARAMETER") currentTimeSec: Double) {
+                                mainHandler.post {
+                                    if (!playbackConfirmed) {
+                                        playbackConfirmed = true
+                                        latestOnPageReady()
+                                    }
+                                }
+                            }
+                        },
+                        "RasagullaEmbedBridge"
+                    )
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            latestOnPageReady()
+                            runCatching {
+                                view?.evaluateJavascript(EMBED_AUTOPLAY_VERIFIER_JS, null)
+                            }
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -564,6 +707,7 @@ internal fun SandboxedEmbedWebView(
         onRelease = { view ->
             val webView = view as? WebView ?: return@AndroidView
             runCatching {
+                webView.removeJavascriptInterface("RasagullaEmbedBridge")
                 webView.stopLoading()
                 webView.onPause()
                 webView.loadUrl("about:blank")

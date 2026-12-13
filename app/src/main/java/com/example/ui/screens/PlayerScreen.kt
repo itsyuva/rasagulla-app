@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.MainActivity
 import com.example.R
 import com.example.model.ClusterNode
 import com.example.model.Episode
@@ -113,6 +115,7 @@ import com.example.model.StreamSource
 import com.example.model.TvSourceProvider
 import com.example.model.VideoAspectMode
 import com.example.repository.RasagullaRepository
+import com.example.repository.UniversalExtractor
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.SpriteLoop
 import com.example.ui.components.SpritePlaybackMode
@@ -165,6 +168,8 @@ fun PlayerScreen(
     var isSwitchingProvider by remember(episodeUrl) { mutableStateOf(false) }
     val recentStallTimestamps = remember(episodeUrl, selectedIndex) { mutableListOf<Long>() }
     val failedStreamUrls = remember(episodeUrl) { mutableSetOf<String>() }
+    val failedCanonicalKeys = remember(episodeUrl) { mutableSetOf<String>() }
+    val failedHosts = remember(episodeUrl) { mutableSetOf<String>() }
     val attemptedProviders = remember(episodeUrl) { mutableSetOf<TvSourceProvider>() }
 
     // Aspect Ratio, Playback Speed, Sleep Timer, 5s HUD Auto-Hide & 10-Min Pause Burn-In Guard
@@ -266,7 +271,9 @@ fun PlayerScreen(
         }
     }
 
-    // Hardware/TV Back & Escape handler: dismisses Up Next -> hides HUD -> exits player cleanly
+    // Hardware/TV Back & Escape handler:
+    // Dismisses modal Server Sheet or Up Next card if open, otherwise IMMEDIATELY exits the player
+    // cleanly back to the Show screen on every single press (no HUD trap, no WebView focus trap).
     fun handleBackOrEscape() {
         if (showServerSheet) {
             showServerSheet = false
@@ -274,14 +281,23 @@ fun PlayerScreen(
         } else if (showUpNextCard) {
             upNextDismissed = true
             bumpHudActivity(reveal = true)
-        } else if (isPausedBurnInDimmed) {
-            isPausedBurnInDimmed = false
-            bumpHudActivity(reveal = true)
-        } else if (hudVisible && isActivelyPlaying && playbackError == null && currentSource?.isDirectVideo == true) {
-            hudVisible = false
-            runCatching { rootFocusRequester.requestFocus() }
         } else {
             onBack()
+        }
+    }
+
+    val latestHandleBackOrEscape by rememberUpdatedState(::handleBackOrEscape)
+
+    // Register global Activity-level dispatchKeyEvent Back interceptor BEFORE WebView or child views
+    // can swallow KEYCODE_BACK / KEYCODE_ESCAPE / KEYCODE_BUTTON_B on Android TV remotes!
+    DisposableEffect(activity) {
+        val mainAct = activity as? MainActivity
+        mainAct?.playerBackKeyHandler = {
+            latestHandleBackOrEscape()
+            true
+        }
+        onDispose {
+            mainAct?.playerBackKeyHandler = null
         }
     }
 
@@ -345,6 +361,8 @@ fun PlayerScreen(
         prefetchedNextUrl = null
         isPausedBurnInDimmed = false
         failedStreamUrls.clear()
+        failedCanonicalKeys.clear()
+        failedHosts.clear()
         attemptedProviders.clear()
         attemptedProviders.add(selectedTvSource)
         bumpHudActivity(reveal = true)
@@ -597,6 +615,8 @@ fun PlayerScreen(
                         Button(
                             onClick = {
                                 failedStreamUrls.clear()
+                                failedCanonicalKeys.clear()
+                                failedHosts.clear()
                                 attemptedProviders.clear()
                                 attemptedProviders.add(selectedTvSource)
                                 val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
@@ -704,110 +724,185 @@ fun PlayerScreen(
                                     recentStallTimestamps.add(now)
                                     if (immediateFailover || recentStallTimestamps.size >= 2) {
                                         recentStallTimestamps.clear()
-                                        failedStreamUrls.add(currentSource.url)
+                                        val failedUrl = currentSource.url
+                                        val failedKey = UniversalExtractor.canonicalStreamKey(failedUrl)
+                                        val failedHost = UniversalExtractor.normalizedBaseHost(failedUrl)
+                                        failedStreamUrls.add(failedUrl)
+                                        failedCanonicalKeys.add(failedKey)
+                                        if (failedHost.isNotBlank()) failedHosts.add(failedHost)
                                         attemptedProviders.add(selectedTvSource)
+
                                         val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
-                                        val isSlowDramiyos = currentSource.url.contains("dramiyos-cdn.com", ignoreCase = true)
-                                        // 1. Prefer next untested direct stream on a DIFFERENT host
+                                        fun isDistinctUntested(src: StreamSource): Boolean {
+                                            val k = UniversalExtractor.canonicalStreamKey(src.url)
+                                            val h = UniversalExtractor.normalizedBaseHost(src.url)
+                                            return src.url !in failedStreamUrls &&
+                                                k !in failedCanonicalKeys &&
+                                                (h.isBlank() || h !in failedHosts)
+                                        }
+
+                                        // 1. Prefer next untested direct stream on a GENUINELY DIFFERENT host
                                         val nextDistinctDirectIdx = streams.indices.firstOrNull { idx ->
                                             idx != selectedIndex &&
                                                 streams[idx].isDirectVideo &&
-                                                streams[idx].url !in failedStreamUrls &&
-                                                (!isSlowDramiyos || !streams[idx].url.contains("dramiyos-cdn.com", ignoreCase = true))
+                                                isDistinctUntested(streams[idx])
                                         }
-                                        // 2. Otherwise use an untested in-app embed mirror (e.g. Abyss / Playallu / Vimeo)
+                                        // 2. Last-resort untested in-app embed mirror (only after all direct providers tried)
                                         val nextEmbedIdx = streams.indices.firstOrNull { idx ->
                                             idx != selectedIndex &&
                                                 !streams[idx].isDirectVideo &&
-                                                streams[idx].url !in failedStreamUrls
+                                                isDistinctUntested(streams[idx])
                                         }
-                                        val nextProvider = if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
-                                            val preferredOrder = if (isSlowDramiyos) {
-                                                listOf(TvSourceProvider.BACKUP, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.TAMILDHOOL)
-                                            } else {
-                                                listOf(TvSourceProvider.TAMILDHOOL, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.BACKUP)
+
+                                        fun cascadeProviders(remaining: List<TvSourceProvider>) {
+                                            val nextProv = remaining.firstOrNull()
+                                            if (nextProv == null) {
+                                                isSwitchingProvider = false
+                                                if (nextEmbedIdx != null) {
+                                                    preservedSeekMs = keepPos
+                                                    failoverState = FailoverTelemetryState.SWITCHING
+                                                    gestureFeedbackText = "Trying backup embed..."
+                                                    selectedIndex = nextEmbedIdx
+                                                } else {
+                                                    failoverState = FailoverTelemetryState.HIDDEN
+                                                    playbackError = "Stream stalled — tap Switch Server to pick another mirror."
+                                                }
+                                                return
                                             }
-                                            preferredOrder.firstOrNull { it != selectedTvSource && it !in attemptedProviders }
-                                        } else null
+                                            isSwitchingProvider = true
+                                            attemptedProviders.add(nextProv)
+                                            failoverState = FailoverTelemetryState.SWITCHING
+                                            gestureFeedbackText = "Stream stalled — switching to ${nextProv.shortLabel}..."
+                                            viewModel.switchPlayerTvSource(
+                                                showTitle = showTitle,
+                                                episodeTitle = title,
+                                                provider = nextProv,
+                                                excludedCanonicalKeys = failedCanonicalKeys.toSet(),
+                                                excludedHosts = failedHosts.toSet()
+                                            ) { ok, msg ->
+                                                if (ok) {
+                                                    isSwitchingProvider = false
+                                                    selectedIndex = 0
+                                                    playbackError = null
+                                                    gestureFeedbackText = msg
+                                                } else {
+                                                    // Provider had no distinct working stream (e.g. duplicate dead host) -> skip immediately!
+                                                    cascadeProviders(remaining.drop(1))
+                                                }
+                                            }
+                                        }
 
                                         if (nextDistinctDirectIdx != null) {
                                             preservedSeekMs = keepPos
                                             failoverState = FailoverTelemetryState.SWITCHING
                                             gestureFeedbackText = "Switching to faster mirror..."
                                             selectedIndex = nextDistinctDirectIdx
-                                        } else if (nextProvider != null) {
+                                        } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
                                             preservedSeekMs = keepPos
-                                            isSwitchingProvider = true
-                                            attemptedProviders.add(nextProvider)
-                                            failoverState = FailoverTelemetryState.SWITCHING
-                                            gestureFeedbackText = "Stream slow — switching to ${nextProvider.shortLabel}..."
-                                            viewModel.switchPlayerTvSource(showTitle, title, nextProvider) { ok, msg ->
-                                                isSwitchingProvider = false
-                                                if (ok) {
-                                                    selectedIndex = 0
-                                                    gestureFeedbackText = msg
-                                                } else if (nextEmbedIdx != null) {
-                                                    selectedIndex = nextEmbedIdx
-                                                    gestureFeedbackText = "Switching to backup player..."
-                                                } else {
-                                                    failoverState = FailoverTelemetryState.HIDDEN
-                                                }
+                                            val isThrottledHost = UniversalExtractor.isThrottledOrUnreliableCdn(failedUrl)
+                                            val preferredOrder = if (isThrottledHost) {
+                                                listOf(TvSourceProvider.BACKUP, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.TAMILDHOOL)
+                                            } else {
+                                                listOf(TvSourceProvider.TAMILDHOOL, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.BACKUP)
                                             }
+                                            val untestedProviders = preferredOrder.filter { it != selectedTvSource && it !in attemptedProviders }
+                                            cascadeProviders(untestedProviders)
                                         } else if (nextEmbedIdx != null) {
                                             preservedSeekMs = keepPos
                                             failoverState = FailoverTelemetryState.SWITCHING
-                                            gestureFeedbackText = "Switching to backup player..."
+                                            gestureFeedbackText = "Trying backup embed..."
                                             selectedIndex = nextEmbedIdx
+                                        } else {
+                                            failoverState = FailoverTelemetryState.HIDDEN
+                                            playbackError = "Stream stalled — tap Switch Server to pick another mirror."
                                         }
                                     }
                                 },
                                 onPlaybackError = { errMsg ->
-                                    failedStreamUrls.add(currentSource.url)
+                                    val failedUrl = currentSource.url
+                                    val failedKey = UniversalExtractor.canonicalStreamKey(failedUrl)
+                                    val failedHost = UniversalExtractor.normalizedBaseHost(failedUrl)
+                                    failedStreamUrls.add(failedUrl)
+                                    failedCanonicalKeys.add(failedKey)
+                                    if (failedHost.isNotBlank()) failedHosts.add(failedHost)
                                     attemptedProviders.add(selectedTvSource)
+
                                     val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
+                                    fun isDistinctUntested(src: StreamSource): Boolean {
+                                        val k = UniversalExtractor.canonicalStreamKey(src.url)
+                                        val h = UniversalExtractor.normalizedBaseHost(src.url)
+                                        return src.url !in failedStreamUrls &&
+                                            k !in failedCanonicalKeys &&
+                                            (h.isBlank() || h !in failedHosts)
+                                    }
+
                                     val nextDirectIdx = streams.indices.firstOrNull { idx ->
                                         idx != selectedIndex &&
                                             streams[idx].isDirectVideo &&
-                                            streams[idx].url !in failedStreamUrls
+                                            isDistinctUntested(streams[idx])
                                     }
                                     val nextEmbedIdx = streams.indices.firstOrNull { idx ->
                                         idx != selectedIndex &&
                                             !streams[idx].isDirectVideo &&
-                                            streams[idx].url !in failedStreamUrls
+                                            isDistinctUntested(streams[idx])
                                     }
-                                    val nextProvider = if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
-                                        listOf(TvSourceProvider.TAMILDHOOL, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.BACKUP)
-                                            .firstOrNull { it != selectedTvSource && it !in attemptedProviders }
-                                    } else null
+
+                                    fun cascadeProvidersOnError(remaining: List<TvSourceProvider>) {
+                                        val nextProv = remaining.firstOrNull()
+                                        if (nextProv == null) {
+                                            isSwitchingProvider = false
+                                            if (nextEmbedIdx != null) {
+                                                preservedSeekMs = keepPos
+                                                failoverState = FailoverTelemetryState.SWITCHING
+                                                gestureFeedbackText = "Trying backup embed..."
+                                                selectedIndex = nextEmbedIdx
+                                            } else {
+                                                failoverState = FailoverTelemetryState.HIDDEN
+                                                playbackError = errMsg
+                                            }
+                                            return
+                                        }
+                                        isSwitchingProvider = true
+                                        attemptedProviders.add(nextProv)
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        gestureFeedbackText = "Switching to ${nextProv.shortLabel}..."
+                                        viewModel.switchPlayerTvSource(
+                                            showTitle = showTitle,
+                                            episodeTitle = title,
+                                            provider = nextProv,
+                                            excludedCanonicalKeys = failedCanonicalKeys.toSet(),
+                                            excludedHosts = failedHosts.toSet()
+                                        ) { ok, msg ->
+                                            if (ok) {
+                                                isSwitchingProvider = false
+                                                selectedIndex = 0
+                                                playbackError = null
+                                                gestureFeedbackText = msg
+                                            } else {
+                                                cascadeProvidersOnError(remaining.drop(1))
+                                            }
+                                        }
+                                    }
 
                                     if (nextDirectIdx != null) {
                                         preservedSeekMs = keepPos
                                         failoverState = FailoverTelemetryState.SWITCHING
                                         gestureFeedbackText = "Switching to faster mirror..."
                                         selectedIndex = nextDirectIdx
+                                    } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
+                                        preservedSeekMs = keepPos
+                                        val preferredOrder = listOf(
+                                            TvSourceProvider.BACKUP,
+                                            TvSourceProvider.TAMILSIRAGU,
+                                            TvSourceProvider.TAMILDHOOL
+                                        )
+                                        val untestedProviders = preferredOrder.filter { it != selectedTvSource && it !in attemptedProviders }
+                                        cascadeProvidersOnError(untestedProviders)
                                     } else if (nextEmbedIdx != null) {
-                                        // Stage 5: seamless failover into in-app sandboxed embed player
                                         preservedSeekMs = keepPos
                                         failoverState = FailoverTelemetryState.SWITCHING
-                                        gestureFeedbackText = "Switching to backup player..."
+                                        gestureFeedbackText = "Trying backup embed..."
                                         selectedIndex = nextEmbedIdx
-                                    } else if (nextProvider != null) {
-                                        preservedSeekMs = keepPos
-                                        isSwitchingProvider = true
-                                        attemptedProviders.add(nextProvider)
-                                        failoverState = FailoverTelemetryState.SWITCHING
-                                        gestureFeedbackText = "Switching to ${nextProvider.shortLabel}..."
-                                        viewModel.switchPlayerTvSource(showTitle, title, nextProvider) { ok, msg ->
-                                            isSwitchingProvider = false
-                                            if (ok) {
-                                                selectedIndex = 0
-                                                playbackError = null
-                                                gestureFeedbackText = msg
-                                            } else {
-                                                failoverState = FailoverTelemetryState.HIDDEN
-                                                playbackError = errMsg
-                                            }
-                                        }
                                     } else {
                                         failoverState = FailoverTelemetryState.HIDDEN
                                         playbackError = errMsg
@@ -907,7 +1002,7 @@ fun PlayerScreen(
                         )
                     }
                 } else if (currentSource != null) {
-                    // Stage 5: In-app ad-blocked & popup-blocked full-screen sandboxed WebView embed fallback
+                    // Stage 5 (Absolute Last Resort): Zero-click autoplaying WebView with strict 5s frame check
                     key(currentSource.url) {
                         SandboxedEmbedWebView(
                             embedUrl = currentSource.url,
@@ -915,6 +1010,65 @@ fun PlayerScreen(
                             onPageReady = {
                                 if (failoverState == FailoverTelemetryState.SWITCHING) {
                                     failoverState = FailoverTelemetryState.LOCKED
+                                }
+                            },
+                            onEmbedFailed = { errMsg ->
+                                val failedUrl = currentSource.url
+                                val failedKey = UniversalExtractor.canonicalStreamKey(failedUrl)
+                                val failedHost = UniversalExtractor.normalizedBaseHost(failedUrl)
+                                failedStreamUrls.add(failedUrl)
+                                failedCanonicalKeys.add(failedKey)
+                                if (failedHost.isNotBlank()) failedHosts.add(failedHost)
+                                attemptedProviders.add(selectedTvSource)
+
+                                val nextUntestedIdx = streams.indices.firstOrNull { idx ->
+                                    val cand = streams[idx]
+                                    val k = UniversalExtractor.canonicalStreamKey(cand.url)
+                                    val h = UniversalExtractor.normalizedBaseHost(cand.url)
+                                    idx != selectedIndex &&
+                                        cand.url !in failedStreamUrls &&
+                                        k !in failedCanonicalKeys &&
+                                        (h.isBlank() || h !in failedHosts)
+                                }
+                                if (nextUntestedIdx != null) {
+                                    failoverState = FailoverTelemetryState.SWITCHING
+                                    gestureFeedbackText = "Embed failed — trying next source..."
+                                    selectedIndex = nextUntestedIdx
+                                } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
+                                    val nextProv = listOf(
+                                        TvSourceProvider.BACKUP,
+                                        TvSourceProvider.TAMILSIRAGU,
+                                        TvSourceProvider.TAMILDHOOL
+                                    ).firstOrNull { it != selectedTvSource && it !in attemptedProviders }
+                                    if (nextProv != null) {
+                                        isSwitchingProvider = true
+                                        attemptedProviders.add(nextProv)
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        gestureFeedbackText = "Embed failed — switching to ${nextProv.shortLabel}..."
+                                        viewModel.switchPlayerTvSource(
+                                            showTitle = showTitle,
+                                            episodeTitle = title,
+                                            provider = nextProv,
+                                            excludedCanonicalKeys = failedCanonicalKeys.toSet(),
+                                            excludedHosts = failedHosts.toSet()
+                                        ) { ok, msg ->
+                                            isSwitchingProvider = false
+                                            if (ok) {
+                                                selectedIndex = 0
+                                                playbackError = null
+                                                gestureFeedbackText = msg
+                                            } else {
+                                                failoverState = FailoverTelemetryState.HIDDEN
+                                                playbackError = errMsg
+                                            }
+                                        }
+                                    } else {
+                                        failoverState = FailoverTelemetryState.HIDDEN
+                                        playbackError = errMsg
+                                    }
+                                } else {
+                                    failoverState = FailoverTelemetryState.HIDDEN
+                                    playbackError = errMsg
                                 }
                             },
                             modifier = Modifier
@@ -1373,6 +1527,8 @@ fun PlayerScreen(
                                         .clickable {
                                             if (!isSwitchingProvider && provider != selectedTvSource) {
                                                 failedStreamUrls.clear()
+                                                failedCanonicalKeys.clear()
+                                                failedHosts.clear()
                                                 attemptedProviders.clear()
                                                 attemptedProviders.add(provider)
                                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
@@ -1860,6 +2016,8 @@ fun PlayerScreen(
                                 showServerSheet = false
                                 playbackError = null
                                 failedStreamUrls.remove(source.url)
+                                failedCanonicalKeys.remove(UniversalExtractor.canonicalStreamKey(source.url))
+                                failedHosts.remove(UniversalExtractor.normalizedBaseHost(source.url))
                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
                                 bumpHudActivity(reveal = true)
                                 failoverState = FailoverTelemetryState.SWITCHING

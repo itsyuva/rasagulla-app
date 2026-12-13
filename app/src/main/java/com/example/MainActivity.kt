@@ -180,6 +180,63 @@ class MainActivity : ComponentActivity() {
                     .build()
             )
         }
+
+        internal fun isPlayerBackKeyCode(keyCode: Int): Boolean =
+            keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+                keyCode == android.view.KeyEvent.KEYCODE_ESCAPE ||
+                keyCode == android.view.KeyEvent.KEYCODE_BUTTON_B
+
+        /**
+         * Pure state-machine for Android TV hardware Back interception before WebView/child dispatch.
+         * Returns Pair(consumedEvent, nextConsumedDownState).
+         */
+        internal fun handlePlayerBackDispatch(
+            keyCode: Int,
+            action: Int,
+            repeatCount: Int,
+            consumedDown: Boolean,
+            handler: (() -> Boolean)?
+        ): Pair<Boolean, Boolean> {
+            if (!isPlayerBackKeyCode(keyCode) || handler == null) {
+                return false to consumedDown
+            }
+            return when (action) {
+                android.view.KeyEvent.ACTION_DOWN -> {
+                    if (repeatCount == 0 && handler.invoke()) {
+                        true to true
+                    } else if (consumedDown) {
+                        true to true
+                    } else {
+                        false to false
+                    }
+                }
+                android.view.KeyEvent.ACTION_UP -> {
+                    if (consumedDown) {
+                        true to false
+                    } else {
+                        false to false
+                    }
+                }
+                else -> false to consumedDown
+            }
+        }
+    }
+
+    internal var playerBackKeyHandler: (() -> Boolean)? = null
+    private var consumedPlayerBackDown: Boolean = false
+
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val (consumed, nextDown) = handlePlayerBackDispatch(
+            keyCode = event.keyCode,
+            action = event.action,
+            repeatCount = event.repeatCount,
+            consumedDown = consumedPlayerBackDown,
+            handler = playerBackKeyHandler
+        )
+        consumedPlayerBackDown = nextDown
+        if (consumed) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

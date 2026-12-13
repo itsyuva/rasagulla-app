@@ -257,4 +257,104 @@ class UniversalExtractorAndScraperUnitTest {
         println("=== SUPER SINGER JR S11: TD=${ssJrTd.episodes.size}, TS=${ssJrTs.episodes.size}, BK=${ssJrBk.episodes.size} ===")
         assertTrue("Expected Super Singer Jr S11 to have episodes on TamilSiragu or Backup", ssJrTs.episodes.size >= 2 || ssJrBk.episodes.size >= 2)
     }
+
+    @Test
+    fun canonicalStreamKeyAndHostDedupeRecognizeIdenticalDeadCdnAcrossProviders() {
+        // TamilDhool and TamilSiragu both resolve Tamizha Tamizha S3 to randomized *.acek-cdn.com edge hosts & tokens
+        val tamilDhoolUrl = "https://hgc0uswxhnn8.acek-cdn.com/hls2/01/09481/l03lknz5v3g7_n/master.m3u8?t=abc111&s=17000001&e=129600&f=47409986&srv=01&sp=500"
+        val tamilSiraguUrl = "https://z9k2p8q1m4x7.acek-cdn.com/hls2/01/09481/l03lknz5v3g7_n/master.m3u8?t=xyz999&s=17000999&e=129600&f=47409986&srv=04&sp=500"
+
+        assertEquals("acek-cdn.com", UniversalExtractor.normalizedBaseHost(tamilDhoolUrl))
+        assertEquals("acek-cdn.com", UniversalExtractor.normalizedBaseHost(tamilSiraguUrl))
+        assertEquals(
+            "Two providers pointing to the same acek-cdn video with different tokens/subdomains must share one canonical key",
+            UniversalExtractor.canonicalStreamKey(tamilDhoolUrl),
+            UniversalExtractor.canonicalStreamKey(tamilSiraguUrl)
+        )
+        assertTrue(UniversalExtractor.isThrottledOrUnreliableCdn(tamilDhoolUrl))
+        assertTrue(UniversalExtractor.isThrottledOrUnreliableCdn("https://tamilgun.space/embed/abc123"))
+
+        // Playallu tokenized HLS URLs omit .m3u8 extension and rotate exp/sig tokens
+        val playallu1 = "https://m3u8-play-151024.playallu.xyz/m3u8/tp1-tsv1/5e3c1a/99ab22/encAAA/1799999/sig111"
+        val playallu2 = "https://m3u8-play-998877.playallu.xyz/m3u8/tp1-tsv1/5e3c1a/99ab22/encBBB/1800555/sig222"
+        assertTrue("Playallu /m3u8/ URL must be recognized as HLS", UniversalExtractor.isHlsStreamUrl(playallu1))
+        assertEquals("playallu.xyz", UniversalExtractor.normalizedBaseHost(playallu1))
+        assertEquals(
+            "Playallu tokenized URLs for the same userId/fileId must normalize to the same canonical key",
+            UniversalExtractor.canonicalStreamKey(playallu1),
+            UniversalExtractor.canonicalStreamKey(playallu2)
+        )
+        assertFalse(UniversalExtractor.isThrottledOrUnreliableCdn(playallu1))
+    }
+
+    @Test
+    fun openSslAesRoundTripMatchesCryptoJsFormat() {
+        val secret = "vlVbUQhkOhoSfyteyzGeeDzU0BHoeTyZ"
+        val payload = """{"idfile":"66abc123","iduser":"55def456","domain":"play.playallu.xyz"}"""
+        val encryptedHex = UniversalExtractor.opensslAesEncryptHex(payload, secret)
+        assertTrue("OpenSSL encrypted hex must start with Salted__ magic header (53616c7465645f5f)", encryptedHex.startsWith("53616c7465645f5f"))
+        val decrypted = UniversalExtractor.opensslAesDecryptHex(encryptedHex, secret)
+        assertEquals(payload, decrypted)
+    }
+
+    @Test
+    fun androidTvHardwareBackKeyDispatchInterceptsBeforeWebView() {
+        var backInvocations = 0
+        val handler: () -> Boolean = {
+            backInvocations++
+            true
+        }
+
+        // Physical TV Back key ACTION_DOWN must trigger handler once and consume repeat + ACTION_UP
+        val (downConsumed, downState) = MainActivity.handlePlayerBackDispatch(
+            keyCode = android.view.KeyEvent.KEYCODE_BACK,
+            action = android.view.KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            consumedDown = false,
+            handler = handler
+        )
+        assertTrue("KEYCODE_BACK ACTION_DOWN must be consumed before WebView", downConsumed)
+        assertTrue(downState)
+        assertEquals(1, backInvocations)
+
+        // Held key repeat must be consumed without firing onBack a second time
+        val (repeatConsumed, repeatState) = MainActivity.handlePlayerBackDispatch(
+            keyCode = android.view.KeyEvent.KEYCODE_BACK,
+            action = android.view.KeyEvent.ACTION_DOWN,
+            repeatCount = 1,
+            consumedDown = downState,
+            handler = handler
+        )
+        assertTrue(repeatConsumed)
+        assertTrue(repeatState)
+        assertEquals(1, backInvocations)
+
+        // Matching ACTION_UP must be consumed and reset state
+        val (upConsumed, upState) = MainActivity.handlePlayerBackDispatch(
+            keyCode = android.view.KeyEvent.KEYCODE_BACK,
+            action = android.view.KeyEvent.ACTION_UP,
+            repeatCount = 0,
+            consumedDown = repeatState,
+            handler = handler
+        )
+        assertTrue(upConsumed)
+        assertFalse(upState)
+        assertEquals(1, backInvocations)
+
+        // KEYCODE_ESCAPE and KEYCODE_BUTTON_B must also be intercepted
+        assertTrue(MainActivity.isPlayerBackKeyCode(android.view.KeyEvent.KEYCODE_ESCAPE))
+        assertTrue(MainActivity.isPlayerBackKeyCode(android.view.KeyEvent.KEYCODE_BUTTON_B))
+        assertFalse(MainActivity.isPlayerBackKeyCode(android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+
+        // When playerBackKeyHandler is cleared (outside PlayerScreen), Back must NOT be intercepted
+        val (unhandled, _) = MainActivity.handlePlayerBackDispatch(
+            keyCode = android.view.KeyEvent.KEYCODE_BACK,
+            action = android.view.KeyEvent.ACTION_DOWN,
+            repeatCount = 0,
+            consumedDown = false,
+            handler = null
+        )
+        assertFalse(unhandled)
+    }
 }
+
