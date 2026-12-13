@@ -126,6 +126,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -140,6 +141,7 @@ import com.example.model.SleepTimerMode
 import com.example.model.StreamExtractionStage
 import com.example.model.StreamResolveState
 import com.example.model.StreamSource
+import com.example.model.TvSourceProvider
 import com.example.model.VideoAspectMode
 import com.example.repository.RasagullaRepository
 import com.example.ui.components.LivePulseBadge
@@ -182,12 +184,17 @@ fun PlayerScreen(
     val extractionStalled by viewModel.extractionStalled.collectAsStateWithLifecycle()
     val autoNextEnabled by viewModel.autoNextEnabled.collectAsStateWithLifecycle()
     val defaultAspectMode by viewModel.defaultAspectMode.collectAsStateWithLifecycle()
+    val showStreamStats by viewModel.showStreamStats.collectAsStateWithLifecycle()
+    val selectedTvSource by viewModel.selectedTvSource.collectAsStateWithLifecycle()
 
     var selectedIndex by remember { mutableIntStateOf(0) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showServerSheet by remember { mutableStateOf(false) }
     var isLandscape by remember { mutableStateOf(false) }
     var failoverState by remember { mutableStateOf(FailoverTelemetryState.HIDDEN) }
+    var preservedSeekMs by remember(episodeUrl) { mutableLongStateOf(resumePositionMs) }
+    var isSwitchingProvider by remember(episodeUrl) { mutableStateOf(false) }
+    val recentStallTimestamps = remember(episodeUrl, selectedIndex) { mutableListOf<Long>() }
 
     // Aspect Ratio, Playback Speed, Sleep Timer, 5s HUD Auto-Hide & 10-Min Pause Burn-In Guard
     var aspectMode by remember(defaultAspectMode) { mutableStateOf(defaultAspectMode) }
@@ -217,6 +224,10 @@ fun PlayerScreen(
     val currentSource = streams.getOrNull(selectedIndex)
     var exoDetectedLive by remember(episodeUrl, selectedIndex) { mutableStateOf(false) }
     val effectiveIsLive = isLive || currentSource?.isLive == true || exoDetectedLive
+    val isMovieStream = remember(episodeUrl, showTitle) {
+        episodeUrl.contains("movierulz", ignoreCase = true) ||
+            showTitle.contains("Tamil Cinema", ignoreCase = true)
+    }
 
     // Auto-Next Binge Engine + Silent 2-Minute Pre-Fetch state
     val nextEpisode = remember(episodeUrl, showTitle, effectiveIsLive) {
@@ -550,7 +561,7 @@ fun PlayerScreen(
                             source = currentSource,
                             aspectMode = aspectMode,
                             playbackSpeed = if (effectiveIsLive) 1f else playbackSpeed,
-                            resumePositionMs = if (effectiveIsLive) 0L else resumePositionMs,
+                            resumePositionMs = if (effectiveIsLive) 0L else preservedSeekMs,
                             httpClient = viewModel.repository.httpClient,
                             onPlayerReady = { activeExoPlayer = it },
                             onPlayingChanged = { playing ->
@@ -616,7 +627,47 @@ fun PlayerScreen(
                                     failoverState = FailoverTelemetryState.LOCKED
                                 }
                             },
+                            onBufferingStall = {
+                                val now = System.currentTimeMillis()
+                                recentStallTimestamps.removeAll { now - it > 15_000L }
+                                recentStallTimestamps.add(now)
+                                if (recentStallTimestamps.size > 2) {
+                                    recentStallTimestamps.clear()
+                                    val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
+                                    val nextDirectIdx = streams.indices.firstOrNull { idx ->
+                                        idx != selectedIndex && idx > selectedIndex && streams[idx].isDirectVideo
+                                    }
+                                    if (nextDirectIdx != null) {
+                                        preservedSeekMs = keepPos
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        gestureFeedbackText = "Switching to faster mirror..."
+                                        selectedIndex = nextDirectIdx
+                                    } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
+                                        val nextProvider = when (selectedTvSource) {
+                                            TvSourceProvider.TAMILDHOOL -> TvSourceProvider.TAMILSIRAGU
+                                            TvSourceProvider.TAMILSIRAGU -> TvSourceProvider.BACKUP
+                                            TvSourceProvider.BACKUP -> null
+                                        }
+                                        if (nextProvider != null) {
+                                            preservedSeekMs = keepPos
+                                            isSwitchingProvider = true
+                                            failoverState = FailoverTelemetryState.SWITCHING
+                                            gestureFeedbackText = "Switching to faster mirror..."
+                                            viewModel.switchPlayerTvSource(showTitle, title, nextProvider) { ok, msg ->
+                                                isSwitchingProvider = false
+                                                if (ok) {
+                                                    selectedIndex = 0
+                                                    gestureFeedbackText = msg
+                                                } else {
+                                                    failoverState = FailoverTelemetryState.HIDDEN
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                             onPlaybackError = { errMsg ->
+                                val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
                                 val nextDirectIdx = streams.indices.firstOrNull { idx ->
                                     idx > selectedIndex && streams[idx].isDirectVideo
                                 }
@@ -624,12 +675,31 @@ fun PlayerScreen(
                                     idx > selectedIndex && !streams[idx].isDirectVideo
                                 }
                                 if (nextDirectIdx != null) {
+                                    preservedSeekMs = keepPos
                                     failoverState = FailoverTelemetryState.SWITCHING
+                                    gestureFeedbackText = "Switching to faster mirror..."
                                     selectedIndex = nextDirectIdx
                                 } else if (nextEmbedIdx != null) {
                                     // Stage 5: seamless failover into in-app sandboxed embed player
+                                    preservedSeekMs = keepPos
                                     failoverState = FailoverTelemetryState.SWITCHING
                                     selectedIndex = nextEmbedIdx
+                                } else if (!isMovieStream && !effectiveIsLive && selectedTvSource == TvSourceProvider.TAMILDHOOL && !isSwitchingProvider) {
+                                    preservedSeekMs = keepPos
+                                    isSwitchingProvider = true
+                                    failoverState = FailoverTelemetryState.SWITCHING
+                                    gestureFeedbackText = "Switching to TamilSiragu..."
+                                    viewModel.switchPlayerTvSource(showTitle, title, TvSourceProvider.TAMILSIRAGU) { ok, msg ->
+                                        isSwitchingProvider = false
+                                        if (ok) {
+                                            selectedIndex = 0
+                                            playbackError = null
+                                            gestureFeedbackText = msg
+                                        } else {
+                                            failoverState = FailoverTelemetryState.HIDDEN
+                                            playbackError = errMsg
+                                        }
+                                    }
                                 } else {
                                     failoverState = FailoverTelemetryState.HIDDEN
                                     playbackError = errMsg
@@ -727,6 +797,7 @@ fun PlayerScreen(
                     // Stage 5: In-app ad-blocked & popup-blocked full-screen sandboxed WebView embed fallback
                     SandboxedEmbedWebView(
                         embedUrl = currentSource.url,
+                        referer = currentSource.requestHeaders["Referer"],
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("player_sandboxed_embed_webview")
@@ -784,13 +855,13 @@ fun PlayerScreen(
             exit = fadeOut(tween(220)),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
+                            colors = listOf(Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.35f), Color.Transparent)
                         )
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -802,9 +873,13 @@ fun PlayerScreen(
                             runCatching { scrubberFocusRequester.requestFocus() }.isSuccess
                         } else false
                     },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
@@ -1082,6 +1157,112 @@ fun PlayerScreen(
                                 tint = Color.White,
                                 modifier = Modifier.padding(8.dp)
                             )
+                        }
+                    }
+                }
+                }
+
+                // Inline Quick-Switch Pill Row: Manual Movie Mirror Switcher OR TV Multi-Source Switcher
+                if (!effectiveIsLive) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 52.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isMovieStream && streams.size > 1) {
+                            streams.take(4).forEachIndexed { idx, _ ->
+                                val isActive = idx == selectedIndex
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isActive) LiveEmerald.copy(alpha = 0.28f) else JuicyGlassSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isActive) LiveEmerald.copy(alpha = 0.72f) else JuicyGlassBorder
+                                    ),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .focusProperties {
+                                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                                        }
+                                        .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                        .focusable()
+                                        .clickable {
+                                            if (idx != selectedIndex) {
+                                                preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
+                                                playbackError = null
+                                                failoverState = FailoverTelemetryState.SWITCHING
+                                                gestureFeedbackText = "Switched to Server ${idx + 1}"
+                                                selectedIndex = idx
+                                                bumpHudActivity(reveal = true)
+                                            }
+                                        }
+                                        .testTag("player_movie_server_${idx + 1}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Server ${idx + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isActive) Color.White else Color.White.copy(alpha = 0.76f)
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (!isMovieStream) {
+                            TvSourceProvider.entries.forEach { provider ->
+                                val isActive = provider == selectedTvSource
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isActive) LiveEmerald.copy(alpha = 0.28f) else JuicyGlassSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isActive) LiveEmerald.copy(alpha = 0.72f) else JuicyGlassBorder
+                                    ),
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .focusProperties {
+                                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                                        }
+                                        .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                        .focusable()
+                                        .clickable(enabled = !isSwitchingProvider) {
+                                            if (provider != selectedTvSource) {
+                                                preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
+                                                isSwitchingProvider = true
+                                                failoverState = FailoverTelemetryState.SWITCHING
+                                                gestureFeedbackText = "Switching to ${provider.shortLabel}..."
+                                                bumpHudActivity(reveal = true)
+                                                viewModel.switchPlayerTvSource(showTitle, title, provider) { ok, msg ->
+                                                    isSwitchingProvider = false
+                                                    if (ok) {
+                                                        selectedIndex = 0
+                                                        playbackError = null
+                                                        gestureFeedbackText = msg
+                                                    } else {
+                                                        failoverState = FailoverTelemetryState.HIDDEN
+                                                        gestureFeedbackText = msg
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .testTag("player_tv_source_${provider.id}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = provider.shortLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isActive) Color.White else Color.White.copy(alpha = 0.76f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1391,8 +1572,82 @@ fun PlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 66.dp, end = 14.dp)
+                .padding(top = 104.dp, end = 14.dp)
         )
+
+        // DIAGNOSTIC STREAM STATS OVERLAY HUD (Settings > Playback & Metadata > Show Stream Stats Overlay)
+        if (showStreamStats && currentSource != null) {
+            val bufferAheadSec = ((bufferedPosMs - currentPosMs).coerceAtLeast(0L) / 1000f)
+            val bufferColor = if (bufferAheadSec >= 6f) LiveEmerald else FailoverAmber
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xD4070B14),
+                border = BorderStroke(1.dp, Color(0x5238BDF8)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 146.dp, end = 14.dp)
+                    .widthIn(min = 210.dp, max = 290.dp)
+                    .testTag("player_stream_stats_overlay")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "STREAM STATS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF38BDF8)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Source", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+                        Text(
+                            text = currentSource.label.take(24),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Resolution", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+                        Text(
+                            text = activeResolutionLabel.ifBlank { currentSource.quality },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Buffer", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+                        Text(
+                            text = String.format(java.util.Locale.US, "%.1fs ahead", bufferAheadSec),
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumTextStyle),
+                            color = bufferColor
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Transport", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+                        Text(
+                            text = if (currentSource.isDirectVideo) "Direct Native CDN" else "Sandboxed Embed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LiveEmerald
+                        )
+                    }
+                }
+            }
+        }
 
         // ANIMATED CHARACTER "UP NEXT" BINGE ENGINE COUNTDOWN CARD (Bottom-Right)
         val upcomingEpisode = nextEpisode
@@ -1449,6 +1704,7 @@ fun PlayerScreen(
                             onClick = {
                                 showServerSheet = false
                                 playbackError = null
+                                preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
                                 bumpHudActivity(reveal = true)
                                 failoverState = FailoverTelemetryState.SWITCHING
                                 selectedIndex = index
@@ -1821,6 +2077,7 @@ private fun DirectExoPlayerSurface(
     onProgressSnapshot: (positionMs: Long, durationMs: Long) -> Unit,
     onPlaybackEnded: (durationMs: Long) -> Unit,
     onPlaybackLocked: () -> Unit,
+    onBufferingStall: () -> Unit,
     onPlaybackError: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1840,20 +2097,31 @@ private fun DirectExoPlayerSurface(
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
-        // Force highest HD resolution/bitrate variant immediately on Android TV & Wi-Fi
+        // Adaptive Bitrate (ABR) track selection: starts fast and adapts smoothly instead of stalling on a locked max variant
         val trackSelector = DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
-                    .setForceHighestSupportedBitrate(true)
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowVideoNonSeamlessAdaptiveness(true)
                     .clearVideoSizeConstraints()
             )
         }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                20_000, // minBufferMs
+                60_000, // maxBufferMs
+                2_000,  // bufferForPlaybackMs (fast start)
+                4_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .setBackBuffer(15_000, true)
+            .build()
         val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
-            .setInitialBitrateEstimate(12_000_000L)
+            .setInitialBitrateEstimate(5_000_000L)
             .build()
 
         ExoPlayer.Builder(context)
             .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
@@ -1894,6 +2162,8 @@ private fun DirectExoPlayerSurface(
     }
 
     DisposableEffect(exoPlayer) {
+        var hasStartedPlayback = false
+        var lastSeekAtMs = 0L
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.height > 0) {
@@ -1907,6 +2177,16 @@ private fun DirectExoPlayerSurface(
                 }
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    lastSeekAtMs = System.currentTimeMillis()
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 onPlayingChanged(false)
                 onPlaybackError(error.message ?: "Playback error")
@@ -1914,8 +2194,14 @@ private fun DirectExoPlayerSurface(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    hasStartedPlayback = true
                     if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
                     if (exoPlayer.playWhenReady) onPlaybackLocked()
+                } else if (playbackState == Player.STATE_BUFFERING) {
+                    val now = System.currentTimeMillis()
+                    if (hasStartedPlayback && exoPlayer.playWhenReady && now - lastSeekAtMs > 2_000L) {
+                        onBufferingStall()
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     onPlayingChanged(false)
                     onPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
@@ -1925,6 +2211,7 @@ private fun DirectExoPlayerSurface(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 onPlayingChanged(isPlaying)
                 if (isPlaying) {
+                    hasStartedPlayback = true
                     if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
                     onPlaybackLocked()
                 } else {
@@ -1980,6 +2267,7 @@ private fun DirectExoPlayerSurface(
 @Composable
 private fun SandboxedEmbedWebView(
     embedUrl: String,
+    referer: String? = null,
     modifier: Modifier = Modifier
 ) {
     val allowedHost = remember(embedUrl) {
@@ -2046,12 +2334,20 @@ private fun SandboxedEmbedWebView(
                         return super.shouldInterceptRequest(view, request)
                     }
                 }
-                loadUrl(embedUrl)
+                if (!referer.isNullOrBlank()) {
+                    loadUrl(embedUrl, mapOf("Referer" to referer))
+                } else {
+                    loadUrl(embedUrl)
+                }
             }
         },
         update = { webView ->
             if (webView.url != embedUrl && embedUrl.startsWith("http")) {
-                webView.loadUrl(embedUrl)
+                if (!referer.isNullOrBlank()) {
+                    webView.loadUrl(embedUrl, mapOf("Referer" to referer))
+                } else {
+                    webView.loadUrl(embedUrl)
+                }
             }
         },
         onRelease = { webView ->

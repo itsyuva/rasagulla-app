@@ -721,8 +721,14 @@ const SHOW_METADATA = {
       {
         id: "s10",
         label: "Season 10",
-        categoryUrl: "https://tamildhool.online/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          backup: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+        },
         mirrorUrls: [
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
           "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
         ],
@@ -731,14 +737,24 @@ const SHOW_METADATA = {
       {
         id: "s9",
         label: "Season 9",
-        categoryUrl: "https://arivumani.net/categories/bigg-boss-tamil-season-9/",
-        mirrorUrls: [],
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-9/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-9/",
+          tamilsiragu: "https://tamilsiragu.com/?s=bigg+boss+tamil+season+9",
+          backup: "https://arivumani.net/categories/bigg-boss-tamil-season-9/",
+        },
+        mirrorUrls: ["https://arivumani.net/categories/bigg-boss-tamil-season-9/"],
         year: "2025",
       },
       {
         id: "bb_common",
         label: "Common Man Specials",
         categoryUrl: "https://arivumani.net/categories/bigg-boss-the-common-man/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
+          backup: "https://arivumani.net/categories/bigg-boss-the-common-man/",
+        },
         mirrorUrls: [],
         year: "2026",
       },
@@ -757,25 +773,41 @@ const SHOW_METADATA = {
       {
         id: "ss12_p1",
         label: "Season 12 (Latest)",
-        categoryUrl: "https://arivumani.net/categories/super-singer-s12/",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          backup: "https://arivumani.net/categories/super-singer-s12/",
+        },
         mirrorUrls: [
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          "https://arivumani.net/categories/super-singer-s12/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/",
-          "https://www.arivumani.net/?s=super+singer+season+12",
         ],
         year: "2026",
       },
       {
         id: "ss_11",
         label: "Super Singer 11",
-        categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
-        mirrorUrls: ["https://www.arivumani.net/?s=super+singer+s11"],
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer/",
+          backup: "https://arivumani.net/categories/super-singer-s11/",
+        },
+        mirrorUrls: ["https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer/", "https://arivumani.net/categories/super-singer-s11/"],
         year: "2025",
       },
       {
         id: "ssj_11",
         label: "Super Singer Jr 11",
-        categoryUrl: "https://arivumani.net/categories/super-singer-junior-11/",
-        mirrorUrls: ["https://tamildhool.online/vijay-tv/vijay-tv-show/super-singer-junior-s11/"],
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          backup: "https://arivumani.net/categories/super-singer-junior-11/",
+        },
+        mirrorUrls: ["https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/", "https://arivumani.net/categories/super-singer-junior-11/"],
         year: "2026",
       },
     ],
@@ -793,15 +825,25 @@ const SHOW_METADATA = {
       {
         id: "sl_p1",
         label: "Latest Episodes",
-        categoryUrl: "https://arivumani.net/categories/second-love/",
-        mirrorUrls: ["https://www.arivumani.net/?s=second+love"],
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
+          backup: "https://arivumani.net/categories/second-love/",
+        },
+        mirrorUrls: ["https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/", "https://arivumani.net/categories/second-love/"],
         year: "2026",
       },
       {
         id: "sl_p2",
         label: "Older Episodes (Page 2)",
         categoryUrl: "https://arivumani.net/categories/second-love/page/2/",
-        mirrorUrls: ["https://www.arivumani.net/?s=second+love"],
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/page/2/",
+          backup: "https://arivumani.net/categories/second-love/page/2/",
+        },
+        mirrorUrls: [],
         year: "2026",
       },
     ],
@@ -819,14 +861,24 @@ const SHOW_METADATA = {
       {
         id: "srgmp_s6",
         label: "Season 6 (Latest)",
-        categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s6/",
-        mirrorUrls: [],
+        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+          tamilsiragu: "https://tamilsiragu.com/?s=saregamapa",
+          backup: "https://arivumani.net/categories/saregamapa-seniors-s6/",
+        },
+        mirrorUrls: ["https://tamilsiragu.com/?s=saregamapa", "https://arivumani.net/categories/saregamapa-seniors-s6/"],
         year: "2026",
       },
       {
         id: "srgmp_s5",
         label: "Season 5",
         categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s5/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+          tamilsiragu: "https://tamilsiragu.com/?s=saregamapa+seniors",
+          backup: "https://arivumani.net/categories/saregamapa-seniors-s5/",
+        },
         mirrorUrls: [],
         year: "2025",
       },
@@ -834,6 +886,11 @@ const SHOW_METADATA = {
         id: "srgmp_lc5",
         label: "Little Champs S5",
         categoryUrl: "https://arivumani.net/categories/saregamapa-little-champs-s5/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-lil-champs/",
+          tamilsiragu: "https://tamilsiragu.com/?s=little+champs",
+          backup: "https://arivumani.net/categories/saregamapa-little-champs-s5/",
+        },
         mirrorUrls: [],
         year: "2025",
       },
@@ -852,9 +909,15 @@ const SHOW_METADATA = {
       {
         id: "tt3_p1",
         label: "Season 3 (Latest)",
-        categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/",
+        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+          tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+          backup: "https://arivumani.net/categories/tamizha-tamizha-s3/",
+        },
         mirrorUrls: [
-          "https://tamildhool.online/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+          "https://tamilsiragu.com/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
+          "https://arivumani.net/categories/tamizha-tamizha-s3/",
           "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/tamizha-tamizha/",
         ],
         year: "2026",
@@ -862,8 +925,13 @@ const SHOW_METADATA = {
       {
         id: "tt3_p2",
         label: "Season 3 (Page 2)",
-        categoryUrl: "https://arivumani.net/categories/tamizha-tamizha-s3/page/2/",
-        mirrorUrls: [],
+        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/",
+          tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/page/2/",
+          backup: "https://arivumani.net/categories/tamizha-tamizha-s3/page/2/",
+        },
+        mirrorUrls: ["https://arivumani.net/categories/tamizha-tamizha-s3/page/2/"],
         year: "2026",
       },
     ],
@@ -881,14 +949,27 @@ const SHOW_METADATA = {
       {
         id: "ti_p1",
         label: "Full Episodes",
-        categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLUNoh9IdYwmQ",
-        mirrorUrls: ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I"],
+        categoryUrl: "https://www.tamildhool.tech/sony-vizha/sony-vizha-shows/tamil-idol/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/sony-vizha/sony-vizha-shows/tamil-idol/",
+          tamilsiragu: "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
+          backup: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLUNoh9IdYwmQ",
+        },
+        mirrorUrls: [
+          "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
+          "https://www.youtube.com/feeds/videos.xml?playlist_id=PLUNoh9IdYwmQ",
+        ],
         year: "2026",
       },
       {
         id: "ti_p2",
         label: "Auditions & Performances",
         categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/sony-vizha/sony-vizha-shows/tamil-idol/",
+          tamilsiragu: "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
+          backup: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLaT-G1REBs7I",
+        },
         mirrorUrls: ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLCYO7Y7_mTMI"],
         year: "2026",
       },
@@ -907,9 +988,15 @@ const SHOW_METADATA = {
       {
         id: "cwc_s7",
         label: "Season 7",
-        categoryUrl: "https://arivumani.net/categories/cooku-with-comali-season-7/",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          backup: "https://arivumani.net/categories/cooku-with-comali-season-7/",
+        },
         mirrorUrls: [
-          "https://tamildhool.online/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          "https://arivumani.net/categories/cooku-with-comali-season-7/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/cooku-with-comali/",
         ],
         year: "2026",
@@ -918,6 +1005,11 @@ const SHOW_METADATA = {
         id: "cwc_archive",
         label: "Earlier Seasons",
         categoryUrl: "https://arivumani.net/categories/cooku-with-comali/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
+          backup: "https://arivumani.net/categories/cooku-with-comali/",
+        },
         mirrorUrls: [],
         year: "2025",
       },
@@ -936,9 +1028,15 @@ const SHOW_METADATA = {
       {
         id: "nn_2026",
         label: "2026 Latest Debates",
-        categoryUrl: "https://arivumani.net/categories/neeya-naana/",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/",
+          backup: "https://arivumani.net/categories/neeya-naana/",
+        },
         mirrorUrls: [
-          "https://tamildhool.online/vijay-tv/vijay-tv-show/neeya-naana/",
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/",
+          "https://arivumani.net/categories/neeya-naana/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/neeya-naana/",
         ],
         year: "2026",
@@ -946,8 +1044,13 @@ const SHOW_METADATA = {
       {
         id: "nn_2026_p2",
         label: "2026 Debates (Page 2)",
-        categoryUrl: "https://arivumani.net/categories/neeya-naana/page/2/",
-        mirrorUrls: [],
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
+          backup: "https://arivumani.net/categories/neeya-naana/page/2/",
+        },
+        mirrorUrls: ["https://arivumani.net/categories/neeya-naana/page/2/"],
         year: "2026",
       },
     ],
@@ -964,10 +1067,15 @@ const SHOW_METADATA = {
       {
         id: "djd_p1",
         label: "Latest Episodes",
-        categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/",
+        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
+          tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+          backup: "https://arivumani.net/categories/dance-jodi-dance/",
+        },
         mirrorUrls: [
-          "https://tamildhool.online/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-          "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/dance-jodi-dance/",
+          "https://tamilsiragu.com/?s=dance+jodi+dance",
+          "https://arivumani.net/categories/dance-jodi-dance/",
         ],
         year: "2026",
       },
@@ -975,6 +1083,11 @@ const SHOW_METADATA = {
         id: "djd_p2",
         label: "Older Episodes (Page 2)",
         categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
+          tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+          backup: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
+        },
         mirrorUrls: [],
         year: "2026",
       },
@@ -993,6 +1106,11 @@ const SHOW_METADATA = {
         id: "cmc_s1",
         label: "Season 1 (Full Episodes)",
         categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLMe34SE8ZYjE",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/?s=masterchef+tamil",
+          tamilsiragu: "https://tamilsiragu.com/?s=masterchef",
+          backup: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLMe34SE8ZYjE",
+        },
         mirrorUrls: [],
         year: "2026",
       },
@@ -1000,6 +1118,11 @@ const SHOW_METADATA = {
         id: "cmc_clips",
         label: "Kitchen Highlights & Challenges",
         categoryUrl: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLS5EjVKHs7Eo",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/?s=masterchef+tamil",
+          tamilsiragu: "https://tamilsiragu.com/?s=masterchef",
+          backup: "https://www.youtube.com/feeds/videos.xml?playlist_id=PLS5EjVKHs7Eo",
+        },
         mirrorUrls: [],
         year: "2026",
       },
@@ -1351,6 +1474,8 @@ let lastDpadMoveTs = 0;
 const state = {
   activeTab: "home", // home | shows | movies | live | mylist
   selectedShow: "Bigg Boss Tamil",
+  selectedTvSource: loadJsonStorage("rasagulla_tv_source_v1", "tamildhool"), // tamildhool | tamilsiragu | backup
+  showStreamStats: loadJsonStorage("rasagulla_show_stream_stats_v1", false),
   selectedSeason: null,
   seasonEpisodes: null,
   seasonEpisodesKey: null,
@@ -1459,6 +1584,12 @@ const state = {
     activeAudioTrack: 0,
     selectedQuality: loadJsonStorage("rasagulla_pref_quality_v1", "1080p"),
     useProxy: false,
+    useFullProxy: false,
+    transportMode: "Direct CDN",
+    bufferHealthSec: 0,
+    statsInterval: null,
+    activeTvSource: "tamildhool",
+    tvSourceFallbackTried: false,
     aspectMode: loadJsonStorage("rasagulla_aspect_mode_v1", "fit"), // fit | fill | zoom
     playbackRate: 1,
     sleepTimerMode: "off", // off | 30m | 60m | end
@@ -3151,6 +3282,31 @@ function renderShowsHubView() {
               ${ICONS.refresh}
             </button>
           </div>
+
+          <!-- D-Pad Focusable Multi-Source Switcher Pill -->
+          <div class="source-switcher-pill-bar" role="radiogroup" aria-label="TV Show Source" style="margin-top:8px;">
+            ${[
+              { id: "tamildhool", label: "TamilDhool (Primary)" },
+              { id: "tamilsiragu", label: "TamilSiragu" },
+              { id: "backup", label: "Backup" },
+            ]
+              .map(
+                (srcOpt) => `
+              <button
+                type="button"
+                class="source-switcher-btn ${(state.selectedTvSource || "tamildhool") === srcOpt.id ? "active" : ""}"
+                tabindex="0"
+                data-focusable
+                data-focus-row="detail-source-switcher"
+                data-focus-id="detail-source-${srcOpt.id}"
+                onclick="window.__selectTvSource('${srcOpt.id}')"
+              >
+                <span>${srcOpt.label}</span>
+              </button>
+            `
+              )
+              .join("")}
+          </div>
         </div>
 
         <!-- Netflix-Style Right-Side Vertical Season Selector (TV/Desktop) & Pill Strip (Mobile) -->
@@ -4257,6 +4413,59 @@ function renderPlayerHudMarkup() {
 
       <div class="player-top-right">
         ${
+          !isLive && (ep.isMovie || ep.category === "movie" || /5movierulz/i.test(String(ep.episodePageUrl || ep.url || ""))) && p.sources.length > 1
+            ? `
+          <div class="source-switcher-pill-bar compact" role="radiogroup" aria-label="Movie Server Switcher">
+            ${p.sources
+              .slice(0, 4)
+              .map(
+                (srv, sIdx) => `
+              <button
+                type="button"
+                class="source-switcher-btn ${sIdx === p.activeSourceIndex ? "active" : ""}"
+                tabindex="0"
+                data-focusable
+                data-focus-row="player-row-top"
+                data-focus-id="player-top-server-${sIdx}"
+                title="${escapeAttr(srv.label || `Server ${sIdx + 1}`)}"
+                onclick="window.__selectStreamMirror(${sIdx})"
+              >
+                <span>Server ${sIdx + 1}</span>
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+        `
+            : !isLive && SHOW_METADATA[ep.showName]
+            ? `
+          <div class="source-switcher-pill-bar compact" role="radiogroup" aria-label="TV Source Switcher">
+            ${[
+              { id: "tamildhool", label: "TamilDhool" },
+              { id: "tamilsiragu", label: "TamilSiragu" },
+              { id: "backup", label: "Backup" },
+            ]
+              .map(
+                (srcOpt) => `
+              <button
+                type="button"
+                class="source-switcher-btn ${(p.activeTvSource || state.selectedTvSource || "tamildhool") === srcOpt.id ? "active" : ""}"
+                tabindex="0"
+                data-focusable
+                data-focus-row="player-row-top"
+                data-focus-id="player-top-src-${srcOpt.id}"
+                onclick="window.__switchPlayerTvSource('${srcOpt.id}')"
+              >
+                <span>${srcOpt.label}</span>
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+        `
+            : ""
+        }
+        ${
           !isIframe && !isLive
             ? `
           <button
@@ -4851,6 +5060,9 @@ function renderPlayerModal() {
         <div id="rasagulla-stage-status" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:135;">
           ${renderPlayerStageStatusMarkup()}
         </div>
+        <div id="rasagulla-stream-stats-slot">
+          ${renderStreamStatsOverlayMarkup()}
+        </div>
         ${renderFailoverTelemetryPillMarkup()}
       </div>
 
@@ -5168,6 +5380,20 @@ async function startPlayback(mediaItem, launchedFromFocusId) {
   state.player.audioTracks = [];
   state.player.activeAudioTrack = 0;
   state.player.useProxy = false;
+  state.player.useFullProxy = false;
+  state.player.transportMode = isNativePlatformRuntime() ? "Direct Native CDN" : "Direct CDN";
+  state.player.bufferHealthSec = 0;
+  clearInterval(state.player.statsInterval);
+  state.player.statsInterval = null;
+  const epUrlStr = String(mediaItem.episodePageUrl || mediaItem.url || "");
+  state.player.activeTvSource = /tamilsiragu\./i.test(epUrlStr)
+    ? "tamilsiragu"
+    : /tamildhool\./i.test(epUrlStr)
+    ? "tamildhool"
+    : /arivumani\.|tamiltvserial\.|youtube\./i.test(epUrlStr)
+    ? "backup"
+    : state.selectedTvSource || "tamildhool";
+  state.player.tvSourceFallbackTried = false;
   state.player.aspectMode = state.defaultAspectMode || "fit";
   state.player.selectedQuality = state.preferredQuality || "1080p";
   state.player.playbackRate = 1;
@@ -5434,6 +5660,8 @@ function isKnownVodEpisode(ep) {
 
 function destroyActiveVideo(resetDomElement = true) {
   clearInterval(state.player.progressInterval);
+  clearInterval(state.player.statsInterval);
+  state.player.statsInterval = null;
   clearTimeout(state.player.hudTimer);
   clearTimeout(state.player.extractionWatchdogTimer);
   clearTimeout(state.player.firstFrameWatchdogTimer);
@@ -5690,35 +5918,87 @@ function mountActiveStreamSource() {
 
   const nativeMode = isNativePlatformRuntime();
   const directCandidateUrl = srcObj.rawUrl || srcObj.url || "";
-  const fallbackWebProxyUrl =
+  const fallbackManifestProxyUrl =
     !nativeMode && directCandidateUrl && !String(directCandidateUrl).startsWith("/api/stream")
       ? window.RasagullaExtractor?.wrapWebStreamProxyUrl
         ? window.RasagullaExtractor.wrapWebStreamProxyUrl(
             directCandidateUrl,
             srcObj.headers?.Referer || "",
-            srcObj.headers?.Origin || ""
+            srcObj.headers?.Origin || "",
+            false
           )
         : `/api/stream?url=${encodeURIComponent(directCandidateUrl)}`
       : "";
+  const fallbackFullProxyUrl =
+    !nativeMode && directCandidateUrl && !String(directCandidateUrl).startsWith("/api/stream")
+      ? window.RasagullaExtractor?.wrapWebStreamProxyUrl
+        ? window.RasagullaExtractor.wrapWebStreamProxyUrl(
+            directCandidateUrl,
+            srcObj.headers?.Referer || "",
+            srcObj.headers?.Origin || "",
+            true
+          )
+        : `/api/stream?url=${encodeURIComponent(directCandidateUrl)}&proxySegments=1`
+      : "";
 
-  const effectiveProxyUrl = srcObj.proxiedUrl || fallbackWebProxyUrl;
+  const effectiveProxyUrl = srcObj.proxiedUrl || fallbackManifestProxyUrl;
+  const effectiveFullProxyUrl = srcObj.fullProxyUrl || fallbackFullProxyUrl;
 
-  // Prefer direct playback unless Proxy Boost is explicitly active or mirror is referer-locked by default
+  // Native APK ALWAYS streams directly from CDN (never /api/stream).
+  // Vercel Web uses 3-tier transport: Direct CDN -> Manifest-only Proxy -> Full Segment Proxy (strict fallback only).
   let rawOrProxiedUrl;
   if (nativeMode) {
     rawOrProxiedUrl = directCandidateUrl;
+    p.transportMode = "Direct Native CDN";
+  } else if (p.useFullProxy && effectiveFullProxyUrl) {
+    rawOrProxiedUrl = effectiveFullProxyUrl;
+    p.transportMode = "Full Proxy";
   } else if (p.useProxy && effectiveProxyUrl) {
     rawOrProxiedUrl = effectiveProxyUrl;
+    p.transportMode = "Manifest Proxy";
   } else if (p.proxyFailedDirectFallback && directCandidateUrl && !directCandidateUrl.startsWith("/api/stream")) {
     rawOrProxiedUrl = directCandidateUrl;
+    p.transportMode = "Direct CDN";
   } else {
     rawOrProxiedUrl = srcObj.url;
+    p.transportMode = rawOrProxiedUrl.startsWith("/api/stream")
+      ? rawOrProxiedUrl.includes("proxySegments=1")
+        ? "Full Proxy"
+        : "Manifest Proxy"
+      : "Direct CDN";
   }
 
   const isCurrentlyProxied =
     !nativeMode &&
     (rawOrProxiedUrl.startsWith("/api/stream") ||
-      (Boolean(effectiveProxyUrl) && rawOrProxiedUrl === effectiveProxyUrl));
+      (Boolean(effectiveProxyUrl) && rawOrProxiedUrl === effectiveProxyUrl) ||
+      (Boolean(effectiveFullProxyUrl) && rawOrProxiedUrl === effectiveFullProxyUrl));
+  const isCurrentlyFullProxied =
+    !nativeMode && rawOrProxiedUrl.startsWith("/api/stream") && rawOrProxiedUrl.includes("proxySegments=1");
+
+  // Update live Stream Stats Overlay every 1 second when enabled
+  clearInterval(p.statsInterval);
+  p.statsInterval = setInterval(() => {
+    if (sessionId !== state.player.sessionSeq || !state.player.open) {
+      clearInterval(p.statsInterval);
+      return;
+    }
+    try {
+      let bufAhead = 0;
+      if (video && video.buffered && video.buffered.length > 0) {
+        const ct = video.currentTime || 0;
+        for (let i = 0; i < video.buffered.length; i++) {
+          if (video.buffered.start(i) <= ct + 0.5 && video.buffered.end(i) >= ct) {
+            bufAhead = Math.max(0, video.buffered.end(i) - ct);
+            break;
+          }
+        }
+      }
+      p.bufferHealthSec = bufAhead;
+    } catch (_) {}
+    updateStreamStatsOverlayInPlace();
+  }, 1000);
+  updateStreamStatsOverlayInPlace();
 
   const savedEntry = state.watchHistory[p.episode?.id];
   const pendingSec = Number.isFinite(p.pendingSeekSec) && p.pendingSeekSec > 2 ? p.pendingSeekSec : 0;
@@ -5936,28 +6216,43 @@ function mountActiveStreamSource() {
       }
     }
 
-    // Step 2: Backup mirror recovery when buffering persists on single-variant stream
-    if (p.sources.length > 1 && !p.singleVariantMirrorPromptDismissed) {
-      if (stallsIn30s >= 3 && p.activeSourceIndex + 1 < p.sources.length) {
-        if (!p.isLive && Number.isFinite(video.currentTime) && video.currentTime > 2) {
-          p.pendingSeekSec = video.currentTime;
-        }
-        p.stallEvents = [];
-        clearActiveStallWatch();
+    // Step 2: Stall / Buffer Watchdog — >2 stalls within 15 seconds auto-fails over to next mirror OR TamilSiragu preserving exact timestamp
+    const stallsIn15s = (p.stallEvents || []).filter((ts) => now - ts <= 15000).length;
+    if (stallsIn15s > 2 || stallsIn30s >= 3) {
+      if (!p.isLive && Number.isFinite(video.currentTime) && video.currentTime > 2) {
+        p.pendingSeekSec = video.currentTime;
+      }
+      p.stallEvents = [];
+      clearActiveStallWatch();
+      if (p.activeSourceIndex + 1 < p.sources.length) {
         p.useProxy = false;
+        p.useFullProxy = false;
         p.proxyFailedDirectFallback = false;
         p.singleVariantRouteFlipped = false;
         p.singleVariantMirrorPrompt = false;
         p.activeSourceIndex += 1;
         updateFailoverTelemetryPill("switching");
-        showToast("Repeated buffering — switching to backup mirror...");
+        showToast("Switching to faster mirror...");
         mountActiveStreamSource();
         return;
       }
-      if (!p.singleVariantMirrorPrompt) {
-        p.singleVariantMirrorPrompt = true;
-        updatePlayerBufferingUi(true);
+      // If TV show on TamilDhool is buffering heavily and no mirror remains, auto-fallback to TamilSiragu preserving timestamp!
+      if (
+        !p.isLive &&
+        !p.tvSourceFallbackTried &&
+        SHOW_METADATA[p.episode?.showName] &&
+        (p.activeTvSource || state.selectedTvSource) === "tamildhool"
+      ) {
+        p.tvSourceFallbackTried = true;
+        showToast("Switching to faster mirror (TamilSiragu)...");
+        window.__switchPlayerTvSource("tamilsiragu", { silentAuto: true });
+        return;
       }
+    }
+
+    if (p.sources.length > 1 && !p.singleVariantMirrorPromptDismissed && !p.singleVariantMirrorPrompt) {
+      p.singleVariantMirrorPrompt = true;
+      updatePlayerBufferingUi(true);
     }
   };
 
@@ -5968,9 +6263,9 @@ function mountActiveStreamSource() {
 
     const now = Date.now();
     p.stallEvents = (Array.isArray(p.stallEvents) ? p.stallEvents : []).filter((ts) => now - ts <= 30000);
-    // Avoid counting burst waiting+stalled callbacks within 1200ms as two separate stalls
+    // Avoid counting burst waiting+stalled callbacks within 1000ms as two separate stalls
     const lastTs = p.stallEvents[p.stallEvents.length - 1] || 0;
-    if (now - lastTs >= 1200) {
+    if (now - lastTs >= 1000) {
       p.stallEvents.push(now);
     }
 
@@ -5993,30 +6288,31 @@ function mountActiveStreamSource() {
       }, 4500);
     }
 
-    const recent25s = p.stallEvents.filter((ts) => now - ts <= 25000).length;
-    if (recent25s >= 2) {
-      triggerHeavyBufferingRecovery(reasonText || "repeated stalls");
+    const recent15s = p.stallEvents.filter((ts) => now - ts <= 15000).length;
+    if (recent15s > 2) {
+      triggerHeavyBufferingRecovery(reasonText || "more than 2 stalls within 15s");
     }
   };
 
   if (canUseHlsJs) {
     const hls = new window.Hls({
-      enableWorker: true,
-      lowLatencyMode: Boolean(p.isLive),
-      capLevelToPlayerSize: false,
       startLevel: -1,
-      abrEwmaDefaultEstimate: 1500000,
-      abrBandWidthFactor: 0.8,
-      maxBufferLength: p.isLive ? 30 : 60,
-      maxMaxBufferLength: p.isLive ? 60 : 120,
-      backBufferLength: 30,
+      abrEwmaDefaultEstimate: 5000000,
+      maxBufferLength: 30,
+      maxMaxBufferLength: 60,
+      maxBufferSize: 60 * 1000 * 1000,
+      backBufferLength: 15,
+      enableWorker: true,
+      lowLatencyMode: false,
+      capLevelToPlayerSize: false,
+      abrBandWidthFactor: 0.85,
       maxBufferHole: 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeMaxRetry: 5,
       fragLoadingMaxRetry: 4,
       fragLoadingRetryDelay: 800,
-      manifestLoadingTimeOut: 9000,
-      fragLoadingTimeOut: 12000,
+      manifestLoadingTimeOut: 10000,
+      fragLoadingTimeOut: 15000,
     });
     p.hlsInstance = hls;
     hls.loadSource(rawOrProxiedUrl);
@@ -6234,7 +6530,8 @@ function mountActiveStreamSource() {
         return;
       }
 
-      // 4. Smart Bandwidth Saver Failover: engage /api/stream proxy automatically on Web CORS/403
+      // 4. Smart 3-Tier Bandwidth Failover on Web:
+      // Direct CDN -> Manifest-only Proxy -> Full Segment Proxy (only if direct CDN segments are strictly CORS/403 blocked)
       if (
         !nativeMode &&
         !isCurrentlyProxied &&
@@ -6244,7 +6541,22 @@ function mountActiveStreamSource() {
         effectiveProxyUrl !== rawOrProxiedUrl
       ) {
         p.useProxy = true;
-        showToast("Routing protected stream via Web HLS proxy...");
+        p.useFullProxy = false;
+        showToast("Routing manifest via Web proxy (direct CDN segments)...");
+        mountActiveStreamSource();
+        return;
+      }
+      if (
+        !nativeMode &&
+        isCurrentlyProxied &&
+        !isCurrentlyFullProxied &&
+        !p.useFullProxy &&
+        effectiveFullProxyUrl &&
+        effectiveFullProxyUrl !== rawOrProxiedUrl
+      ) {
+        p.useProxy = true;
+        p.useFullProxy = true;
+        showToast("CDN blocked direct chunks — engaging full proxy relay...");
         mountActiveStreamSource();
         return;
       }
@@ -6258,13 +6570,24 @@ function mountActiveStreamSource() {
       // 5. Advance to backup mirror immediately and trigger Failover Telemetry Pill
       if (p.activeSourceIndex + 1 < p.sources.length) {
         p.useProxy = false;
+        p.useFullProxy = false;
         p.proxyFailedDirectFallback = false;
         p.singleVariantRouteFlipped = false;
         p.singleVariantMirrorPrompt = false;
         p.singleVariantMirrorPromptDismissed = false;
         p.activeSourceIndex += 1;
         updateFailoverTelemetryPill("switching");
+        showToast("Switching to faster mirror...");
         mountActiveStreamSource();
+      } else if (
+        !p.isLive &&
+        !p.tvSourceFallbackTried &&
+        SHOW_METADATA[p.episode?.showName] &&
+        (p.activeTvSource || state.selectedTvSource) === "tamildhool"
+      ) {
+        p.tvSourceFallbackTried = true;
+        showToast("TamilDhool busy — switching to TamilSiragu...");
+        window.__switchPlayerTvSource("tamilsiragu", { silentAuto: true });
       } else {
         updatePlayerBufferingUi(false);
         const diag = p.failedMirrorLogs.slice(-3).join(" · ");
@@ -6286,6 +6609,8 @@ function mountActiveStreamSource() {
       return;
     }
     updatePlayerBufferingUi(true);
+    // Ensure direct MP4 movies preload cleanly and support 206 Partial Content seeking
+    video.preload = "auto";
     video.src = rawOrProxiedUrl;
     p.firstFrameWatchdogTimer = setTimeout(() => {
       if (sessionId !== state.player.sessionSeq || !state.player.open) return;
@@ -6803,10 +7128,39 @@ window.__closeShelfModal = function (fromPopstate = false) {
   if (heroBtn) applyTvFocus(heroBtn, false);
 };
 
-async function fetchSeasonWithMirrors(sObj, signal) {
+function getSeasonUrlsForProvider(sObj, provider = state.selectedTvSource || "tamildhool") {
+  if (!sObj) return { primary: "", mirrors: [] };
+  const map = sObj.sourceUrls || {};
+  const tdUrl = map.tamildhool || sObj.categoryUrl || "";
+  const tsUrl = map.tamilsiragu || "";
+  const bkUrl = map.backup || (Array.isArray(sObj.mirrorUrls) ? sObj.mirrorUrls[0] : "") || "";
+  if (provider === "tamilsiragu") {
+    return {
+      primary: tsUrl || tdUrl,
+      mirrors: [tdUrl, bkUrl, ...(sObj.mirrorUrls || [])].filter((u) => u && u !== (tsUrl || tdUrl)),
+    };
+  }
+  if (provider === "backup") {
+    return {
+      primary: bkUrl || tsUrl || tdUrl,
+      mirrors: [tsUrl, tdUrl, ...(sObj.mirrorUrls || [])].filter((u) => u && u !== (bkUrl || tsUrl || tdUrl)),
+    };
+  }
+  // Primary: TamilDhool -> auto-fallback to TamilSiragu -> Backup
+  return {
+    primary: tdUrl,
+    mirrors: [tsUrl, bkUrl, ...(sObj.mirrorUrls || [])].filter((u) => u && u !== tdUrl),
+  };
+}
+
+async function fetchSeasonWithMirrors(sObj, signal, explicitProvider = null) {
   if (!sObj || !sObj.categoryUrl) return { episodes: [], pagination: null };
+  const provider = explicitProvider || state.selectedTvSource || "tamildhool";
+  const { primary, mirrors } = getSeasonUrlsForProvider(sObj, provider);
+  if (!primary) return { episodes: [], pagination: null };
+
   if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
-    const urlsToTry = [sObj.categoryUrl, ...(Array.isArray(sObj.mirrorUrls) ? sObj.mirrorUrls : [])];
+    const urlsToTry = [primary, ...mirrors];
     for (const u of urlsToTry) {
       if (signal?.aborted) return { episodes: [], pagination: null, aborted: true };
       const scraped = await window.RasagullaExtractor.scrapeShowEpisodesPage(u, state.selectedShow || "");
@@ -6816,9 +7170,9 @@ async function fetchSeasonWithMirrors(sObj, signal) {
     }
     return { episodes: [], pagination: null };
   }
-  const params = new URLSearchParams({ url: sObj.categoryUrl });
-  if (Array.isArray(sObj.mirrorUrls) && sObj.mirrorUrls.length > 0) {
-    params.set("mirrors", sObj.mirrorUrls.join("|"));
+  const params = new URLSearchParams({ url: primary });
+  if (mirrors.length > 0) {
+    params.set("mirrors", mirrors.join("|"));
   }
   const res = await fetch(`/api/catalog?${params.toString()}`, signal ? { signal } : undefined);
   const data = await res.json();
@@ -6827,6 +7181,130 @@ async function fetchSeasonWithMirrors(sObj, signal) {
     pagination: data.pagination || null,
   };
 }
+
+window.__selectTvSource = async function (providerId) {
+  const valid = ["tamildhool", "tamilsiragu", "backup"].includes(providerId) ? providerId : "tamildhool";
+  state.selectedTvSource = valid;
+  saveJsonStorage("rasagulla_tv_source_v1", valid);
+  const label = valid === "tamildhool" ? "TamilDhool (Primary)" : valid === "tamilsiragu" ? "TamilSiragu" : "Backup";
+  showToast(`Source switched to ${label}`);
+  const currentMeta = SHOW_METADATA[state.selectedShow];
+  const activeSeasonId = state.selectedSeason || currentMeta?.seasons?.[0]?.id;
+  if (activeSeasonId && state.activeTab === "shows") {
+    state.seasonEpisodes = null;
+    state.seasonEpisodesKey = null;
+    await window.__selectSeason(activeSeasonId);
+  } else {
+    renderApp();
+  }
+};
+
+function renderStreamStatsOverlayMarkup() {
+  if (!state.showStreamStats || !state.player?.open) return "";
+  const p = state.player;
+  const activeSrc = p.sources[p.activeSourceIndex];
+  const sourceLabel = activeSrc?.label || "Resolving...";
+  const resLabel = p.activeStreamHeight > 0 ? `${p.activeStreamHeight}p` : activeSrc?.quality || "Auto";
+  const bufSec = Number(p.bufferHealthSec || 0);
+  const bufClass = bufSec >= 8 ? "good" : bufSec >= 3 ? "" : "warn";
+  const modeLabel = p.transportMode || (isNativePlatformRuntime() ? "Direct Native CDN" : "Direct CDN");
+  return `
+    <div class="player-stream-stats-overlay" role="status" aria-label="Stream diagnostics">
+      <div class="player-stream-stats-row">
+        <span class="player-stream-stats-label">Source</span>
+        <span class="player-stream-stats-val">${escapeHtml(sourceLabel)}</span>
+      </div>
+      <div class="player-stream-stats-row">
+        <span class="player-stream-stats-label">Resolution</span>
+        <span class="player-stream-stats-val">${escapeHtml(resLabel)}</span>
+      </div>
+      <div class="player-stream-stats-row">
+        <span class="player-stream-stats-label">Buffer Health</span>
+        <span class="player-stream-stats-val ${bufClass}">${bufSec.toFixed(1)}s</span>
+      </div>
+      <div class="player-stream-stats-row">
+        <span class="player-stream-stats-label">Mode</span>
+        <span class="player-stream-stats-val">${escapeHtml(modeLabel)}</span>
+      </div>
+    </div>
+  `;
+}
+
+function updateStreamStatsOverlayInPlace() {
+  const slot = document.getElementById("rasagulla-stream-stats-slot");
+  if (slot) {
+    slot.innerHTML = renderStreamStatsOverlayMarkup();
+  }
+}
+
+window.__switchPlayerTvSource = async function (providerId, { silentAuto = false } = {}) {
+  const p = state.player;
+  if (!p?.open || !p.episode) return;
+  const valid = ["tamildhool", "tamilsiragu", "backup"].includes(providerId) ? providerId : "tamildhool";
+  const showName = p.episode.showName || state.selectedShow;
+  const meta = SHOW_METADATA[showName];
+  if (!meta) {
+    showToast("Multi-source switching is available for built-in TV shows");
+    return;
+  }
+  const videoEl = document.getElementById("rasagulla-video-el");
+  const preservedSec =
+    !p.isLive && videoEl && Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 2
+      ? videoEl.currentTime
+      : p.currentTime > 2
+      ? p.currentTime
+      : 0;
+
+  p.activeTvSource = valid;
+  state.selectedTvSource = valid;
+  saveJsonStorage("rasagulla_tv_source_v1", valid);
+  const label = valid === "tamildhool" ? "TamilDhool" : valid === "tamilsiragu" ? "TamilSiragu" : "Backup";
+  if (!silentAuto) showToast(`Switching stream to ${label}...`);
+  p.loadingStream = true;
+  p.error = null;
+  updatePlayerHudInPlace();
+
+  try {
+    const seasonObj =
+      meta.seasons?.find((s) => s.id === state.selectedSeason) || meta.seasons?.[0];
+    const fetched = await fetchSeasonWithMirrors(seasonObj, undefined, valid);
+    const candidates = (fetched.episodes || []).filter((e) => !e.isLiveStream);
+    if (candidates.length === 0) {
+      throw new Error(`No episodes found on ${label}`);
+    }
+    // Match current episode by date (DD-MM-YYYY), Day number, or Episode number, falling back to latest episode
+    const curHay = `${p.episode.title || ""} ${p.episode.date || ""} ${p.episode.url || ""}`;
+    const curDate = (curHay.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] || "";
+    const curDay = (curHay.match(/(?:day|ep|episode)\s*[-_]?(\d+)/i) || [])[1] || "";
+    const matchedEp =
+      (curDate && candidates.find((c) => `${c.title} ${c.date} ${c.url}`.includes(curDate))) ||
+      (curDay &&
+        candidates.find((c) =>
+          new RegExp(`(?:day|ep|episode)\\s*[-_]?0*${curDay}\\b`, "i").test(`${c.title} ${c.date} ${c.url}`)
+        )) ||
+      candidates[0];
+
+    const targetUrl = matchedEp.episodePageUrl || matchedEp.url;
+    const resolved = await resolveStreamWithCache(targetUrl, matchedEp.title || showName);
+    if (!Array.isArray(resolved) || resolved.length === 0) {
+      throw new Error(`Could not resolve stream from ${label}`);
+    }
+    p.episode = { ...p.episode, ...matchedEp, id: p.episode.id };
+    p.sources = resolved;
+    p.activeSourceIndex = 0;
+    p.useProxy = false;
+    p.useFullProxy = false;
+    p.proxyFailedDirectFallback = false;
+    p.pendingSeekSec = preservedSec;
+    p.loadingStream = false;
+    p.error = null;
+    mountActiveStreamSource();
+  } catch (err) {
+    p.loadingStream = false;
+    showToast(`${label} unavailable — keeping current stream`);
+    updatePlayerHudInPlace();
+  }
+};
 
 function beginNewSeasonRequest() {
   if (state.seasonAbortController) {
@@ -9116,6 +9594,8 @@ function hasPendingAppUpdate() {
 }
 
 function shouldShowUpdateBanner() {
+  // Auto-update launch modal is strictly Android / TV APK only — completely disabled on Vercel Web!
+  if (!isNativePlatformRuntime()) return false;
   if (!hasPendingAppUpdate()) return false;
   if (state.player?.open || state.settingsDrawerOpen) return false;
   const relVer = String(state.ota.latestRelease.version || "");
@@ -9160,45 +9640,80 @@ function renderUpdateToastBanner() {
   if (!shouldShowUpdateBanner()) return "";
   const ota = state.ota;
   const rel = ota.latestRelease;
-  const releaseLabel = formatReleaseDisplayLabel(rel);
-  const busy = Boolean(ota.applyingWebUpdate || ota.downloading);
-  const busyLabel = ota.downloading
-    ? `Downloading ${ota.downloadProgress}%...`
-    : `Updating to v${rel.version}...`;
+  const cleanVer = String(rel.version || "").replace(/^v/i, "");
+  const busy = Boolean(ota.downloading);
+  const busyLabel = ota.downloading ? `Downloading ${ota.downloadProgress}%...` : "Update Now";
+  const releaseNotes = String(rel.notes || "").trim() || "Faster streaming, TamilDhool + TamilSiragu support & stability improvements.";
+
+  setTimeout(() => {
+    const btn = document.querySelector('[data-focus-id="update-banner-apply-btn"]');
+    if (btn && !document.activeElement?.closest?.(".ota-launch-modal-card")) {
+      applyTvFocus(btn, false);
+    }
+  }, 50);
 
   return `
-    <div class="update-toast-banner" role="status" aria-live="polite" aria-label="App update available">
-      <div class="update-toast-header">
-        <span class="update-toast-badge-dot" aria-hidden="true"></span>
-        <div style="min-width:0; flex:1;">
-          <div class="update-toast-title tabular-nums">Update Available • ${escapeHtml(releaseLabel)}</div>
-          <div class="update-toast-notes">${escapeHtml(formatOneLineReleaseNotes(rel.notes))}</div>
+    <div class="ota-launch-modal-backdrop" role="dialog" aria-modal="true" aria-label="Update Available">
+      <div class="ota-launch-modal-card" onclick="event.stopPropagation()">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <div style="font-size:19px; font-weight:800; color:#fff; letter-spacing:-0.015em;" class="tabular-nums">
+            Update Available — v${escapeHtml(cleanVer)}
+          </div>
+          <span class="update-toast-badge-dot" aria-hidden="true"></span>
         </div>
-      </div>
-      <div class="update-toast-actions">
-        <button
-          type="button"
-          class="pill-action-btn live-pill"
-          style="flex:1;"
-          data-focusable="true"
-          data-focus-row="update-banner"
-          data-focus-id="update-banner-apply-btn"
-          onclick="window.__applyAppUpdate()"
-          ${busy ? "disabled" : ""}
-        >
-          ${ICONS.download}
-          <span>${busy ? escapeHtml(busyLabel) : "Update Now"}</span>
-        </button>
-        <button
-          type="button"
-          class="section-link-btn"
-          data-focusable="true"
-          data-focus-row="update-banner"
-          data-focus-id="update-banner-dismiss-btn"
-          onclick="window.__dismissUpdateBanner()"
-        >
-          <span>Later</span>
-        </button>
+
+        <div class="ota-launch-version-pill tabular-nums">
+          <span>Installed v${escapeHtml(APP_VERSION)}</span>
+          <span>→</span>
+          <span>New v${escapeHtml(cleanVer)}</span>
+          ${rel.publishedAtFormatted ? `<span>• ${escapeHtml(rel.publishedAtFormatted)}</span>` : ""}
+        </div>
+
+        <div class="ota-launch-notes-box">${escapeHtml(releaseNotes)}</div>
+
+        ${
+          ota.downloading
+            ? `
+          <div style="display:flex; flex-direction:column; gap:5px;">
+            <div class="ota-progress-track">
+              <div class="ota-progress-fill" style="width:${ota.downloadProgress}%;"></div>
+            </div>
+            <div style="font-size:11.5px; color:#34d399; text-align:right;" class="tabular-nums">
+              ${ota.downloadProgress}% downloaded
+            </div>
+          </div>
+        `
+            : ""
+        }
+
+        <div class="ota-launch-actions">
+          <button
+            type="button"
+            class="pill-action-btn live-pill"
+            style="flex:1;"
+            tabindex="0"
+            data-focusable="true"
+            data-focus-row="update-banner"
+            data-focus-id="update-banner-apply-btn"
+            onclick="window.__applyAppUpdate()"
+            ${busy ? "disabled" : ""}
+          >
+            ${ICONS.download}
+            <span>${escapeHtml(busyLabel)}</span>
+          </button>
+          <button
+            type="button"
+            class="section-link-btn"
+            style="min-width:110px;"
+            tabindex="0"
+            data-focusable="true"
+            data-focus-row="update-banner"
+            data-focus-id="update-banner-dismiss-btn"
+            onclick="window.__dismissUpdateBanner()"
+          >
+            <span>Later</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -9612,6 +10127,22 @@ function renderSettingsDrawer() {
                 </button>
               </div>
 
+              <div class="settings-pref-row">
+                <div>
+                  <div style="font-size:13px; font-weight:600; color:#fff;">Show Stream Stats Overlay</div>
+                  <div style="font-size:11px; color:var(--text-secondary);">Active source, resolution, buffer health &amp; mode</div>
+                </div>
+                <button
+                  class="section-link-btn"
+                  data-focusable
+                  data-focus-row="settings-row-5b"
+                  data-focus-id="settings-stream-stats-btn"
+                  onclick="window.__toggleShowStreamStats()"
+                >
+                  <span>${state.showStreamStats ? "On" : "Off"}</span>
+                </button>
+              </div>
+
               <label style="font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px; margin-top:4px;">
                 <span>TMDB API Key / Read Access Token</span>
                 <input
@@ -9673,6 +10204,13 @@ window.__cyclePreferredQuality = function () {
   state.preferredQuality = next;
   state.player.selectedQuality = next;
   saveJsonStorage("rasagulla_pref_quality_v1", next);
+  renderApp();
+};
+
+window.__toggleShowStreamStats = function () {
+  state.showStreamStats = !state.showStreamStats;
+  saveJsonStorage("rasagulla_show_stream_stats_v1", state.showStreamStats);
+  updateStreamStatsOverlayInPlace();
   renderApp();
 };
 
@@ -9842,6 +10380,13 @@ window.__dismissUpdateBanner = function () {
     saveJsonStorage(OTA_DISMISSED_VERSION_KEY, ver);
   }
   renderApp();
+  setTimeout(() => {
+    const homeTarget =
+      document.querySelector(`[data-focus-id="ensemble-char-${state.heroIndex}"]`) ||
+      document.querySelector('[data-focus-id="hero-primary-btn"]') ||
+      document.querySelector("[data-focusable]");
+    if (homeTarget) applyTvFocus(homeTarget, false);
+  }, 40);
 };
 
 window.__applyAppUpdate = async function () {
@@ -10267,7 +10812,10 @@ document.addEventListener("DOMContentLoaded", () => {
   hydrateCustomLibraryFromCloud();
   hydrateProgressFromCloud();
   fetchLiveCatalog(true);
-  setTimeout(() => {
-    checkForOtaUpdates({ silent: true, force: false });
-  }, 3000);
+  // Auto-update launch check strictly on Android / TV APK only (2 seconds after startup, once per session)
+  if (isNativePlatformRuntime()) {
+    setTimeout(() => {
+      checkForOtaUpdates({ silent: true, force: true });
+    }, 2000);
+  }
 });

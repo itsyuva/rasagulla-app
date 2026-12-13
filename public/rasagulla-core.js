@@ -488,6 +488,7 @@ const EXTRACTION_WATCHDOG_MS = 10000;
                  
                    
                      
+                        
                               
                    
                                           
@@ -501,6 +502,8 @@ const EXTRACTION_WATCHDOG_MS = 10000;
                                   
                               
                         
+                          
+                                                                       
  
 
                                    
@@ -577,10 +580,11 @@ const KNOWN_EMBED_HOST_PATTERNS           = [
   /vibrantpulselab\.com/i,
 ];
 
-// Source blog / aggregator portals that MUST NEVER be rendered raw inside the player iframe
+// Source blog / aggregator portals & cloaked ?video_id= wrappers that MUST NEVER be rendered raw inside the player iframe
 const SOURCE_WEBPAGE_PORTAL_PATTERNS           = [
   /arivumani\.net/i,
   /tamildhool\./i,
+  /tamilsiragu\.com/i,
   /tamiltvserial\./i,
   /5movierulz\./i,
   /1tamilcrow\./i,
@@ -590,9 +594,15 @@ const SOURCE_WEBPAGE_PORTAL_PATTERNS           = [
   /tamilblasters\./i,
   /vtech-fu\.site/i,
   /tamils\.click\/watch/i,
+  /wellhabitatlas\.com/i,
 ];
+function isCloakedVideoWrapperUrl(url        )          {
+  const s = String(url || "").trim();
+  return /^https?:\/\//i.test(s) && /[?&]video_id=[a-zA-Z0-9_-]{4,}/i.test(s);
+}
 function isSourceWebpagePortal(url        )          {
-  return SOURCE_WEBPAGE_PORTAL_PATTERNS.some((rx) => rx.test(String(url || "")));
+  const s = String(url || "");
+  return SOURCE_WEBPAGE_PORTAL_PATTERNS.some((rx) => rx.test(s)) || isCloakedVideoWrapperUrl(s);
 }
 function isDedicatedVideoEmbedUrl(url        )          {
   const s = String(url || "").trim();
@@ -603,9 +613,11 @@ function isDedicatedVideoEmbedUrl(url        )          {
   );
 }
 
-// Hosts whose CDN edges strictly validate Referer/Origin or omit CORS headers in browsers
+// ONLY hosts whose CDN edges strictly reject direct browser fetches without Referer/Origin headers.
+// CORS-open CDNs (dramiyos-cdn.com, acek-cdn.com, callistanise, minochinos, earnvids, filemoon, etc.)
+// MUST stay direct on Web to eliminate Vercel serverless hops, cold starts, and 10s timeouts!
 const REFERER_LOCKED_STREAM_PATTERNS =
-  /tnmr\.org|acek-cdn\.com|tamilgun\.space|earnvids|luplaylu|lulustream|luluvdo|streamwish|swishsrv|hglink|filemoon|vidhide|minochinos|filelions|dood|ds2play|mixdrop|streamtape|b-cdn\.net|tamildhool|1tamilcrow|vcdnx\.com|vcdnlare|streamlare|okcdn\.ru|ok\.ru|vimeocdn\.com|vibrantpulselab\.com/i;
+  /(?:^|\/\/|\.)(?:b-cdn\.net|vimeocdn\.com|okcdn\.ru|ok\.ru|vibrantpulselab\.com|tnmr\.org|newcdn\.tamils\.click)(?:\/|$)/i;
 
 const GENERIC_TITLES = new Set([
   "",
@@ -1020,12 +1032,20 @@ function extractStreamUrlsFromText(
 
 /**
  * Wraps a stream URL in the Vercel /api/stream proxy URL for Web playback.
+ * By default (`proxySegments = false`), ONLY the .m3u8 manifest is proxied while standard
+ * .ts/.m4s segments load directly from the CDN to avoid serverless cold starts and 10s timeouts.
  */
-function wrapWebStreamProxyUrl(rawUrl        , referer = "", origin = "")         {
+function wrapWebStreamProxyUrl(
+  rawUrl        ,
+  referer = "",
+  origin = "",
+  proxySegments = false
+)         {
   const params = new URLSearchParams({ url: rawUrl });
   if (referer) params.set("referer", referer);
   const effectiveOrigin = origin || (referer ? getOriginSafe(referer) : "");
   if (effectiveOrigin) params.set("origin", effectiveOrigin);
+  if (proxySegments) params.set("proxySegments", "1");
   return `/api/stream?${params.toString()}`;
 }
 
@@ -1033,8 +1053,10 @@ function wrapWebStreamProxyUrl(rawUrl        , referer = "", origin = "")       
  * Smart Bandwidth Saver Source Builder:
  * - On Native APK (isNativeApp()): NEVER uses /api/stream; passes direct stream URL
  *   and custom Referer/Origin headers directly to the player.
- * - On Web (isWebApp()): Tries direct playback first for CORS-open streams, and wraps
- *   known Referer-protected streams (or CORS failover via proxiedUrl) through /api/stream.
+ * - On Web (isWebApp()): Streams directly from the resolved video CDN by default.
+ *   Only wraps strictly Referer-locked CDNs (e.g. b-cdn, vimeocdn, okcdn) in manifest-only
+ *   /api/stream, while keeping `proxiedUrl` (manifest-only) and `fullProxyUrl` (segment proxy)
+ *   ready for automatic CORS/403 failover.
  */
 function buildSourceObject(opts   
                
@@ -1069,7 +1091,7 @@ function buildSourceObject(opts
   const nativeMode = isNativeApp();
   const reqOrigin = origin || (referer ? getOriginSafe(referer) : "");
 
-  // Native APK never touches /api/stream
+  // Native APK NEVER touches /api/stream
   if (nativeMode || isEmbed) {
     return {
       name,
@@ -1078,6 +1100,7 @@ function buildSourceObject(opts
       rawUrl: url,
       proxyUrl: "",
       proxiedUrl: "",
+      fullProxyUrl: "",
       isProxiedByDefault: false,
       isEmbed,
       type,
@@ -1095,26 +1118,25 @@ function buildSourceObject(opts
       },
       isVerifiedPlayable: true,
       isAdStripped: true,
+      transportMode: isEmbed ? "embed" : "direct",
     };
   }
 
-  // Vercel Web Mode: Smart Bandwidth Saver
-  // Only default-proxy streams from known Referer-locked hosts; leave open streams direct
-  // while providing `proxiedUrl` so hls.js / <video> automatically fails over on CORS/403.
-  const requiresImmediateWebProxy =
-    REFERER_LOCKED_STREAM_PATTERNS.test(url) ||
-    (Boolean(referer) && REFERER_LOCKED_STREAM_PATTERNS.test(referer));
-
-  const webProxyUrl = wrapWebStreamProxyUrl(url, referer, reqOrigin);
-  const primaryPlayUrl = requiresImmediateWebProxy ? webProxyUrl : url;
+  // Vercel Web Mode: Stream DIRECT from video CDN unless the actual video CDN host
+  // strictly enforces Referer/Origin checks (never check embed-page referer alone).
+  const requiresImmediateWebProxy = REFERER_LOCKED_STREAM_PATTERNS.test(url);
+  const manifestProxyUrl = wrapWebStreamProxyUrl(url, referer, reqOrigin, false);
+  const fullProxyUrl = wrapWebStreamProxyUrl(url, referer, reqOrigin, true);
+  const primaryPlayUrl = requiresImmediateWebProxy ? manifestProxyUrl : url;
 
   return {
     name,
     label: name,
     url: primaryPlayUrl,
     rawUrl: url,
-    proxyUrl: webProxyUrl,
-    proxiedUrl: webProxyUrl,
+    proxyUrl: manifestProxyUrl,
+    proxiedUrl: manifestProxyUrl,
+    fullProxyUrl,
     isProxiedByDefault: requiresImmediateWebProxy,
     isEmbed: false,
     type,
@@ -1132,6 +1154,7 @@ function buildSourceObject(opts
     },
     isVerifiedPlayable: true,
     isAdStripped: true,
+    transportMode: requiresImmediateWebProxy ? "manifest-proxy" : "direct",
   };
 }
 function parseM3uPlaylist(
@@ -1348,17 +1371,64 @@ async function resolveKnownEmbedHost(
     }
   }
 
-  // Fetch embed HTML via networkAdapter (CapacitorHttp on APK, POST /api/fetch on Web)
-  const fetched = await networkFetchText(embedUrl, {
-    referer: hostOrigin ? `${hostOrigin}/` : hostReferer,
-    origin: hostOrigin,
+  // Fetch embed HTML via networkAdapter (CapacitorHttp on APK, POST /api/fetch on Web).
+  // For Vimeo embeds from TamilDhool cloaked wrappers (e.g. wellhabitatlas.com), pass the wrapper Referer first!
+  const fetchReferer = /vimeo\.com/i.test(embedUrl)
+    ? parentReferer || "https://wellhabitatlas.com/"
+    : hostOrigin
+    ? `${hostOrigin}/`
+    : hostReferer;
+  const fetchOrigin = /vimeo\.com/i.test(embedUrl)
+    ? getOriginSafe(fetchReferer) || hostOrigin
+    : hostOrigin;
+
+  let fetched = await networkFetchText(embedUrl, {
+    referer: fetchReferer,
+    origin: fetchOrigin,
     timeoutMs: Math.min(5500, remaining),
   });
+  if (!fetched.ok && /vimeo\.com/i.test(embedUrl) && fetchReferer !== "https://www.tamildhool.tech/") {
+    fetched = await networkFetchText(embedUrl, {
+      referer: "https://www.tamildhool.tech/",
+      origin: "https://www.tamildhool.tech",
+      timeoutMs: Math.min(3500, remaining),
+    });
+  }
   const html = fetched.ok ? fetched.text : "";
   const finalOrigin = getOriginSafe(fetched.finalUrl || embedUrl) || hostOrigin;
   const finalReferer = finalOrigin ? `${finalOrigin}/` : embedUrl;
 
   if (!html) {
+    // Domain-locked Vimeo players often return 401/403 to server-side scrapers while playing HD cleanly in an iframe
+    if (/vimeo\.com/i.test(embedUrl)) {
+      const vidMatch = embedUrl.match(/vimeo\.com\/(?:video\/)?(\d{6,14})/i);
+      const cleanEmbed = vidMatch
+        ? `https://player.vimeo.com/video/${vidMatch[1]}?autoplay=1&dnt=1`
+        : embedUrl;
+      sources.push(
+        buildSourceObject({
+          name: "TamilDhool Vimeo • HD Player",
+          url: cleanEmbed,
+          type: "iframe",
+          resolution: "1080p",
+          hostPortal: "Vimeo HD",
+          referer: parentReferer || "https://wellhabitatlas.com/",
+          origin: getOriginSafe(parentReferer || "https://wellhabitatlas.com/"),
+          playerRole: "primary",
+          playerEngine: "Vimeo Embed",
+          extractionStage: "stage-2-vimeo-wrapper",
+        })
+      );
+      return {
+        sources,
+        title: "",
+        thumbnailUrl: "",
+        isLive: false,
+        stage: "stage-2-vimeo-wrapper",
+        httpOk: true,
+        httpStatus: fetched.status || 200,
+      };
+    }
     return {
       sources: [],
       title: "",
@@ -1370,7 +1440,7 @@ async function resolveKnownEmbedHost(
     };
   }
 
-  // Vimeo avc_url HLS extraction
+  // Vimeo avc_url HLS + progressive MP4 extraction
   if (/vimeo\.com/i.test(embedUrl)) {
     const avcRe = /"avc_url"\s*:\s*"(https:\/\/[^"]+playlist\.m3u8[^"]*)"/g;
     let m                        ;
@@ -1384,7 +1454,7 @@ async function resolveKnownEmbedHost(
     list.slice(0, 3).forEach((u, idx) => {
       sources.push(
         buildSourceObject({
-          name: idx === 0 ? "Vimeo Fast • 1080p HD" : `Vimeo Mirror ${idx + 1}`,
+          name: idx === 0 ? "TamilDhool Vimeo • 1080p HD" : `Vimeo Mirror ${idx + 1}`,
           url: u,
           type: "hls",
           hostPortal: "Vimeo CDN",
@@ -1616,14 +1686,104 @@ async function resolveUniversalStreams(
     };
   }
 
-  // STAGE 3: Generic Webpage & Show Episode Scraper (TamilDhool, 1TamilCrow, 5MovieRulz, blogs)
+  // STAGE 3: Generic Webpage, Cloaked ?video_id= Wrapper & Show Episode Scraper
+  // (TamilDhool, wellhabitatlas.com, TamilSiragu, 1TamilCrow, 5MovieRulz, blogs)
   const remaining = Math.max(1500, deadlineMs - Date.now());
   const pageOriginGuess = getOriginSafe(cleanUrl);
-  const fetched = await networkFetchText(cleanUrl, {
-    referer: options.referer || (pageOriginGuess ? `${pageOriginGuess}/` : ""),
-    origin: pageOriginGuess,
+  const isWrapperLink = isCloakedVideoWrapperUrl(cleanUrl);
+  // Cloaked blog wrappers (e.g. wellhabitatlas.com/?video_id=...) ONLY inject #svr-video-wrapper
+  // when fetched with a TamilDhool Referer!
+  const initialReferer = isWrapperLink
+    ? options.referer || "https://www.tamildhool.tech/"
+    : options.referer || (pageOriginGuess ? `${pageOriginGuess}/` : "");
+  const initialOrigin = isWrapperLink
+    ? getOriginSafe(initialReferer) || "https://www.tamildhool.tech"
+    : pageOriginGuess;
+
+  let fetched = await networkFetchText(cleanUrl, {
+    referer: initialReferer,
+    origin: initialOrigin,
     timeoutMs: Math.min(5500, remaining),
   });
+
+  // TamilDhool .tech Cloudflare 403/503 datacenter fallback -> try tamildhool.online exact path,
+  // then smart WP REST slug search on tamildhool.online & tamilsiragu.com (handles day-97 vs s10ep98 slugs).
+  if (
+    (!fetched.ok || /just a moment|cf-browser-verification/i.test(fetched.text || "")) &&
+    /tamildhool\.(?:tech|online)/i.test(cleanUrl)
+  ) {
+    const onlineMirror = cleanUrl.replace(
+      /https?:\/\/(?:www\.)?tamildhool\.tech/i,
+      "https://tamildhool.online"
+    );
+    if (onlineMirror !== cleanUrl) {
+      const alt = await networkFetchText(onlineMirror, {
+        referer: "https://tamildhool.online/",
+        origin: "https://tamildhool.online",
+        timeoutMs: Math.min(4500, remaining),
+      });
+      if (alt.ok && alt.text && !/just a moment|cf-browser-verification/i.test(alt.text)) {
+        fetched = alt;
+      }
+    }
+
+    if (!fetched.ok || /just a moment|cf-browser-verification/i.test(fetched.text || "")) {
+      try {
+        const parsedPath = new URL(cleanUrl).pathname.split("/").filter(Boolean);
+        const rawSlug = parsedPath[parsedPath.length - 1] || "";
+        const searchQuery = rawSlug
+          .replace(/-\d{2}-\d{2}-\d{4}(?=-|$)/g, "")
+          .replace(/-(?:vijay|zee|sun|colors|star|kalaignar)-tv-show$/i, "")
+          .replace(/-(?:watch-online|full-episode|latest-episode|tamil-show)$/i, "")
+          .replace(/[^a-zA-Z0-9]+/g, " ")
+          .trim();
+        if (searchQuery.length >= 4) {
+          const dayNumMatch = rawSlug.match(/\bday[- ]?(\d{1,3})\b/i);
+          const epNumMatch = rawSlug.match(/\b(?:s\d+ep|ep(?:isode)?)[- ]?(\d{1,4})\b/i);
+          const wpBases = ["https://tamildhool.online", "https://tamilsiragu.com"];
+          for (const wpBase of wpBases) {
+            const apiUrl = `${wpBase}/wp-json/wp/v2/posts?search=${encodeURIComponent(searchQuery)}&per_page=5`;
+            const wpResp = await networkFetchText(apiUrl, {
+              referer: `${wpBase}/`,
+              origin: wpBase,
+              timeoutMs: Math.min(4500, remaining),
+            });
+            if (!wpResp.ok || !wpResp.text) continue;
+            let posts                                                          = [];
+            try {
+              const parsed = JSON.parse(wpResp.text);
+              if (Array.isArray(parsed)) posts = parsed;
+            } catch {
+              posts = [];
+            }
+            if (!posts.length) continue;
+            const bestPost =
+              posts.find((p) => {
+                const hay = `${p.title?.rendered || ""} ${p.link || ""}`.toLowerCase();
+                if (dayNumMatch && new RegExp(`\\bday\\s*${dayNumMatch[1]}\\b`, "i").test(hay)) return true;
+                if (epNumMatch && new RegExp(`(?:ep|episode)\\s*${epNumMatch[1]}\\b`, "i").test(hay)) return true;
+                return false;
+              }) || posts[0];
+            const resolvedLink = String(bestPost?.link || "").trim();
+            if (resolvedLink) {
+              const postResp = await networkFetchText(resolvedLink, {
+                referer: `${wpBase}/`,
+                origin: wpBase,
+                timeoutMs: Math.min(5000, remaining),
+              });
+              if (postResp.ok && postResp.text && !/just a moment|cf-browser-verification/i.test(postResp.text)) {
+                fetched = { ...postResp, finalUrl: postResp.finalUrl || resolvedLink };
+                break;
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore WP slug fallback errors
+      }
+    }
+  }
+
   const html = fetched.ok ? fetched.text : "";
   const finalUrl = fetched.finalUrl || cleanUrl;
 
@@ -1758,11 +1918,25 @@ async function resolveUniversalStreams(
         }
       }
 
+      // Also detect cloaked external ?video_id= wrapper links (e.g. wellhabitatlas.com/.../?video_id=1254822661)
+      // and clean embedded \r\n inside 5movierulz movie mirror hrefs!
       const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["']/gi;
       while ((m = anchorRe.exec(cleanedHtml)) !== null) {
         const href = m[1].replace(/[\r\n\t]+/g, "").trim();
-        if (isKnownEmbedHost(href) && !embedCandidates.includes(href)) {
+        if ((isKnownEmbedHost(href) || isCloakedVideoWrapperUrl(href)) && !embedCandidates.includes(href)) {
           embedCandidates.push(href);
+        }
+      }
+
+      // If this page itself is a cloaked ?video_id=<numeric> wrapper and didn't emit an iframe yet,
+      // synthesize the Vimeo player URL cleanly with the wrapper's Referer.
+      if (isWrapperLink) {
+        const vidIdMatch = cleanUrl.match(/[?&]video_id=(\d{6,14})(?:&|$)/i);
+        if (vidIdMatch && vidIdMatch[1]) {
+          const vimeoCandidate = `https://player.vimeo.com/video/${vidIdMatch[1]}`;
+          if (!embedCandidates.some((u) => u.includes(vidIdMatch[1]))) {
+            embedCandidates.push(vimeoCandidate);
+          }
         }
       }
 
@@ -1887,10 +2061,80 @@ async function resolveUniversalStreams(
     }
   }
 
-  sources.sort((a, b) => Number(a.isEmbed) - Number(b.isEmbed));
+  // Fallback for direct ?video_id=<numeric> wrapper if fetch failed (e.g. network hiccup)
+  if (sources.length === 0 && isWrapperLink) {
+    const vidIdMatch = cleanUrl.match(/[?&]video_id=(\d{6,14})(?:&|$)/i);
+    if (vidIdMatch && vidIdMatch[1]) {
+      const vimeoRes = await resolveKnownEmbedHost(
+        `https://player.vimeo.com/video/${vidIdMatch[1]}`,
+        `${pageOriginGuess || "https://wellhabitatlas.com"}/`,
+        deadlineMs
+      );
+      vimeoRes.sources.forEach((s) => pushUnique(s));
+    }
+  }
+
+  // Demote TamilGun portal backups below primary sources, and prefer direct streams over embeds
+  const isTamilGunPortalBackup = (s              )          =>
+    /tamilgun\.(?:now|tv|org|com|net|in)/i.test(`${s.rawUrl} ${s.hostPortal} ${s.name}`);
+
+  sources.sort((a, b) => {
+    const embedDiff = Number(a.isEmbed) - Number(b.isEmbed);
+    if (embedDiff !== 0) return embedDiff;
+    const tgDiff = Number(isTamilGunPortalBackup(a)) - Number(isTamilGunPortalBackup(b));
+    if (tgDiff !== 0) return tgDiff;
+    return 0;
+  });
+
+  // Smart Mirror Speed Selection (depth === 0):
+  // Run fast parallel HEAD/Range probe (2.5s timeout) across multiple direct video mirrors
+  // so the fastest responding, unthrottled HD mirror automatically plays first!
+  const directCandidates = sources.filter((s) => !s.isEmbed);
+  if (depth === 0 && directCandidates.length > 1) {
+    const toProbe = directCandidates.slice(0, 5);
+    const probeResults = await Promise.all(
+      toProbe.map(async (src) => {
+        const t0 = Date.now();
+        try {
+          const probe = await networkProbeUrl(src.rawUrl || src.url, {
+            referer: src.headers?.Referer || "",
+            origin: src.headers?.Origin || "",
+            timeoutMs: 2500,
+          });
+          const elapsed = Date.now() - t0;
+          return { src, ok: Boolean(probe.ok), latencyMs: elapsed };
+        } catch {
+          return { src, ok: false, latencyMs: 9999 };
+        }
+      })
+    );
+    const scoreByRaw = new Map                                            ();
+    probeResults.forEach((r) => {
+      r.src.probeLatencyMs = r.latencyMs;
+      r.src.isVerifiedPlayable = r.ok;
+      scoreByRaw.set(r.src.rawUrl || r.src.url, { ok: r.ok, latencyMs: r.latencyMs });
+    });
+
+    sources.sort((a, b) => {
+      const embedDiff = Number(a.isEmbed) - Number(b.isEmbed);
+      if (embedDiff !== 0) return embedDiff;
+      const tgDiff = Number(isTamilGunPortalBackup(a)) - Number(isTamilGunPortalBackup(b));
+      if (tgDiff !== 0) return tgDiff;
+      const sa = scoreByRaw.get(a.rawUrl || a.url);
+      const sb = scoreByRaw.get(b.rawUrl || b.url);
+      if (sa && sb) {
+        if (sa.ok !== sb.ok) return sa.ok ? -1 : 1;
+        // Prefer HLS over progressive when latencies are within 350ms, otherwise fastest CDN wins
+        const hlsBonusA = a.type === "hls" ? -200 : 0;
+        const hlsBonusB = b.type === "hls" ? -200 : 0;
+        return sa.latencyMs + hlsBonusA - (sb.latencyMs + hlsBonusB);
+      }
+      return 0;
+    });
+  }
 
   // STAGE 5: Seamless Sandboxed Embed Fallback ONLY for dedicated video player URLs.
-  // NEVER embed raw source/blog webpages (arivumani.net, tamildhool, 5movierulz, etc.) inside the player.
+  // NEVER embed raw source/blog webpages (arivumani.net, tamildhool, tamilsiragu, 5movierulz, wellhabitatlas, etc.)
   const hasDirect = sources.some((s) => !s.isEmbed);
   if (!hasDirect && sources.length === 0 && isDedicatedVideoEmbedUrl(cleanUrl)) {
     pushUnique(
@@ -2003,11 +2247,25 @@ async function scrapeShowEpisodesPage(
    {
   const cleanUrl = String(targetUrl || "").trim();
   const origin = getOriginSafe(cleanUrl);
-  const res = await networkFetchText(cleanUrl, {
+  let res = await networkFetchText(cleanUrl, {
     referer: origin ? `${origin}/` : "",
     origin,
     timeoutMs: 6500,
   });
+
+  // TamilDhool .tech Cloudflare fallback -> try tamildhool.online if .tech returns 403/503 challenge
+  if (
+    (!res.ok || !res.text || /just a moment|cf-browser-verification/i.test(res.text)) &&
+    /tamildhool\.tech/i.test(cleanUrl)
+  ) {
+    const onlineUrl = cleanUrl.replace(/https?:\/\/(?:www\.)?tamildhool\.tech/i, "https://www.tamildhool.online");
+    const alt = await networkFetchText(onlineUrl, {
+      referer: "https://www.tamildhool.online/",
+      origin: "https://www.tamildhool.online",
+      timeoutMs: 6500,
+    });
+    if (alt.ok && alt.text) res = alt;
+  }
 
   if (!res.ok || !res.text) {
     return {
@@ -2088,7 +2346,14 @@ async function scrapeShowEpisodesPage(
     if (!headingLink) continue;
 
     let href = headingLink[1].replace(/[\r\n]+/g, "").trim();
-    if (!href || href.includes("/category/") || href.includes("watch-live-stream-bigg-boss")) continue;
+    if (
+      !href ||
+      href.includes("/category/") ||
+      href.includes("watch-live-stream-bigg-boss") ||
+      href.includes("live-24-7")
+    ) {
+      continue;
+    }
     try {
       href = new URL(href, finalUrl).toString();
     } catch {
@@ -2112,10 +2377,12 @@ async function scrapeShowEpisodesPage(
     if (!rawTitle) continue;
 
     seenUrls.add(href);
+    const slashDateMatch = rawTitle.match(/(\d{2})\/(\d{2})\/(\d{4})/);
     const dateMatch =
       (rawTitle.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] ||
+      (slashDateMatch ? `${slashDateMatch[1]}-${slashDateMatch[2]}-${slashDateMatch[3]}` : "") ||
       (href.match(/(\d{2}-\d{2}-\d{4})/) || [])[1] ||
-      (rawTitle.match(/(Day\s*\d+)/i) || [])[1] ||
+      (rawTitle.match(/(Day\s*\d+|S\d+Ep\d+)/i) || [])[1] ||
       "1080p HD";
 
     const cleanedTitle = rawTitle
@@ -2312,5 +2579,5 @@ async function extractUniversalLibraryItem(
 
 
 //# sourceURL=src/services/universalExtractor.ts
-  window.RasagullaExtractor = Object.freeze({ isSourceWebpagePortal, isDedicatedVideoEmbedUrl, decodeHtmlEntities, getOriginSafe, getHostLabel, isDirectMediaUrl, isIptvPlaylistUrl, isLivePlatformUrl, isKnownEmbedHost, stripTitleSuffixes, isReadableTitle, deriveFallbackTitle, extractPageMetadata, unpackAllPackerBlocks, extractStreamUrlsFromText, wrapWebStreamProxyUrl, buildSourceObject, parseM3uPlaylist, resolveUniversalStreams, scrapeShowEpisodesPage, extractUniversalLibraryItem, EXTRACTION_WATCHDOG_MS });
+  window.RasagullaExtractor = Object.freeze({ isCloakedVideoWrapperUrl, isSourceWebpagePortal, isDedicatedVideoEmbedUrl, decodeHtmlEntities, getOriginSafe, getHostLabel, isDirectMediaUrl, isIptvPlaylistUrl, isLivePlatformUrl, isKnownEmbedHost, stripTitleSuffixes, isReadableTitle, deriveFallbackTitle, extractPageMetadata, unpackAllPackerBlocks, extractStreamUrlsFromText, wrapWebStreamProxyUrl, buildSourceObject, parseM3uPlaylist, resolveUniversalStreams, scrapeShowEpisodesPage, extractUniversalLibraryItem, EXTRACTION_WATCHDOG_MS });
 })();

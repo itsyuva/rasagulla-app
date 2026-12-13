@@ -81,8 +81,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.Coil
 import coil.ImageLoader
+import com.example.model.AppMeta
 import com.example.model.Episode
 import com.example.repository.RasagullaRepository
 import com.example.ui.components.AddShowLinksDialog
@@ -134,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 if (!isTmdbHost) {
                     val referer = when {
                         host.contains("tamildhool") -> "https://www.tamildhool.tech/"
+                        host.contains("tamilsiragu") -> "https://tamilsiragu.com/"
                         host.contains("1tamilcrow") || host.contains("tamilcrow") -> "https://www.1tamilcrow.net/"
                         host.contains("movierulz") -> "https://www.5movierulz.green/"
                         host.contains("arivumani") -> "https://www.arivumani.net/"
@@ -193,6 +197,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
     val settingsToast by viewModel.settingsToast.collectAsStateWithLifecycle()
     val defaultAspectMode by viewModel.defaultAspectMode.collectAsStateWithLifecycle()
     val autoNextEnabled by viewModel.autoNextEnabled.collectAsStateWithLifecycle()
+    val showStreamStats by viewModel.showStreamStats.collectAsStateWithLifecycle()
     val tmdbCredential by viewModel.tmdbCredential.collectAsStateWithLifecycle()
     val isTestingTmdb by viewModel.isTestingTmdb.collectAsStateWithLifecycle()
     val tmdbTestResult by viewModel.tmdbTestResult.collectAsStateWithLifecycle()
@@ -679,7 +684,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
         val pendingRelease = otaState.latestRelease
         val pendingApkUrl = pendingRelease?.apkDownloadUrl
         val isPlayerDest = currentDest?.hasRoute(PlayerRoute::class) == true
-        val showUpdateBanner = pendingRelease != null &&
+        val showUpdateModal = pendingRelease != null &&
             pendingRelease.hasUpdate &&
             !pendingApkUrl.isNullOrBlank() &&
             otaState.dismissedVersion != pendingRelease.version &&
@@ -687,100 +692,168 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
             !showAddLinksDialog &&
             !isPlayerDest
 
-        if (showUpdateBanner && pendingRelease != null && !pendingApkUrl.isNullOrBlank()) {
-            val bottomOffset = if (isTopLevel && !useNavRail && !isTvWide) 92.dp else 24.dp
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = androidx.compose.ui.graphics.Color(0xF20B0D17),
-                border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.50f)),
-                shadowElevation = 14.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(start = 16.dp, end = 16.dp, bottom = bottomOffset)
-                    .widthIn(max = 420.dp)
-                    .testTag("ota_update_banner")
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        androidx.compose.foundation.layout.Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .background(LiveEmerald, CircleShape)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Update Available • ${pendingRelease.displayLabel}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = androidx.compose.ui.graphics.Color.White,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = pendingRelease.releaseNotes
-                                    .replace(Regex("""[#*_`>~]+"""), "")
-                                    .replace(Regex("""\s+"""), " ")
-                                    .trim()
-                                    .ifBlank { "New playback improvements & stability fixes." },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
-                                maxLines = 1
-                            )
-                        }
+        if (showUpdateModal && pendingRelease != null && !pendingApkUrl.isNullOrBlank()) {
+            val updateNowFocusRequester = remember(pendingRelease.version) { FocusRequester() }
+            val cleanNewVer = pendingRelease.version.removePrefix("v").removePrefix("V")
+            val cleanCurrentVer = AppMeta.APP_VERSION.removePrefix("v").removePrefix("V")
+            val conciseNotes = pendingRelease.releaseNotes
+                .replace(Regex("""[#*_`>~]+"""), "")
+                .replace(Regex("""\n{3,}"""), "\n\n")
+                .trim()
+                .take(360)
+                .ifBlank { "Improved streaming speed, TamilDhool & TamilSiragu playback, and Android TV stability." }
+
+            LaunchedEffect(pendingRelease.version) {
+                kotlinx.coroutines.delay(80L)
+                runCatching { updateNowFocusRequester.requestFocus() }
+            }
+
+            Dialog(
+                onDismissRequest = {
+                    viewModel.dismissOtaBanner()
+                    if (isTvWide && isHomeDest) {
+                        runCatching { homeEnsembleFocusRequester.requestFocus() }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = androidx.compose.ui.graphics.Color(0xF50B0F1A),
+                    border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x5738BDF8)),
+                    shadowElevation = 24.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .widthIn(max = 500.dp)
+                        .testTag("ota_update_modal")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Button(
-                            onClick = { viewModel.downloadAndInstallApk(context, pendingRelease.apkDownloadUrl) },
-                            enabled = !otaState.downloading,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LiveEmerald,
-                                contentColor = androidx.compose.ui.graphics.Color(0xFF001F12)
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
-                                .testTag("ota_banner_update_now_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudDownload,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .background(LiveEmerald, CircleShape)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (otaState.downloading) {
-                                    "Downloading ${otaState.downloadProgress}%…"
-                                } else {
-                                    "Update Now"
-                                },
-                                maxLines = 1
+                                text = "NEW RELEASE READY",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = androidx.compose.ui.graphics.Color(0xFF38BDF8)
                             )
                         }
 
-                        OutlinedButton(
-                            onClick = { viewModel.dismissOtaBanner() },
+                        Text(
+                            text = "Update Available — v$cleanNewVer",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = androidx.compose.ui.graphics.Color.White
+                        )
+
+                        Surface(
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, JuicyGlassBorder),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
-                                .testTag("ota_banner_dismiss_button")
+                            color = JuicyGlassSurface,
+                            border = BorderStroke(1.dp, JuicyGlassBorder)
                         ) {
-                            Text(
-                                text = "Later",
-                                color = androidx.compose.ui.graphics.Color.White
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Current: v$cleanCurrentVer",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f)
+                                )
+                                Text(
+                                    text = "→",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f)
+                                )
+                                Text(
+                                    text = "New: v$cleanNewVer",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = LiveEmerald
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = conciseNotes,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.84f),
+                            maxLines = 6
+                        )
+
+                        if (otaState.downloading) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { (otaState.downloadProgress / 100f).coerceIn(0f, 1f) },
+                                color = LiveEmerald,
+                                trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
                             )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.dismissOtaBanner()
+                                    if (isTvWide && isHomeDest) {
+                                        runCatching { homeEnsembleFocusRequester.requestFocus() }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, JuicyGlassBorder),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .tvFocusGlow(shape = RoundedCornerShape(14.dp))
+                                    .testTag("ota_banner_dismiss_button")
+                            ) {
+                                Text(
+                                    text = "Later",
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
+                            }
+
+                            Button(
+                                onClick = { viewModel.downloadAndInstallApk(context, pendingApkUrl) },
+                                enabled = !otaState.downloading,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LiveEmerald,
+                                    contentColor = androidx.compose.ui.graphics.Color(0xFF001F12)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .focusRequester(updateNowFocusRequester)
+                                    .tvFocusGlow(shape = RoundedCornerShape(14.dp))
+                                    .testTag("ota_banner_update_now_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (otaState.downloading) {
+                                        "Downloading ${otaState.downloadProgress}%…"
+                                    } else {
+                                        "Update Now"
+                                    },
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -805,6 +878,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 toastMessage = settingsToast,
                 defaultAspectMode = defaultAspectMode,
                 autoNextEnabled = autoNextEnabled,
+                showStreamStats = showStreamStats,
                 tmdbCredential = tmdbCredential,
                 isTestingTmdb = isTestingTmdb,
                 tmdbTestResult = tmdbTestResult,
@@ -818,6 +892,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 onClearCache = { viewModel.clearThumbnailAndScraperCache(context) },
                 onCycleDefaultAspect = { viewModel.cycleDefaultAspectMode() },
                 onToggleAutoNext = { viewModel.toggleAutoNext() },
+                onToggleShowStreamStats = { viewModel.toggleShowStreamStats() },
                 onTmdbCredentialChange = { viewModel.updateTmdbCredential(it) },
                 onTestTmdbConnection = { viewModel.testTmdbConnection(it) },
                 onExportBackup = {

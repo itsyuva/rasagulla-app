@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -77,6 +78,7 @@ fun SettingsDialog(
     toastMessage: String?,
     defaultAspectMode: VideoAspectMode,
     autoNextEnabled: Boolean,
+    showStreamStats: Boolean,
     tmdbCredential: String,
     isTestingTmdb: Boolean,
     tmdbTestResult: Pair<Boolean, String>?,
@@ -90,6 +92,7 @@ fun SettingsDialog(
     onClearCache: () -> Unit,
     onCycleDefaultAspect: () -> Unit,
     onToggleAutoNext: () -> Unit,
+    onToggleShowStreamStats: () -> Unit,
     onTmdbCredentialChange: (String) -> Unit,
     onTestTmdbConnection: (String) -> Unit,
     onExportBackup: () -> Unit = {},
@@ -229,6 +232,7 @@ fun SettingsDialog(
                                 PlaybackPreferencesSection(
                                     defaultAspectMode = defaultAspectMode,
                                     autoNextEnabled = autoNextEnabled,
+                                    showStreamStats = showStreamStats,
                                     tmdbText = tmdbText,
                                     isTestingTmdb = isTestingTmdb,
                                     tmdbTestResult = tmdbTestResult,
@@ -238,7 +242,8 @@ fun SettingsDialog(
                                     },
                                     onTestTmdb = { onTestTmdbConnection(tmdbText) },
                                     onCycleDefaultAspect = onCycleDefaultAspect,
-                                    onToggleAutoNext = onToggleAutoNext
+                                    onToggleAutoNext = onToggleAutoNext,
+                                    onToggleShowStreamStats = onToggleShowStreamStats
                                 )
                                 LibraryCacheUtilitiesSection(
                                     isSyncingCustom = isSyncingCustom,
@@ -279,6 +284,7 @@ fun SettingsDialog(
                         PlaybackPreferencesSection(
                             defaultAspectMode = defaultAspectMode,
                             autoNextEnabled = autoNextEnabled,
+                            showStreamStats = showStreamStats,
                             tmdbText = tmdbText,
                             isTestingTmdb = isTestingTmdb,
                             tmdbTestResult = tmdbTestResult,
@@ -288,7 +294,8 @@ fun SettingsDialog(
                             },
                             onTestTmdb = { onTestTmdbConnection(tmdbText) },
                             onCycleDefaultAspect = onCycleDefaultAspect,
-                            onToggleAutoNext = onToggleAutoNext
+                            onToggleAutoNext = onToggleAutoNext,
+                            onToggleShowStreamStats = onToggleShowStreamStats
                         )
 
                         HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
@@ -549,13 +556,15 @@ private fun OtaUpdatesSection(
 private fun PlaybackPreferencesSection(
     defaultAspectMode: VideoAspectMode,
     autoNextEnabled: Boolean,
+    showStreamStats: Boolean,
     tmdbText: String,
     isTestingTmdb: Boolean,
     tmdbTestResult: Pair<Boolean, String>?,
     onTmdbTextChange: (String) -> Unit,
     onTestTmdb: () -> Unit,
     onCycleDefaultAspect: () -> Unit,
-    onToggleAutoNext: () -> Unit
+    onToggleAutoNext: () -> Unit,
+    onToggleShowStreamStats: () -> Unit
 ) {
     var showTmdbValue by remember { mutableStateOf(false) }
 
@@ -668,6 +677,55 @@ private fun PlaybackPreferencesSection(
                 Switch(
                     checked = autoNextEnabled,
                     onCheckedChange = { onToggleAutoNext() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = LiveEmerald
+                    )
+                )
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+            // Show Stream Stats Overlay Toggle Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
+                    .focusable()
+                    .clickable(onClick = onToggleShowStreamStats)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("settings_stream_stats_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Show Stream Stats Overlay",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Active source, resolution, buffer health & direct mode",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.62f)
+                        )
+                    }
+                }
+                Switch(
+                    checked = showStreamStats,
+                    onCheckedChange = { onToggleShowStreamStats() },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = LiveEmerald

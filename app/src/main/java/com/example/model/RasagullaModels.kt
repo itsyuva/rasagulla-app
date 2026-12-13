@@ -17,6 +17,18 @@ enum class PlayerEngineRole {
     MIRROR
 }
 
+@Serializable
+enum class TvSourceProvider(val id: String, val label: String, val shortLabel: String) {
+    TAMILDHOOL("tamildhool", "TamilDhool (Primary)", "TamilDhool"),
+    TAMILSIRAGU("tamilsiragu", "TamilSiragu", "TamilSiragu"),
+    BACKUP("backup", "Backup", "Backup");
+
+    companion object {
+        fun fromId(raw: String?): TvSourceProvider =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: TAMILDHOOL
+    }
+}
+
 enum class FailoverTelemetryState {
     HIDDEN,
     SWITCHING,
@@ -87,7 +99,8 @@ data class ShowSeason(
     val label: String,
     val url: String,
     val sourceLabel: String = "TamilDhool",
-    val mirrorUrls: List<String> = emptyList()
+    val mirrorUrls: List<String> = emptyList(),
+    val sourceUrls: Map<String, String> = emptyMap()
 )
 
 @Serializable
@@ -100,7 +113,8 @@ data class StreamSource(
     val role: PlayerEngineRole = PlayerEngineRole.MIRROR,
     val engineLabel: String = "Direct",
     val isLive: Boolean = false,
-    val extractionStage: String = ""
+    val extractionStage: String = "",
+    val probeLatencyMs: Long? = null
 )
 
 @Serializable
@@ -117,7 +131,8 @@ data class Show(
     val isCustom: Boolean = false,
     val qualityTag: String? = null,
     val seasons: List<ShowSeason> = emptyList(),
-    val directStreams: List<StreamSource> = emptyList()
+    val directStreams: List<StreamSource> = emptyList(),
+    val sourceUrls: Map<String, String> = emptyMap()
 )
 
 @Serializable

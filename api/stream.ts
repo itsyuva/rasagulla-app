@@ -193,10 +193,37 @@ function inferHeadersForHost(
   return { referer, origin };
 }
 
-function buildStreamProxyHref(resolvedUrl: string, referer: string, origin: string): string {
+// Only CDNs that strictly reject direct browser .ts/.m4s segment fetches without Referer/Origin
+const STRICT_REFERER_SEGMENT_HOSTS =
+  /(?:^|\.)(?:b-cdn\.net|vimeocdn\.com|okcdn\.ru|ok\.ru|vibrantpulselab\.com|tnmr\.org|newcdn\.tamils\.click)$/i;
+
+function isStrictRefererSegmentUrl(absUrl: string): boolean {
+  try {
+    const host = new URL(absUrl).hostname.toLowerCase();
+    return STRICT_REFERER_SEGMENT_HOSTS.test(host);
+  } catch {
+    return false;
+  }
+}
+
+function isDisguisedTsExtension(absUrl: string): boolean {
+  return /\.(?:jpg|jpeg|png|gif|webp|bmp|ico|bin|css|js|html|txt|woff2?)(?:$|[?#])/i.test(absUrl);
+}
+
+function isSubManifestUrl(absUrl: string): boolean {
+  return /\.m3u8?(?:$|[?#])|playlist\.m3u8|master\.m3u8|index[^/]*\.m3u8/i.test(absUrl);
+}
+
+function buildStreamProxyHref(
+  resolvedUrl: string,
+  referer: string,
+  origin: string,
+  proxySegments = false
+): string {
   const params = new URLSearchParams({ url: resolvedUrl });
   if (referer) params.set("referer", referer);
   if (origin) params.set("origin", origin);
+  if (proxySegments) params.set("proxySegments", "1");
   return `/api/stream?${params.toString()}`;
 }
 
@@ -204,14 +231,25 @@ export function rewriteHlsManifest(
   manifestText: string,
   finalBaseUrl: string,
   referer: string,
-  origin: string
+  origin: string,
+  proxySegments = false
 ): string {
-  const resolveAgainstBase = (rawPath: string): string => {
+  const resolveAgainstBase = (rawPath: string, forceProxy = false): string => {
     const trimmed = rawPath.trim();
     if (!trimmed) return trimmed;
     try {
       const abs = new URL(trimmed, finalBaseUrl).toString();
-      return buildStreamProxyHref(abs, referer, origin);
+      if (!/^https?:\/\//i.test(abs)) return trimmed;
+      // Proxy only sub-manifests (.m3u8), encryption keys/maps, disguised segments (sync-byte strip),
+      // strictly Referer-locked CDNs, or when proxySegments=1 is explicitly requested on failover.
+      // Standard .ts/.m4s segments load DIRECTLY from CDN to avoid Vercel cold starts & 10s timeouts.
+      const mustProxy =
+        forceProxy ||
+        proxySegments ||
+        isSubManifestUrl(abs) ||
+        isDisguisedTsExtension(abs) ||
+        isStrictRefererSegmentUrl(abs);
+      return mustProxy ? buildStreamProxyHref(abs, referer, origin, proxySegments) : abs;
     } catch {
       return trimmed;
     }
@@ -225,11 +263,15 @@ export function rewriteHlsManifest(
       if (trimmed.startsWith("#")) {
         // Rewrite URI="..." inside #EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA, #EXT-X-I-FRAME-STREAM-INF
         if (trimmed.includes('URI="')) {
-          return line.replace(/URI="([^"]+)"/g, (_full, uri) => `URI="${resolveAgainstBase(uri)}"`);
+          const isKeyOrMap = /#EXT-X-(?:KEY|MAP)/i.test(trimmed);
+          return line.replace(
+            /URI="([^"]+)"/g,
+            (_full, uri) => `URI="${resolveAgainstBase(uri, isKeyOrMap)}"`
+          );
         }
         return line;
       }
-      return resolveAgainstBase(trimmed);
+      return resolveAgainstBase(trimmed, false);
     })
     .join("\n");
 }
@@ -303,6 +345,8 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
     const rawUrl = getQueryParam(req, "url");
     const customReferer = getQueryParam(req, "referer");
     const customOrigin = getQueryParam(req, "origin");
+    const proxySegmentsParam = getQueryParam(req, "proxySegments").toLowerCase();
+    const proxySegments = proxySegmentsParam === "1" || proxySegmentsParam === "true";
 
     if (!rawUrl) {
       sendJsonError(res, 400, "MISSING_URL", "Missing required `url` query parameter");
@@ -393,14 +437,18 @@ export default async function handler(req: VercelReq, res: ServerResponse): Prom
         (Number.isNaN(contentLengthNum) || contentLengthNum < 1024 * 1024) &&
         /(?:master|playlist|index|hls|m3u)/i.test(finalUrl);
 
-      // 1. Smart HLS (.m3u8) Manifest Rewriting
+      // 1. Smart HLS (.m3u8) Manifest Rewriting (manifest-only by default; direct CDN segments)
       if (looksLikeM3u8ByUrlOrMime || mayBeTextManifest) {
         const text = await upstream.text();
         if (text.trimStart().startsWith("#EXTM3U") || looksLikeM3u8ByUrlOrMime) {
-          const rewritten = rewriteHlsManifest(text, finalUrl, referer, origin);
+          const rewritten = rewriteHlsManifest(text, finalUrl, referer, origin, proxySegments);
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
           res.setHeader("Cache-Control", "no-store, max-age=0");
+          res.setHeader(
+            "X-Rasagulla-Stream-Mode",
+            proxySegments ? "full-proxy" : "manifest-only-proxy"
+          );
           res.end(rewritten);
           return;
         }

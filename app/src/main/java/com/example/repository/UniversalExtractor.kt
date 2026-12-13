@@ -7,6 +7,9 @@ import com.example.model.PlayerEngineRole
 import com.example.model.StreamExtractionStage
 import com.example.model.StreamSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -73,6 +76,7 @@ class UniversalExtractor(
         private val SOURCE_WEBPAGE_PORTAL_PATTERNS = listOf(
             Regex("""arivumani\.net""", RegexOption.IGNORE_CASE),
             Regex("""tamildhool\.""", RegexOption.IGNORE_CASE),
+            Regex("""tamilsiragu\.""", RegexOption.IGNORE_CASE),
             Regex("""tamiltvserial\.""", RegexOption.IGNORE_CASE),
             Regex("""5movierulz\.""", RegexOption.IGNORE_CASE),
             Regex("""1tamilcrow\.""", RegexOption.IGNORE_CASE),
@@ -81,8 +85,14 @@ class UniversalExtractor(
             Regex("""tamildbox\.""", RegexOption.IGNORE_CASE),
             Regex("""tamilblasters\.""", RegexOption.IGNORE_CASE),
             Regex("""vtech-fu\.site""", RegexOption.IGNORE_CASE),
-            Regex("""tamils\.click/watch""", RegexOption.IGNORE_CASE)
+            Regex("""tamils\.click/watch""", RegexOption.IGNORE_CASE),
+            Regex("""wellhabitatlas\.com""", RegexOption.IGNORE_CASE)
         )
+
+        private val TAMILGUN_PORTAL_PATTERN =
+            Regex("""tamilgun\.(?:now|tv|org|com|net|in)""", RegexOption.IGNORE_CASE)
+
+        private const val MIRROR_PROBE_TIMEOUT_MS = 2_500L
 
         private val GENERIC_TITLES = setOf(
             "", "loading", "loading...", "untitled", "video", "watch", "embed",
@@ -141,14 +151,39 @@ class UniversalExtractor(
     fun isKnownEmbedHost(url: String): Boolean =
         KNOWN_EMBED_HOST_PATTERNS.any { it.containsMatchIn(url) }
 
+    fun isCloakedVideoWrapperUrl(url: String): Boolean {
+        val s = url.trim()
+        if (!s.startsWith("http://") && !s.startsWith("https://")) return false
+        return Regex("""[?&](?:video_id|vid|video|v_id|player_id)=[a-zA-Z0-9_-]{4,}""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(s)
+    }
+
     fun isSourceWebpagePortal(url: String): Boolean =
-        SOURCE_WEBPAGE_PORTAL_PATTERNS.any { it.containsMatchIn(url) }
+        SOURCE_WEBPAGE_PORTAL_PATTERNS.any { it.containsMatchIn(url) } || isCloakedVideoWrapperUrl(url)
 
     fun isDedicatedVideoEmbedUrl(url: String): Boolean {
         val s = url.trim()
         if (!s.startsWith("http://") && !s.startsWith("https://")) return false
         if (isSourceWebpagePortal(s)) return false
         return isKnownEmbedHost(s) || Regex("""/(?:embed|play|player|e|v|videoplayer)/""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+    }
+
+    private fun isCloudflareChallenge(html: String?): Boolean {
+        if (html.isNullOrBlank()) return false
+        val lower = html.lowercase()
+        return lower.contains("<title>just a moment") ||
+            lower.contains("cf-browser-verification") ||
+            lower.contains("challenge-platform")
+    }
+
+    private fun getTamilDhoolFallbackUrl(url: String): String? {
+        return when {
+            Regex("""^https?://(?:www\.)?tamildhool\.tech""", RegexOption.IGNORE_CASE).containsMatchIn(url) ->
+                url.replace(Regex("""^https?://(?:www\.)?tamildhool\.tech""", RegexOption.IGNORE_CASE), "https://tamildhool.online")
+            Regex("""^https?://(?:www\.)?tamildhool\.online""", RegexOption.IGNORE_CASE).containsMatchIn(url) ->
+                url.replace(Regex("""^https?://(?:www\.)?tamildhool\.online""", RegexOption.IGNORE_CASE), "https://www.tamildhool.tech")
+            else -> null
+        }
     }
 
     fun getOriginSafe(targetUrl: String): String = runCatching {
@@ -604,6 +639,13 @@ class UniversalExtractor(
         return Triple(channels, false, channels.isNotEmpty())
     }
 
+    private val probeClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(MIRROR_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(MIRROR_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
     private fun fetchText(
         url: String,
         referer: String? = null,
@@ -623,6 +665,68 @@ class UniversalExtractor(
                 resp.body?.string()
             }
         }.getOrNull()
+    }
+
+    /**
+     * Fast 2.5s HEAD / Range=0-1 probe to measure mirror reachability and latency.
+     */
+    private fun probeStreamLatencyMs(source: StreamSource): Long {
+        val start = System.nanoTime()
+        return runCatching {
+            val reqBuilder = Request.Builder()
+                .url(source.url)
+                .header("User-Agent", DESKTOP_USER_AGENT)
+                .header("Range", "bytes=0-1")
+                .get()
+            source.requestHeaders["Referer"]?.takeIf { it.isNotBlank() }?.let {
+                reqBuilder.header("Referer", it)
+            }
+            source.requestHeaders["Origin"]?.takeIf { it.isNotBlank() }?.let {
+                reqBuilder.header("Origin", it)
+            }
+            probeClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code in 200..399) {
+                    ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                } else {
+                    Long.MAX_VALUE
+                }
+            }
+        }.getOrDefault(Long.MAX_VALUE)
+    }
+
+    private suspend fun rankDirectStreamsBySpeed(sources: List<StreamSource>): List<StreamSource> {
+        val directList = sources.filter { it.isDirectVideo }
+        if (directList.size <= 1) return sources
+        val toProbe = directList.take(5)
+        val latencies = coroutineScope {
+            toProbe.map { src ->
+                async(Dispatchers.IO) {
+                    val ms = withTimeoutOrNull(MIRROR_PROBE_TIMEOUT_MS + 200L) {
+                        probeStreamLatencyMs(src)
+                    } ?: Long.MAX_VALUE
+                    src.url to ms
+                }
+            }.awaitAll().toMap()
+        }
+        val rankedDirect = directList.sortedWith(
+            compareBy<StreamSource> { TAMILGUN_PORTAL_PATTERN.containsMatchIn(it.url) }
+                .thenBy { (latencies[it.url] ?: Long.MAX_VALUE) == Long.MAX_VALUE }
+                .thenBy { latencies[it.url] ?: Long.MAX_VALUE }
+        ).mapIndexed { idx, src ->
+            val role = when (idx) {
+                0 -> PlayerEngineRole.PRIMARY_JW
+                1 -> PlayerEngineRole.BACKUP_PLYR
+                else -> PlayerEngineRole.MIRROR
+            }
+            val ms = latencies[src.url]
+            val cleanLabel = src.label.replace(Regex("""\s*\(\d+ms\)$"""), "")
+            src.copy(
+                role = role,
+                label = if (ms != null && ms < Long.MAX_VALUE) "$cleanLabel (${ms}ms)" else cleanLabel
+            )
+        }
+        val embedList = sources.filterNot { it.isDirectVideo }
+        return rankedDirect + embedList
     }
 
     /**
@@ -770,19 +874,101 @@ class UniversalExtractor(
                     detectedStage = "stage-2-embed-host"
                 }
             } else {
-                val pageHtml = fetchText(cleanUrl, referer = getOriginSafe(cleanUrl) + "/")
+                // Cloaked ?video_id= wrappers (e.g. wellhabitatlas.com) require TamilDhool Referer to inject their player
+                val initialReferer = if (isCloakedVideoWrapperUrl(cleanUrl)) {
+                    "https://www.tamildhool.tech/"
+                } else {
+                    getOriginSafe(cleanUrl) + "/"
+                }
+                var activePageUrl = cleanUrl
+                var pageHtml = fetchText(cleanUrl, referer = initialReferer)
+                if (pageHtml.isNullOrBlank() || isCloudflareChallenge(pageHtml)) {
+                    val altUrl = getTamilDhoolFallbackUrl(cleanUrl)
+                    if (!altUrl.isNullOrBlank()) {
+                        val altHtml = fetchText(altUrl, referer = getOriginSafe(altUrl) + "/")
+                        if (!altHtml.isNullOrBlank() && !isCloudflareChallenge(altHtml)) {
+                            pageHtml = altHtml
+                            activePageUrl = altUrl
+                        }
+                    }
+                    // If exact slug returned 404 (e.g. .tech day-97 slug vs .online s10ep98 slug),
+                    // search tamildhool.online & tamilsiragu.com WP REST API for the matching episode.
+                    if ((pageHtml.isNullOrBlank() || isCloudflareChallenge(pageHtml)) &&
+                        cleanUrl.contains("tamildhool.", ignoreCase = true)
+                    ) {
+                        val rawSlug = cleanUrl.substringBefore("?").trimEnd('/').substringAfterLast('/')
+                        val searchQuery = rawSlug
+                            .replace(Regex("""-\d{2}-\d{2}-\d{4}(?=-|$)"""), "")
+                            .replace(Regex("""-(?:vijay|zee|sun|colors|star|kalaignar)-tv-show$""", RegexOption.IGNORE_CASE), "")
+                            .replace(Regex("""-(?:watch-online|full-episode|latest-episode|tamil-show)$""", RegexOption.IGNORE_CASE), "")
+                            .replace(Regex("""[^a-zA-Z0-9]+"""), " ")
+                            .trim()
+                        if (searchQuery.length >= 4) {
+                            val dayNum = Regex("""\bday[- ]?(\d{1,3})\b""", RegexOption.IGNORE_CASE)
+                                .find(rawSlug)?.groupValues?.get(1)
+                            val epNum = Regex("""\b(?:s\d+ep|ep(?:isode)?)[- ]?(\d{1,4})\b""", RegexOption.IGNORE_CASE)
+                                .find(rawSlug)?.groupValues?.get(1)
+                            val encodedQ = java.net.URLEncoder.encode(searchQuery, "UTF-8")
+                            for (wpBase in listOf("https://tamildhool.online", "https://tamilsiragu.com")) {
+                                val jsonStr = fetchText(
+                                    "$wpBase/wp-json/wp/v2/posts?search=$encodedQ&per_page=5",
+                                    referer = "$wpBase/",
+                                    origin = wpBase
+                                ) ?: continue
+                                val matchedLink = runCatching {
+                                    val arr = org.json.JSONArray(jsonStr)
+                                    var best: String? = null
+                                    for (i in 0 until arr.length()) {
+                                        val obj = arr.optJSONObject(i) ?: continue
+                                        val link = obj.optString("link", "").trim()
+                                        if (link.isBlank()) continue
+                                        val title = obj.optJSONObject("title")?.optString("rendered", "").orEmpty()
+                                        val hay = "$title $link"
+                                        if (best == null) best = link
+                                        if (dayNum != null && Regex("""\bday\s*$dayNum\b""", RegexOption.IGNORE_CASE).containsMatchIn(hay)) {
+                                            best = link
+                                            break
+                                        }
+                                        if (epNum != null && Regex("""(?:ep|episode)\s*$epNum\b""", RegexOption.IGNORE_CASE).containsMatchIn(hay)) {
+                                            best = link
+                                            break
+                                        }
+                                    }
+                                    best
+                                }.getOrNull()
+                                if (!matchedLink.isNullOrBlank()) {
+                                    val postHtml = fetchText(matchedLink, referer = "$wpBase/", origin = wpBase)
+                                    if (!postHtml.isNullOrBlank() && !isCloudflareChallenge(postHtml)) {
+                                        pageHtml = postHtml
+                                        activePageUrl = matchedLink
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (!pageHtml.isNullOrBlank()) {
                     onStage?.invoke(StreamExtractionStage.RESOLVING_PRIMARY)
                     val unpacked = unpackAllPackerBlocks(pageHtml)
-                    val meta = extractPageMetadata(pageHtml, cleanUrl, unpacked)
+                    val meta = extractPageMetadata(pageHtml, activePageUrl, unpacked)
                     detectedTitle = meta.title
                     needsUserTitle = meta.needsUserTitle
                     detectedThumb = meta.thumbnailUrl
 
-                    val stage3Sources = extractFromGenericWebpage(pageHtml, unpacked, cleanUrl, depth = 0)
+                    val stage3Sources = extractFromGenericWebpage(pageHtml, unpacked, activePageUrl, depth = 0)
                     stage3Sources.forEach { addSource(it) }
                     if (stage3Sources.any { it.isDirectVideo }) {
                         detectedStage = "stage-3-webpage"
+                    }
+                } else if (isCloakedVideoWrapperUrl(cleanUrl)) {
+                    // Numeric ?video_id= fallback directly to Vimeo player with wrapper Referer
+                    val vidId = Regex("""[?&]video_id=(\d{7,12})""", RegexOption.IGNORE_CASE)
+                        .find(cleanUrl)?.groupValues?.get(1)
+                    if (!vidId.isNullOrBlank()) {
+                        val vimeoUrl = "https://player.vimeo.com/video/$vidId"
+                        val vimeoRes = extractFromKnownEmbedHost(vimeoUrl, referer = cleanUrl)
+                        vimeoRes.sources.forEach { addSource(it) }
                     }
                 }
             }
@@ -810,8 +996,9 @@ class UniversalExtractor(
             )
         }
 
-        val ordered = found.sortedWith(
+        val baseOrdered = found.sortedWith(
             compareByDescending<StreamSource> { it.isDirectVideo }
+                .thenBy { TAMILGUN_PORTAL_PATTERN.containsMatchIn(it.url) }
                 .thenBy {
                     when (it.role) {
                         PlayerEngineRole.PRIMARY_JW -> 0
@@ -820,6 +1007,7 @@ class UniversalExtractor(
                     }
                 }
         )
+        val ordered = rankDirectStreamsBySpeed(baseOrdered)
 
         UniversalStreamResult(
             sources = ordered,
@@ -882,6 +1070,61 @@ class UniversalExtractor(
             }
         }
 
+        // Vimeo domain-privacy-aware extraction (TamilDhool cloaked wrappers like wellhabitatlas.com)
+        if (lower.contains("vimeo.com")) {
+            val vimeoId = Regex("""(?:player\.vimeo\.com/video/|vimeo\.com/(?:video/)?)(\d{6,12})""", RegexOption.IGNORE_CASE)
+                .find(embedUrl)?.groupValues?.get(1)
+            val playerUrl = if (!vimeoId.isNullOrBlank()) "https://player.vimeo.com/video/$vimeoId" else embedUrl
+            val wrapperRef = referer.takeIf { it.startsWith("http") } ?: "https://www.tamildhool.tech/"
+            val vimeoHtml = fetchText(playerUrl, referer = wrapperRef, origin = getOriginSafe(wrapperRef))
+                ?: fetchText(playerUrl, referer = "https://www.tamildhool.tech/", origin = "https://www.tamildhool.tech")
+            if (!vimeoHtml.isNullOrBlank()) {
+                Regex("""https?:\\?/\\?/[^"'\s\\]+(?:playlist\.m3u8|avc_url[^"'\s\\]*)[^"'\s\\]*""")
+                    .findAll(vimeoHtml)
+                    .map { it.value.replace("\\/", "/").replace("sf=fmp4", "sf=ts") }
+                    .distinct()
+                    .forEachIndexed { idx, u ->
+                        if (u.contains(".m3u8") || u.contains(".mp4")) {
+                            found.add(
+                                StreamSource(
+                                    label = "TamilDhool Vimeo HD ${idx + 1}",
+                                    url = u,
+                                    quality = "1080p",
+                                    isDirectVideo = true,
+                                    requestHeaders = mapOf(
+                                        "Referer" to "https://player.vimeo.com/",
+                                        "Origin" to "https://player.vimeo.com",
+                                        "User-Agent" to DESKTOP_USER_AGENT
+                                    ),
+                                    role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                                    engineLabel = "Vimeo HD",
+                                    extractionStage = "stage-2-embed-host"
+                                )
+                            )
+                        }
+                    }
+            }
+            if (found.isEmpty() && !vimeoId.isNullOrBlank()) {
+                // Domain-locked Vimeo video -> play cleanly in WebView with wrapper Referer header
+                found.add(
+                    StreamSource(
+                        label = "TamilDhool HD Player (Vimeo)",
+                        url = "https://player.vimeo.com/video/$vimeoId?autoplay=1&dnt=1",
+                        quality = "1080p",
+                        isDirectVideo = false,
+                        requestHeaders = mapOf(
+                            "Referer" to wrapperRef,
+                            "User-Agent" to DESKTOP_USER_AGENT
+                        ),
+                        role = PlayerEngineRole.PRIMARY_JW,
+                        engineLabel = "Vimeo Player",
+                        extractionStage = "stage-2-embed-host"
+                    )
+                )
+            }
+            return UniversalStreamResult(found, "stage-2-embed-host")
+        }
+
         // Fetch embed HTML with host-matched Referer + desktop User-Agent
         val embedHtml = fetchText(embedUrl, referer = effectiveReferer, origin = hostOrigin)
             ?: return UniversalStreamResult(found, "stage-2-embed-host")
@@ -889,34 +1132,6 @@ class UniversalExtractor(
         // Pure-Kotlin Dean Edwards P.A.C.K.E.R. unpacking (handles luplaylu.com, lulustream, streamwish, filemoon, vidhide)
         val unpacked = unpackAllPackerBlocks(embedHtml)
         val meta = extractPageMetadata(embedHtml, embedUrl, unpacked)
-
-        // Vimeo HLS/MP4
-        if (lower.contains("vimeo.com")) {
-            Regex("""https?:\\?/\\?/[^"'\s\\]+(?:playlist\.m3u8|avc_url[^"'\s\\]*)[^"'\s\\]*""")
-                .findAll(embedHtml)
-                .map { it.value.replace("\\/", "/").replace("sf=fmp4", "sf=ts") }
-                .distinct()
-                .forEachIndexed { idx, u ->
-                    if (u.contains(".m3u8") || u.contains(".mp4")) {
-                        found.add(
-                            StreamSource(
-                                label = "Vimeo HD ${idx + 1}",
-                                url = u,
-                                quality = "1080p",
-                                isDirectVideo = true,
-                                requestHeaders = mapOf(
-                                    "Referer" to "https://player.vimeo.com/",
-                                    "Origin" to "https://player.vimeo.com",
-                                    "User-Agent" to DESKTOP_USER_AGENT
-                                ),
-                                role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
-                                engineLabel = "Vimeo",
-                                extractionStage = "stage-2-embed-host"
-                            )
-                        )
-                    }
-                }
-        }
 
         // OK.ru HLS
         if (lower.contains("ok.ru")) {
@@ -1118,23 +1333,45 @@ class UniversalExtractor(
         }
         extractStreamUrlsFromText(html, baseUrl, "Direct Stream", "stage-3-webpage").forEach { push(it) }
 
-        // 5. Recursive <iframe> & vtech-fu.site ELM_PLAYER multi-server inspection (up to depth 2)
+        // 5. Recursive <iframe>, cloaked ?video_id= wrapper links, & vtech-fu.site ELM_PLAYER inspection (up to depth 2)
         if (depth < 2) {
             val embedUrls = linkedSetOf<String>()
             doc.select("iframe[src], iframe[data-src], iframe[data-lazy-src]").forEach { iframe ->
-                val src = iframe.absUrl("src")
-                    .ifBlank { iframe.absUrl("data-src") }
-                    .ifBlank { iframe.absUrl("data-lazy-src") }
+                val rawSrc = iframe.attr("src")
+                    .ifBlank { iframe.attr("data-src") }
+                    .ifBlank { iframe.attr("data-lazy-src") }
+                    .replace(Regex("""[\r\n\t]+"""), "")
+                    .trim()
+                val src = normalizeUrl(rawSrc, baseUrl)
                 if (src.startsWith("http") && !src.contains("googletagmanager") && !src.contains("doubleclick")) {
                     embedUrls.add(src)
                 }
             }
             doc.select("a[href]").forEach { a ->
-                val href = a.absUrl("href")
-                if (isKnownEmbedHost(href)) embedUrls.add(href)
+                val rawHref = a.attr("href").replace(Regex("""[\r\n\t]+"""), "").trim()
+                val href = normalizeUrl(rawHref, baseUrl)
+                if (isKnownEmbedHost(href) || isCloakedVideoWrapperUrl(href)) {
+                    embedUrls.add(href)
+                }
+            }
+            // Scan raw HTML for cloaked ?video_id= links (e.g. wellhabitatlas.com on TamilDhool)
+            Regex("""https?://[^"'\s<>\\]+\?(?:[^"'\s<>\\]*&)?video_id=[a-zA-Z0-9_-]{4,}[^"'\s<>\\]*""", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .forEach { m ->
+                    val wrapperUrl = m.value.replace("&amp;", "&").trim()
+                    if (wrapperUrl != baseUrl) embedUrls.add(wrapperUrl)
+                }
+
+            // If current page itself is a ?video_id= wrapper and has no iframe yet, synthesize Vimeo fallback
+            if (isCloakedVideoWrapperUrl(baseUrl) && embedUrls.isEmpty()) {
+                val vidId = Regex("""[?&]video_id=(\d{7,12})""", RegexOption.IGNORE_CASE)
+                    .find(baseUrl)?.groupValues?.get(1)
+                if (!vidId.isNullOrBlank()) {
+                    embedUrls.add("https://player.vimeo.com/video/$vidId")
+                }
             }
 
-            // Multi-server ELM_PLAYER / vtech-fu.site servers.php resolver (Bigg Boss Tamil S10 Earnvids 1080p HLS + Abyss)
+            // Multi-server ELM_PLAYER / vtech-fu.site servers.php resolver (Bigg Boss Tamil S10 & TamilSiragu Earnvids 1080p HLS + Abyss)
             val elmEpisodeId = Regex("""data-episode-id=["'](\d+)["']""", RegexOption.IGNORE_CASE)
                 .find(html)?.groupValues?.get(1)
             val serversEndpoint = Regex("""serversEndpoint\s*[:=]\s*["'](https?://[^"']+servers\.php[^"']*)["']""", RegexOption.IGNORE_CASE)
@@ -1163,7 +1400,10 @@ class UniversalExtractor(
                 }
             }
 
-            embedUrls.take(8).forEachIndexed { idx, embedUrl ->
+            // Demote TamilGun portal links behind primary TamilDhool / TamilSiragu / Earnvids mirrors
+            val sortedEmbeds = embedUrls.sortedBy { if (TAMILGUN_PORTAL_PATTERN.containsMatchIn(it)) 1 else 0 }
+
+            sortedEmbeds.take(8).forEachIndexed { idx, embedUrl ->
                 val subResult = if (isKnownEmbedHost(embedUrl)) {
                     val res = extractFromKnownEmbedHost(embedUrl, baseUrl)
                     if (res.sources.isEmpty() && isDedicatedVideoEmbedUrl(embedUrl)) {
@@ -1186,11 +1426,24 @@ class UniversalExtractor(
                         res
                     }
                 } else {
-                    val subHtml = fetchText(embedUrl, referer = baseUrl)
+                    val wrapperRef = if (isCloakedVideoWrapperUrl(embedUrl) && !baseUrl.contains("tamildhool", ignoreCase = true)) {
+                        "https://www.tamildhool.tech/"
+                    } else {
+                        baseUrl
+                    }
+                    val subHtml = fetchText(embedUrl, referer = wrapperRef)
                     if (!subHtml.isNullOrBlank()) {
                         val subUnpacked = unpackAllPackerBlocks(subHtml)
                         val subStreams = extractFromGenericWebpage(subHtml, subUnpacked, embedUrl, depth + 1)
                         UniversalStreamResult(subStreams, "stage-3-webpage")
+                    } else if (isCloakedVideoWrapperUrl(embedUrl)) {
+                        val vidId = Regex("""[?&]video_id=(\d{7,12})""", RegexOption.IGNORE_CASE)
+                            .find(embedUrl)?.groupValues?.get(1)
+                        if (!vidId.isNullOrBlank()) {
+                            extractFromKnownEmbedHost("https://player.vimeo.com/video/$vidId", embedUrl)
+                        } else {
+                            UniversalStreamResult(emptyList(), "stage-3-webpage")
+                        }
                     } else {
                         UniversalStreamResult(emptyList(), "stage-3-webpage")
                     }

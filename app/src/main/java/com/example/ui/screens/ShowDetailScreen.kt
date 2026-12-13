@@ -69,6 +69,7 @@ import com.example.R
 import com.example.model.Episode
 import com.example.model.Show
 import com.example.model.ShowSeason
+import com.example.model.TvSourceProvider
 import com.example.ui.components.EpisodeSkeletonRow
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.QualityBadge
@@ -77,6 +78,7 @@ import com.example.ui.components.WatchedEmeraldDot
 import com.example.ui.components.tvFocusGlow
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
+import com.example.ui.theme.LiveEmerald
 import com.example.viewmodel.RasagullaViewModel
 import kotlinx.coroutines.delay
 
@@ -104,6 +106,7 @@ fun ShowDetailScreen(
     val watchedUrls by viewModel.watchedEpisodeUrls.collectAsStateWithLifecycle()
     val emptySeasonIds by viewModel.emptySeasonIds.collectAsStateWithLifecycle()
     val tmdbArtworkMap by viewModel.tmdbArtworkByShow.collectAsStateWithLifecycle()
+    val selectedTvSource by viewModel.selectedTvSource.collectAsStateWithLifecycle()
 
     val currentShow = show
     if (currentShow == null) {
@@ -154,6 +157,7 @@ fun ShowDetailScreen(
                 currentShow = currentShow,
                 showTmdbUrl = showTmdbUrl,
                 selectedSeason = selectedSeason,
+                selectedTvSource = selectedTvSource,
                 episodes = episodes,
                 nextPageUrl = nextPageUrl,
                 isLoading = isLoading,
@@ -169,6 +173,7 @@ fun ShowDetailScreen(
                 onRefresh = { viewModel.refreshCurrentShow() },
                 onToggleWatchlist = { viewModel.toggleWatchlist(currentShow) },
                 onSelectSeason = { viewModel.selectSeason(it) },
+                onSelectTvSource = { viewModel.selectTvSource(it) },
                 onPlayEpisode = onPlayEpisode,
                 onLoadOlder = { viewModel.loadOlderEpisodes() },
                 onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) }
@@ -179,6 +184,7 @@ fun ShowDetailScreen(
                 showTmdbUrl = showTmdbUrl,
                 heroBannerHeight = (maxHeight * 0.31f).coerceIn(190.dp, 250.dp),
                 selectedSeason = selectedSeason,
+                selectedTvSource = selectedTvSource,
                 episodes = episodes,
                 nextPageUrl = nextPageUrl,
                 isLoading = isLoading,
@@ -194,6 +200,7 @@ fun ShowDetailScreen(
                 onRefresh = { viewModel.refreshCurrentShow() },
                 onToggleWatchlist = { viewModel.toggleWatchlist(currentShow) },
                 onSelectSeason = { viewModel.selectSeason(it) },
+                onSelectTvSource = { viewModel.selectTvSource(it) },
                 onPlayEpisode = onPlayEpisode,
                 onLoadOlder = { viewModel.loadOlderEpisodes() },
                 onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) }
@@ -215,6 +222,7 @@ private fun NetflixTvShowDetailLayout(
     currentShow: Show,
     showTmdbUrl: String,
     selectedSeason: ShowSeason?,
+    selectedTvSource: TvSourceProvider,
     episodes: List<Episode>,
     nextPageUrl: String?,
     isLoading: Boolean,
@@ -230,6 +238,7 @@ private fun NetflixTvShowDetailLayout(
     onRefresh: () -> Unit,
     onToggleWatchlist: () -> Unit,
     onSelectSeason: (ShowSeason) -> Unit,
+    onSelectTvSource: (TvSourceProvider) -> Unit,
     onPlayEpisode: (Episode) -> Unit,
     onLoadOlder: () -> Unit,
     onRequestTmdb: () -> Unit
@@ -488,6 +497,15 @@ private fun NetflixTvShowDetailLayout(
                                 )
                             }
                         }
+                    }
+
+                    // D-pad Focusable Multi-Source Switcher Pill (TamilDhool Primary | TamilSiragu | Backup)
+                    if (!currentShow.isCustom && !currentShow.isLive && !currentShow.isMovie) {
+                        TvSourceSwitcherPillBar(
+                            selectedProvider = selectedTvSource,
+                            onSelectProvider = onSelectTvSource,
+                            downFocusRequester = episodeRailFocusRequester
+                        )
                     }
                 }
 
@@ -864,6 +882,7 @@ private fun MobilePortraitShowDetailLayout(
     showTmdbUrl: String,
     heroBannerHeight: androidx.compose.ui.unit.Dp,
     selectedSeason: ShowSeason?,
+    selectedTvSource: TvSourceProvider,
     episodes: List<Episode>,
     nextPageUrl: String?,
     isLoading: Boolean,
@@ -879,6 +898,7 @@ private fun MobilePortraitShowDetailLayout(
     onRefresh: () -> Unit,
     onToggleWatchlist: () -> Unit,
     onSelectSeason: (ShowSeason) -> Unit,
+    onSelectTvSource: (TvSourceProvider) -> Unit,
     onPlayEpisode: (Episode) -> Unit,
     onLoadOlder: () -> Unit,
     onRequestTmdb: () -> Unit
@@ -1043,6 +1063,17 @@ private fun MobilePortraitShowDetailLayout(
                         text = if (isSaved) stringResource(R.string.in_watchlist) else stringResource(R.string.add_watchlist),
                         color = if (isSaved) MaterialTheme.colorScheme.secondary else Color.White,
                         style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+
+        if (!currentShow.isCustom && !currentShow.isLive && !currentShow.isMovie) {
+            item {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    TvSourceSwitcherPillBar(
+                        selectedProvider = selectedTvSource,
+                        onSelectProvider = onSelectTvSource
                     )
                 }
             }
@@ -1315,6 +1346,66 @@ private fun EpisodeListRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSourceSwitcherPillBar(
+    selectedProvider: TvSourceProvider,
+    onSelectProvider: (TvSourceProvider) -> Unit,
+    downFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = JuicyGlassSurface,
+        border = BorderStroke(1.dp, JuicyGlassBorder),
+        modifier = modifier.testTag("detail_source_switcher_bar")
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TvSourceProvider.entries.forEach { provider ->
+                val isSelected = provider == selectedProvider
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isSelected) LiveEmerald.copy(alpha = 0.28f) else Color.Transparent,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) LiveEmerald.copy(alpha = 0.72f) else Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .then(
+                            if (downFocusRequester != null) {
+                                Modifier.focusProperties { down = downFocusRequester }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                        .focusable()
+                        .clickable { onSelectProvider(provider) }
+                        .testTag("detail_source_${provider.id}")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Text(
+                            text = provider.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.72f),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }

@@ -27,6 +27,7 @@ import com.example.model.StreamExtractionStage
 import com.example.model.StreamResolveState
 import com.example.model.StreamSource
 import com.example.model.TmdbArtwork
+import com.example.model.TvSourceProvider
 import com.example.model.VideoAspectMode
 import com.example.model.WatchHistoryItem
 import com.example.model.WatchlistItem
@@ -220,6 +221,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     val hasCompletedHoldOk: StateFlow<Boolean> = libraryStore.hasCompletedHoldOk
     val autoNextEnabled: StateFlow<Boolean> = libraryStore.autoNextEnabled
     val defaultAspectMode: StateFlow<VideoAspectMode> = libraryStore.defaultAspectMode
+    val showStreamStats: StateFlow<Boolean> = libraryStore.showStreamStats
+    val selectedTvSource: StateFlow<TvSourceProvider> = libraryStore.selectedTvSource
     val tmdbCredential: StateFlow<String> = libraryStore.tmdbCredential
     val tmdbArtworkByShow: StateFlow<Map<String, TmdbArtwork>> = libraryStore.tmdbCache
 
@@ -390,8 +393,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         loadMovies(MovieCategory.FEATURED)
         refreshTodayFreshnessIndicators()
         viewModelScope.launch {
-            delay(3_000L)
-            checkForOtaUpdates(silent = true, force = false)
+            delay(2_000L)
+            checkForOtaUpdates(silent = true, force = true)
         }
     }
 
@@ -614,6 +617,55 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         val next = defaultAspectMode.value.next()
         libraryStore.setDefaultAspectMode(next)
         return next
+    }
+
+    fun toggleShowStreamStats() {
+        libraryStore.setShowStreamStats(!showStreamStats.value)
+    }
+
+    fun setShowStreamStats(enabled: Boolean) {
+        libraryStore.setShowStreamStats(enabled)
+    }
+
+    fun selectTvSource(provider: TvSourceProvider) {
+        if (selectedTvSource.value == provider) return
+        libraryStore.setSelectedTvSource(provider)
+        val show = _selectedShow.value
+        if (show != null && !show.isCustom && !show.isMovie && !show.isLive) {
+            _emptySeasonIds.value = emptySet()
+            loadEpisodes(show, _selectedSeason.value, forceRefresh = false)
+        }
+    }
+
+    fun switchPlayerTvSource(
+        showTitle: String,
+        episodeTitle: String,
+        provider: TvSourceProvider,
+        onResult: ((Boolean, String) -> Unit)? = null
+    ) {
+        libraryStore.setSelectedTvSource(provider)
+        streamResolveJob?.cancel()
+        extractionWatchdogJob?.cancel()
+        _extractionStage.value = StreamExtractionStage.SWITCHING_BACKUP
+        _extractionStalled.value = false
+
+        streamResolveJob = viewModelScope.launch {
+            try {
+                val streams = repository.resolveStreamsForProvider(
+                    showTitle = showTitle,
+                    episodeTitle = episodeTitle,
+                    provider = provider
+                )
+                if (streams.isNotEmpty()) {
+                    _streamResolveState.value = StreamResolveState.Ready(streams)
+                    onResult?.invoke(true, "Switched to ${provider.shortLabel}")
+                } else {
+                    onResult?.invoke(false, "No episode match found on ${provider.shortLabel}")
+                }
+            } catch (e: Exception) {
+                onResult?.invoke(false, e.message ?: "Unable to switch to ${provider.shortLabel}")
+            }
+        }
     }
 
     fun onBrandLogoTap() {
@@ -1073,7 +1125,12 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 for (season in show.seasons) {
                     _selectedSeason.value = season
-                    val page = repository.fetchEpisodesPage(show, season, forceRefresh = false)
+                    val page = repository.fetchEpisodesPage(
+                        show = show,
+                        season = season,
+                        forceRefresh = false,
+                        preferredProvider = selectedTvSource.value
+                    )
                     if (page.episodes.isNotEmpty()) {
                         emptySet.remove(season.id)
                         _emptySeasonIds.value = emptySet.toSet()
@@ -1152,7 +1209,12 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
             _episodesError.value = null
             _nextPageUrl.value = null
             try {
-                val page = repository.fetchEpisodesPage(show, season, forceRefresh = forceRefresh)
+                val page = repository.fetchEpisodesPage(
+                    show = show,
+                    season = season,
+                    forceRefresh = forceRefresh,
+                    preferredProvider = selectedTvSource.value
+                )
                 _episodes.value = page.episodes
                 _nextPageUrl.value = page.nextPageUrl
                 markEpisodeFreshnessFromList(show.id, page.episodes)

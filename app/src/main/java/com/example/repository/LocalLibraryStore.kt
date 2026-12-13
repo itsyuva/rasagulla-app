@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.model.AppMeta
 import com.example.model.CustomLibraryShow
 import com.example.model.TmdbArtwork
+import com.example.model.TvSourceProvider
 import com.example.model.VideoAspectMode
 import com.example.model.WatchHistoryItem
 import com.example.model.WatchlistItem
@@ -37,6 +38,14 @@ class LocalLibraryStore(context: Context) {
 
     private val _defaultAspectMode = MutableStateFlow(loadDefaultAspectMode())
     val defaultAspectMode: StateFlow<VideoAspectMode> = _defaultAspectMode.asStateFlow()
+
+    private val _showStreamStats = MutableStateFlow(prefs.getBoolean(KEY_SHOW_STREAM_STATS, false))
+    val showStreamStats: StateFlow<Boolean> = _showStreamStats.asStateFlow()
+
+    private val _selectedTvSource = MutableStateFlow(
+        TvSourceProvider.fromId(prefs.getString(KEY_SELECTED_TV_SOURCE, TvSourceProvider.TAMILDHOOL.id))
+    )
+    val selectedTvSource: StateFlow<TvSourceProvider> = _selectedTvSource.asStateFlow()
 
     private val _tmdbCredential = MutableStateFlow(prefs.getString(KEY_TMDB_CRED, "").orEmpty().trim())
     val tmdbCredential: StateFlow<String> = _tmdbCredential.asStateFlow()
@@ -104,6 +113,16 @@ class LocalLibraryStore(context: Context) {
     fun setDefaultAspectMode(mode: VideoAspectMode) {
         _defaultAspectMode.value = mode
         prefs.edit().putString(KEY_DEFAULT_ASPECT, mode.name).apply()
+    }
+
+    fun setShowStreamStats(enabled: Boolean) {
+        _showStreamStats.value = enabled
+        prefs.edit().putBoolean(KEY_SHOW_STREAM_STATS, enabled).apply()
+    }
+
+    fun setSelectedTvSource(provider: TvSourceProvider) {
+        _selectedTvSource.value = provider
+        prefs.edit().putString(KEY_SELECTED_TV_SOURCE, provider.id).apply()
     }
 
     private fun loadWatchHistory(): List<WatchHistoryItem> {
@@ -285,6 +304,8 @@ class LocalLibraryStore(context: Context) {
         val prefObj = org.json.JSONObject()
         prefObj.put("defaultAspectMode", _defaultAspectMode.value.label.lowercase())
         prefObj.put("autoNextEnabled", _autoNextEnabled.value)
+        prefObj.put("showStreamStats", _showStreamStats.value)
+        prefObj.put("selectedTvSource", _selectedTvSource.value.id)
         root.put("preferences", prefObj)
         return root.toString(2)
     }
@@ -426,6 +447,12 @@ class LocalLibraryStore(context: Context) {
             if (pref.has("autoNextEnabled")) {
                 setAutoNextEnabled(pref.optBoolean("autoNextEnabled", true))
             }
+            if (pref.has("showStreamStats")) {
+                setShowStreamStats(pref.optBoolean("showStreamStats", false))
+            }
+            if (pref.has("selectedTvSource")) {
+                setSelectedTvSource(TvSourceProvider.fromId(pref.optString("selectedTvSource")))
+            }
         }
         return importedShowsCount
     }
@@ -442,6 +469,8 @@ class LocalLibraryStore(context: Context) {
         private const val KEY_HOLD_OK_DONE = "hold_ok_hint_completed_v1"
         private const val KEY_AUTO_NEXT = "playback_auto_next_v1"
         private const val KEY_DEFAULT_ASPECT = "playback_default_aspect_v1"
+        private const val KEY_SHOW_STREAM_STATS = "playback_show_stream_stats_v1"
+        private const val KEY_SELECTED_TV_SOURCE = "playback_selected_tv_source_v1"
         private const val KEY_TMDB_CRED = "tmdb_credential_v1"
         private const val KEY_TMDB_CACHE = "tmdb_artwork_cache_v3"
         private const val TMDB_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L

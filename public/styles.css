@@ -4677,6 +4677,242 @@ html.web-mode.dpad-active [data-focus-id^="ensemble-char-"].tv-focused {
   }
 }
 
+/* ============================================================================
+   MULTI-SOURCE SWITCHER PILLS, STREAM STATS OVERLAY & OTA LAUNCH MODAL
+   ============================================================================ */
+
+.source-switcher-pill-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+.source-switcher-pill-bar.compact {
+  padding: 3px;
+  gap: 4px;
+  background: rgba(8, 12, 22, 0.8);
+}
+
+.source-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.78);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.source-switcher-pill-bar.compact .source-switcher-btn {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+
+.source-switcher-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.source-switcher-btn.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(56, 189, 248, 0.28));
+  border-color: rgba(52, 211, 153, 0.65);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.28);
+}
+
+.source-switcher-btn:focus-visible,
+.source-switcher-btn.tv-focused {
+  outline: none;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 22px rgba(56, 189, 248, 0.55);
+  transform: scale(1.04);
+}
+
+/* Diagnostic Stream Stats Overlay HUD */
+.player-stream-stats-overlay {
+  position: absolute;
+  top: 76px;
+  right: 22px;
+  z-index: 38;
+  pointer-events: none;
+  min-width: 248px;
+  max-width: 340px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(5, 8, 16, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.player-stream-stats-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #38bdf8;
+  margin-bottom: 2px;
+}
+
+.player-stream-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.82);
+}
+
+.player-stream-stats-row strong {
+  color: #ffffff;
+  font-weight: 700;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.player-stream-stats-row strong.stats-good {
+  color: #34d399;
+}
+
+.player-stream-stats-row strong.stats-warn {
+  color: #fbbf24;
+}
+
+/* Native APK Auto-Update Request Modal (D-pad Focusable Juicy Glass) */
+.ota-launch-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(2, 6, 14, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: fadeIn 0.2s ease-out;
+}
+
+.ota-launch-modal-card {
+  width: min(500px, 94vw);
+  padding: 26px 28px;
+  border-radius: 26px;
+  background: linear-gradient(155deg, rgba(16, 22, 38, 0.96), rgba(9, 13, 24, 0.98));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 42px rgba(56, 189, 248, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ota-launch-modal-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #38bdf8;
+}
+
+.ota-launch-modal-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.ota-launch-modal-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(203, 213, 225, 0.9);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  width: fit-content;
+}
+
+.ota-launch-modal-versions .version-new {
+  color: #34d399;
+}
+
+.ota-launch-modal-notes {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: rgba(226, 232, 240, 0.86);
+  max-height: 150px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.ota-launch-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.ota-launch-modal-actions .pill-action-btn,
+.ota-launch-modal-actions .section-link-btn {
+  min-height: 48px;
+  padding: 0 22px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+@media (max-width: 820px) {
+  .player-stream-stats-overlay {
+    top: 66px;
+    right: 12px;
+    min-width: 210px;
+    padding: 10px 12px;
+  }
+
+  .ota-launch-modal-card {
+    padding: 20px;
+  }
+
+  .ota-launch-modal-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+
 
 
 
