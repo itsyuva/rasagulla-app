@@ -1,7 +1,14 @@
 package com.example
 
+import com.example.model.TvSourceProvider
 import com.example.repository.RasagullaRepository
+import com.example.repository.UniversalExtractor
+import com.example.ui.screens.MpegTsMaskingHlsExtractorFactory
+import kotlinx.coroutines.runBlocking
+import okhttp3.Request
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,7 +21,10 @@ class UniversalExtractorAndScraperUnitTest {
         val padding = "var x=\\'" + "a".repeat(12000) + "\\';"
         val packed = "eval(function(p,a,c,k,e,d){e=function(c){return c};return p}('${padding}0(\"https://cdn.example.com/hls2/01/master.m3u8?t=123\");',10,1,'play'.split('|'),0,{}))"
         val unpacked = repo.universalExtractor.unpackAllPackerBlocks(packed)
-        assertTrue("Expected unpacked payload to contain play() and m3u8 URL", unpacked.contains("play(\"https://cdn.example.com/hls2/01/master.m3u8?t=123\")"))
+        assertTrue(
+            "Expected unpacked payload to contain play() and m3u8 URL",
+            unpacked.contains("play(\"https://cdn.example.com/hls2/01/master.m3u8?t=123\")")
+        )
     }
 
     @Test
@@ -37,5 +47,214 @@ class UniversalExtractorAndScraperUnitTest {
                 ssJr.sourceUrls.containsKey("tamilsiragu") &&
                 ssJr.sourceUrls.containsKey("backup")
         )
+    }
+
+    @Test
+    fun mpegTsMaskingHlsExtractorRewritesDisguisedExtensionsAndPreservesStandardOnes() {
+        // BunnyCDN and anti-leech HLS CDNs disguise MPEG-TS segments as .dts / .jpg / .png / .html
+        assertEquals(
+            "/9e24abfd-2d3b-4555-99ec-aeea74d55c7f/480p/video0.ts",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/9e24abfd-2d3b-4555-99ec-aeea74d55c7f/480p/video0.dts")
+        )
+        assertEquals(
+            "/hls/seg_001.ts",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/seg_001.jpg")
+        )
+        assertEquals(
+            "/hls/seg_002.ts",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/seg_002.png")
+        )
+        assertEquals(
+            "/hls/seg_003.ts",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/seg_003.HTML")
+        )
+        // Standard segment extensions must remain completely untouched
+        assertEquals(
+            "/hls/seg_004.ts",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/seg_004.ts")
+        )
+        assertEquals(
+            "/hls/init.m4s",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/init.m4s")
+        )
+        assertEquals(
+            "/hls/video.mp4",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/video.mp4")
+        )
+        assertEquals(
+            "/hls/audio.aac",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/audio.aac")
+        )
+        assertEquals(
+            "/hls/no_extension_segment",
+            MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath("/hls/no_extension_segment")
+        )
+    }
+
+    @Test
+    fun liveBiggBossDay97TamilDhoolResolvesReachableDirectStreamsWithoutDeadMirrors() = runBlocking {
+        val day97Url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/bigg-boss-tamil-season-10-day-97-12-12-2026-vijay-tv-show/"
+        val streams = repo.resolveStreams(
+            pageUrl = day97Url,
+            episodeTitle = "Bigg Boss Tamil Season 10 Day 97 12-12-2026"
+        )
+        println("=== DAY 97 TAMILDHOOL RESOLVED (${streams.size}) ===")
+        streams.forEachIndexed { idx, s ->
+            println("  [$idx] direct=${s.isDirectVideo} label=${s.label} url=${s.url} ref=${s.requestHeaders["Referer"]}")
+        }
+
+        val directStreams = streams.filter { it.isDirectVideo }
+        assertTrue("Expected at least 1 direct HLS/MP4 stream for Bigg Boss Day 97", directStreams.isNotEmpty())
+        assertFalse(
+            "Broken VibrantPulseLab /videos/ 404 URL must not be present",
+            directStreams.any { it.url.contains("media.vibrantpulselab.com/videos/", ignoreCase = true) }
+        )
+
+        // Verify EVERY returned direct stream is actually HTTP 200..399 with its supplied headers
+        for (src in directStreams) {
+            val reqBuilder = Request.Builder()
+                .url(src.url)
+                .header("User-Agent", UniversalExtractor.DESKTOP_USER_AGENT)
+            src.requestHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+            val (code, bodyPreview) = repo.httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                resp.code to resp.body?.string().orEmpty().take(160)
+            }
+            println("  VERIFY [${src.label}] HTTP $code -> ${bodyPreview.replace("\n", "\\n")}")
+            assertTrue(
+                "Expected direct stream ${src.url} to return HTTP 2xx/3xx but got $code",
+                code in 200..399
+            )
+            if (src.url.contains(".m3u8", ignoreCase = true)) {
+                assertTrue(
+                    "Expected HLS playlist body to contain #EXTM3U for ${src.url}",
+                    bodyPreview.contains("#EXTM3U")
+                )
+            }
+        }
+    }
+
+    @Test
+    fun liveBiggBossDay97BackupDoesNotHijackWithUnrelatedShow() = runBlocking {
+        val backupStreams = repo.resolveStreamsForProvider(
+            showTitle = "Bigg Boss Tamil",
+            episodeTitle = "Bigg Boss Tamil Season 10 Day 97 12-12-2026",
+            provider = TvSourceProvider.BACKUP
+        )
+        println("=== DAY 97 BACKUP (ARIVUMANI) RESOLVED (${backupStreams.size}) ===")
+        backupStreams.forEachIndexed { idx, s ->
+            println("  [$idx] direct=${s.isDirectVideo} label=${s.label} url=${s.url}")
+        }
+        assertTrue("Expected at least 1 stream for Bigg Boss Day 97 on Backup", backupStreams.isNotEmpty())
+        assertFalse(
+            "Backup streams must never be hijacked by unrelated Sun TV show Aada Readiya",
+            backupStreams.any { it.url.contains("aada-readiya", ignoreCase = true) || it.label.contains("aada", ignoreCase = true) }
+        )
+    }
+
+    @Test
+    fun liveBiggBossPaginationLoadsDistinctOlderEpisodesOnPage2() = runBlocking {
+        val bb = repo.getCatalogShows().first { it.id == "bigg_boss_tamil" }
+        val s10 = bb.seasons.first { it.id == "bb_s10" }
+        val page1 = repo.fetchEpisodesPage(
+            show = bb,
+            season = s10,
+            forceRefresh = true,
+            preferredProvider = TvSourceProvider.TAMILDHOOL
+        )
+        println("=== PAGINATION P1: count=${page1.episodes.size} next=${page1.nextPageUrl} ===")
+        assertTrue("Expected page 1 to return Bigg Boss episodes", page1.episodes.isNotEmpty())
+        val nextUrl = page1.nextPageUrl
+        assertTrue("Expected page 1 to have a valid nextPageUrl", !nextUrl.isNullOrBlank())
+
+        val page2 = repo.fetchEpisodesPage(
+            show = bb,
+            season = s10,
+            explicitPageUrl = nextUrl,
+            forceRefresh = true,
+            preferredProvider = TvSourceProvider.TAMILDHOOL
+        )
+        println("=== PAGINATION P2: count=${page2.episodes.size} next=${page2.nextPageUrl} ===")
+        assertTrue("Expected page 2 to return older Bigg Boss episodes", page2.episodes.isNotEmpty())
+        val p1Urls = page1.episodes.map { it.url }.toSet()
+        val newUnique = page2.episodes.filterNot { it.url in p1Urls }
+        assertTrue("Expected page 2 to contain distinct older episodes not on page 1", newUnique.isNotEmpty())
+        assertNotEquals("Page 2 nextPageUrl must not loop back to page 2 URL", nextUrl, page2.nextPageUrl)
+    }
+
+    @Test
+    fun liveDeepSegmentAndMultiProviderVerification() = runBlocking {
+        // 1. Inspect VibrantPulseLab child playlist & first segment bytes (ensure MPEG-TS sync byte 0x47 & extension handling)
+        val vpMaster = "https://media.vibrantpulselab.com/ef3139504cc0aad4/playlist.m3u8"
+        val vpHeaders = mapOf(
+            "User-Agent" to UniversalExtractor.DESKTOP_USER_AGENT,
+            "Referer" to "https://player.vibrantpulselab.com/",
+            "Origin" to "https://player.vibrantpulselab.com"
+        )
+        fun fetchText(u: String, h: Map<String, String>): Pair<Int, String> {
+            val b = Request.Builder().url(u)
+            h.forEach { (k, v) -> b.header(k, v) }
+            return repo.httpClient.newCall(b.build()).execute().use { r -> r.code to r.body?.string().orEmpty() }
+        }
+
+        val (mCode, mBody) = fetchText(vpMaster, vpHeaders)
+        assertEquals("VibrantPulseLab master should be HTTP 200", 200, mCode)
+        val childRel = mBody.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
+        assertTrue("Expected variant playlist line in VibrantPulseLab master", childRel.isNotBlank())
+        val childUrl = java.net.URI(vpMaster).resolve(childRel).toString()
+        val (cCode, cBody) = fetchText(childUrl, vpHeaders)
+        println("=== VP CHILD ($childUrl) HTTP $cCode preview=${cBody.take(320).replace("\n", "\\n")} ===")
+        assertEquals("VibrantPulseLab child playlist should be HTTP 200", 200, cCode)
+        val segRel = cBody.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
+        assertTrue("Expected first segment line in VibrantPulseLab child playlist", segRel.isNotBlank())
+        val segUrl = java.net.URI(childUrl).resolve(segRel).toString()
+        val segPath = java.net.URI(segUrl).path
+        val rewrittenSegPath = MpegTsMaskingHlsExtractorFactory.rewriteDisguisedTsPath(segPath)
+        val segReq = Request.Builder().url(segUrl).apply { vpHeaders.forEach { (k, v) -> header(k, v) } }.build()
+        val (segCode, segBytes) = repo.httpClient.newCall(segReq).execute().use { r ->
+            r.code to (r.body?.bytes() ?: ByteArray(0))
+        }
+        val firstByteHex = if (segBytes.isNotEmpty()) String.format("0x%02X", segBytes[0]) else "EMPTY"
+        println("=== VP SEG ($segUrl) rewritten=$rewrittenSegPath HTTP $segCode bytes=${segBytes.size} firstByte=$firstByteHex ===")
+        assertEquals("VibrantPulseLab first segment should be HTTP 200", 200, segCode)
+        assertTrue("VibrantPulseLab first segment should have > 10KB data", segBytes.size > 10_000)
+
+        // 2. Verify TamilSiragu Bigg Boss Day 97 & pagination
+        val bb = repo.getCatalogShows().first { it.id == "bigg_boss_tamil" }
+        val s10 = bb.seasons.first { it.id == "bb_s10" }
+        val tsPage1 = repo.fetchEpisodesPage(bb, s10, forceRefresh = true, preferredProvider = TvSourceProvider.TAMILSIRAGU)
+        println("=== TAMILSIRAGU P1: eps=${tsPage1.episodes.size} next=${tsPage1.nextPageUrl} ===")
+        assertTrue("Expected TamilSiragu Bigg Boss episodes", tsPage1.episodes.isNotEmpty())
+        if (!tsPage1.nextPageUrl.isNullOrBlank()) {
+            val tsPage2 = repo.fetchEpisodesPage(bb, s10, explicitPageUrl = tsPage1.nextPageUrl, forceRefresh = true, preferredProvider = TvSourceProvider.TAMILSIRAGU)
+            println("=== TAMILSIRAGU P2: eps=${tsPage2.episodes.size} next=${tsPage2.nextPageUrl} ===")
+            assertTrue("Expected TamilSiragu page 2 episodes", tsPage2.episodes.isNotEmpty())
+        }
+        val tsDay97 = repo.resolveStreamsForProvider(
+            showTitle = "Bigg Boss Tamil",
+            episodeTitle = "Bigg Boss Tamil Season 10 Day 97 12-12-2026",
+            provider = TvSourceProvider.TAMILSIRAGU
+        )
+        println("=== DAY 97 TAMILSIRAGU RESOLVED (${tsDay97.size}) ===")
+        tsDay97.forEachIndexed { idx, s -> println("  [$idx] direct=${s.isDirectVideo} label=${s.label} url=${s.url}") }
+        assertTrue("Expected TamilSiragu Day 97 to resolve streams", tsDay97.isNotEmpty())
+
+        // 3. Verify Arivumani Backup pagination
+        val bkPage1 = repo.fetchEpisodesPage(bb, s10, forceRefresh = true, preferredProvider = TvSourceProvider.BACKUP)
+        println("=== BACKUP (ARIVUMANI) P1: eps=${bkPage1.episodes.size} next=${bkPage1.nextPageUrl} ===")
+        assertTrue("Expected Backup Bigg Boss episodes", bkPage1.episodes.isNotEmpty())
+        if (!bkPage1.nextPageUrl.isNullOrBlank()) {
+            val bkPage2 = repo.fetchEpisodesPage(bb, s10, explicitPageUrl = bkPage1.nextPageUrl, forceRefresh = true, preferredProvider = TvSourceProvider.BACKUP)
+            println("=== BACKUP (ARIVUMANI) P2: eps=${bkPage2.episodes.size} next=${bkPage2.nextPageUrl} ===")
+            assertTrue("Expected Backup page 2 episodes", bkPage2.episodes.isNotEmpty())
+        }
+
+        // 4. Verify Super Singer Junior S11 across providers
+        val ss = repo.getCatalogShows().first { it.id == "super_singer_s12" }
+        val ssJr = ss.seasons.first { it.id == "ss_j11" }
+        val ssJrTd = repo.fetchEpisodesPage(ss, ssJr, forceRefresh = true, preferredProvider = TvSourceProvider.TAMILDHOOL)
+        val ssJrTs = repo.fetchEpisodesPage(ss, ssJr, forceRefresh = true, preferredProvider = TvSourceProvider.TAMILSIRAGU)
+        val ssJrBk = repo.fetchEpisodesPage(ss, ssJr, forceRefresh = true, preferredProvider = TvSourceProvider.BACKUP)
+        println("=== SUPER SINGER JR S11: TD=${ssJrTd.episodes.size}, TS=${ssJrTs.episodes.size}, BK=${ssJrBk.episodes.size} ===")
+        assertTrue("Expected Super Singer Jr S11 to have episodes on TamilSiragu or Backup", ssJrTs.episodes.size >= 2 || ssJrBk.episodes.size >= 2)
     }
 }

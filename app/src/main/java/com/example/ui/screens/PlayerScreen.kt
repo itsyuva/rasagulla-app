@@ -67,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -77,7 +78,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -164,6 +164,8 @@ fun PlayerScreen(
     var preservedSeekMs by remember(episodeUrl) { mutableLongStateOf(resumePositionMs) }
     var isSwitchingProvider by remember(episodeUrl) { mutableStateOf(false) }
     val recentStallTimestamps = remember(episodeUrl, selectedIndex) { mutableListOf<Long>() }
+    val failedStreamUrls = remember(episodeUrl) { mutableSetOf<String>() }
+    val attemptedProviders = remember(episodeUrl) { mutableSetOf<TvSourceProvider>() }
 
     // Aspect Ratio, Playback Speed, Sleep Timer, 5s HUD Auto-Hide & 10-Min Pause Burn-In Guard
     var aspectMode by remember(defaultAspectMode) { mutableStateOf(defaultAspectMode) }
@@ -307,12 +309,26 @@ fun PlayerScreen(
         }
     }
 
-    // Focus the bottom progress bar cleanly whenever HUD is revealed on a direct stream
-    LaunchedEffect(hudVisible, currentSource?.isDirectVideo) {
-        if (hudVisible && currentSource?.isDirectVideo == true && !showServerSheet) {
+    // Focus bottom scrubber (for direct streams) or top source bar (for embeds) whenever HUD is revealed
+    LaunchedEffect(hudVisible, currentSource?.isDirectVideo, currentSource?.url, playbackError) {
+        if (hudVisible && !showServerSheet && playbackError == null) {
             delay(50L)
-            if (!isTopBarFocused) {
-                runCatching { scrubberFocusRequester.requestFocus() }
+            if (currentSource?.isDirectVideo == true) {
+                if (!isTopBarFocused) {
+                    runCatching { scrubberFocusRequester.requestFocus() }
+                }
+            } else if (currentSource != null) {
+                if (!isTopBarFocused) {
+                    val focusedSource = runCatching {
+                        if (hasQuickSwitchRow) {
+                            playerSourceRowFocusRequester.requestFocus()
+                            true
+                        } else false
+                    }.getOrDefault(false)
+                    if (!focusedSource) {
+                        runCatching { backButtonFocusRequester.requestFocus() }
+                    }
+                }
             }
         } else if (!hudVisible) {
             runCatching { rootFocusRequester.requestFocus() }
@@ -328,6 +344,9 @@ fun PlayerScreen(
         upNextCountdown = 10
         prefetchedNextUrl = null
         isPausedBurnInDimmed = false
+        failedStreamUrls.clear()
+        attemptedProviders.clear()
+        attemptedProviders.add(selectedTvSource)
         bumpHudActivity(reveal = true)
         val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
         viewModel.resolveStreamsFor(
@@ -530,8 +549,14 @@ fun PlayerScreen(
                         } else false
                     }
                     Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
-                        if (!isTopBarFocused && !isScrubberFocused && currentSource?.isDirectVideo == true) {
-                            runCatching { scrubberFocusRequester.requestFocus() }.isSuccess
+                        if (!isTopBarFocused && !isScrubberFocused) {
+                            if (currentSource?.isDirectVideo == true && playbackError == null) {
+                                runCatching { scrubberFocusRequester.requestFocus() }.isSuccess
+                            } else if (hasQuickSwitchRow) {
+                                runCatching { playerSourceRowFocusRequester.requestFocus() }.isSuccess
+                            } else {
+                                runCatching { backButtonFocusRequester.requestFocus() }.isSuccess
+                            }
                         } else {
                             false
                         }
@@ -571,6 +596,9 @@ fun PlayerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
+                                failedStreamUrls.clear()
+                                attemptedProviders.clear()
+                                attemptedProviders.add(selectedTvSource)
                                 val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
                                 viewModel.resolveStreamsFor(episodeUrl, title, presets)
                             },
@@ -599,113 +627,118 @@ fun PlayerScreen(
             is StreamResolveState.Ready -> {
                 if (currentSource != null && currentSource.isDirectVideo) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        DirectExoPlayerSurface(
-                            source = currentSource,
-                            aspectMode = aspectMode,
-                            playbackSpeed = if (effectiveIsLive) 1f else playbackSpeed,
-                            resumePositionMs = if (effectiveIsLive) 0L else preservedSeekMs,
-                            httpClient = viewModel.repository.httpClient,
-                            onPlayerReady = { activeExoPlayer = it },
-                            onPlayingChanged = { playing ->
-                                isActivelyPlaying = playing
-                                if (playing) bumpHudActivity(reveal = false)
-                            },
-                            onLiveDetected = { detected ->
-                                if (detected) exoDetectedLive = true
-                            },
-                            onResolutionDetected = { resLabel ->
-                                activeResolutionLabel = resLabel
-                            },
-                            onPositionTick = { pos, dur, buffered ->
-                                currentPosMs = pos
-                                totalDurMs = dur
-                                bufferedPosMs = buffered
-                                // Silent Up Next pre-fetch during the final 2 minutes for zero-wait launch
-                                val upcoming = nextEpisode
-                                if (
-                                    !effectiveIsLive &&
-                                    upcoming != null &&
-                                    dur > 120_000L &&
-                                    (dur - pos) in 1L..120_000L &&
-                                    prefetchedNextUrl != upcoming.url
-                                ) {
-                                    prefetchedNextUrl = upcoming.url
-                                    viewModel.prefetchNextEpisodeStreams(upcoming)
-                                }
-                            },
-                            onProgressSnapshot = { pos, dur ->
-                                if (!effectiveIsLive && pos > 2_000L) {
-                                    viewModel.saveWatchProgress(
-                                        title = title,
-                                        episodeUrl = episodeUrl,
-                                        showTitle = showTitle,
-                                        thumbnailUrl = thumbnailUrl,
-                                        positionMs = pos,
-                                        durationMs = dur
-                                    )
-                                }
-                            },
-                            onPlaybackEnded = { dur ->
-                                playbackEnded = true
-                                isActivelyPlaying = false
-                                hudVisible = true
-                                if (!effectiveIsLive && sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
-                                    sleepTimerMode = SleepTimerMode.OFF
-                                    gestureFeedbackText = "🌙 Paused at end of episode"
-                                }
-                                if (!effectiveIsLive && dur > 0L) {
-                                    viewModel.saveWatchProgress(
-                                        title = title,
-                                        episodeUrl = episodeUrl,
-                                        showTitle = showTitle,
-                                        thumbnailUrl = thumbnailUrl,
-                                        positionMs = dur,
-                                        durationMs = dur
-                                    )
-                                }
-                            },
-                            onPlaybackLocked = {
-                                if (failoverState == FailoverTelemetryState.SWITCHING) {
-                                    failoverState = FailoverTelemetryState.LOCKED
-                                }
-                            },
-                            onBufferingStall = { immediateFailover ->
-                                val now = System.currentTimeMillis()
-                                recentStallTimestamps.removeAll { now - it > 20_000L }
-                                recentStallTimestamps.add(now)
-                                if (immediateFailover || recentStallTimestamps.size >= 2) {
-                                    recentStallTimestamps.clear()
-                                    val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
-                                    val isSlowDramiyos = currentSource.url.contains("dramiyos-cdn.com", ignoreCase = true)
-                                    // 1. Prefer next direct stream on a DIFFERENT host (never hop dramiyos -> dramiyos)
-                                    val nextDistinctDirectIdx = streams.indices.firstOrNull { idx ->
-                                        idx != selectedIndex &&
-                                            idx > selectedIndex &&
-                                            streams[idx].isDirectVideo &&
-                                            (!isSlowDramiyos || !streams[idx].url.contains("dramiyos-cdn.com", ignoreCase = true))
+                        key(currentSource.url) {
+                            DirectExoPlayerSurface(
+                                source = currentSource,
+                                aspectMode = aspectMode,
+                                playbackSpeed = if (effectiveIsLive) 1f else playbackSpeed,
+                                resumePositionMs = if (effectiveIsLive) 0L else preservedSeekMs,
+                                httpClient = viewModel.repository.httpClient,
+                                onPlayerReady = { activeExoPlayer = it },
+                                onPlayingChanged = { playing ->
+                                    isActivelyPlaying = playing
+                                    if (playing) bumpHudActivity(reveal = false)
+                                },
+                                onLiveDetected = { detected ->
+                                    if (detected) exoDetectedLive = true
+                                },
+                                onResolutionDetected = { resLabel ->
+                                    activeResolutionLabel = resLabel
+                                },
+                                onPositionTick = { pos, dur, buffered ->
+                                    currentPosMs = pos
+                                    totalDurMs = dur
+                                    bufferedPosMs = buffered
+                                    // Silent Up Next pre-fetch during the final 2 minutes for zero-wait launch
+                                    val upcoming = nextEpisode
+                                    if (
+                                        !effectiveIsLive &&
+                                        upcoming != null &&
+                                        dur > 120_000L &&
+                                        (dur - pos) in 1L..120_000L &&
+                                        prefetchedNextUrl != upcoming.url
+                                    ) {
+                                        prefetchedNextUrl = upcoming.url
+                                        viewModel.prefetchNextEpisodeStreams(upcoming)
                                     }
-                                    // 2. Otherwise use a fast in-app embed mirror (e.g. Abyss / Playallu / Vimeo)
-                                    val nextEmbedIdx = streams.indices.firstOrNull { idx ->
-                                        idx != selectedIndex && !streams[idx].isDirectVideo
+                                },
+                                onProgressSnapshot = { pos, dur ->
+                                    if (!effectiveIsLive && pos > 2_000L) {
+                                        viewModel.saveWatchProgress(
+                                            title = title,
+                                            episodeUrl = episodeUrl,
+                                            showTitle = showTitle,
+                                            thumbnailUrl = thumbnailUrl,
+                                            positionMs = pos,
+                                            durationMs = dur
+                                        )
                                     }
-                                    if (nextDistinctDirectIdx != null) {
-                                        preservedSeekMs = keepPos
-                                        failoverState = FailoverTelemetryState.SWITCHING
-                                        gestureFeedbackText = "Switching to faster mirror..."
-                                        selectedIndex = nextDistinctDirectIdx
-                                    } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
-                                        // Both TamilDhool.online and TamilSiragu share vtech-fu -> dramiyos-cdn;
-                                        // when dramiyos stalls, jump directly to Backup (Arivumani / Playallu / Vimeo)
-                                        // instead of switching to the same throttled dramiyos-cdn stream!
-                                        val nextProvider = when {
-                                            isSlowDramiyos && selectedTvSource != TvSourceProvider.BACKUP -> TvSourceProvider.BACKUP
-                                            selectedTvSource == TvSourceProvider.TAMILDHOOL -> TvSourceProvider.TAMILSIRAGU
-                                            selectedTvSource == TvSourceProvider.TAMILSIRAGU -> TvSourceProvider.BACKUP
-                                            else -> null
+                                },
+                                onPlaybackEnded = { dur ->
+                                    playbackEnded = true
+                                    isActivelyPlaying = false
+                                    hudVisible = true
+                                    if (!effectiveIsLive && sleepTimerMode == SleepTimerMode.END_OF_EPISODE) {
+                                        sleepTimerMode = SleepTimerMode.OFF
+                                        gestureFeedbackText = "🌙 Paused at end of episode"
+                                    }
+                                    if (!effectiveIsLive && dur > 0L) {
+                                        viewModel.saveWatchProgress(
+                                            title = title,
+                                            episodeUrl = episodeUrl,
+                                            showTitle = showTitle,
+                                            thumbnailUrl = thumbnailUrl,
+                                            positionMs = dur,
+                                            durationMs = dur
+                                        )
+                                    }
+                                },
+                                onPlaybackLocked = {
+                                    if (failoverState == FailoverTelemetryState.SWITCHING) {
+                                        failoverState = FailoverTelemetryState.LOCKED
+                                    }
+                                },
+                                onBufferingStall = { immediateFailover ->
+                                    val now = System.currentTimeMillis()
+                                    recentStallTimestamps.removeAll { now - it > 25_000L }
+                                    recentStallTimestamps.add(now)
+                                    if (immediateFailover || recentStallTimestamps.size >= 2) {
+                                        recentStallTimestamps.clear()
+                                        failedStreamUrls.add(currentSource.url)
+                                        attemptedProviders.add(selectedTvSource)
+                                        val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
+                                        val isSlowDramiyos = currentSource.url.contains("dramiyos-cdn.com", ignoreCase = true)
+                                        // 1. Prefer next untested direct stream on a DIFFERENT host
+                                        val nextDistinctDirectIdx = streams.indices.firstOrNull { idx ->
+                                            idx != selectedIndex &&
+                                                streams[idx].isDirectVideo &&
+                                                streams[idx].url !in failedStreamUrls &&
+                                                (!isSlowDramiyos || !streams[idx].url.contains("dramiyos-cdn.com", ignoreCase = true))
                                         }
-                                        if (nextProvider != null) {
+                                        // 2. Otherwise use an untested in-app embed mirror (e.g. Abyss / Playallu / Vimeo)
+                                        val nextEmbedIdx = streams.indices.firstOrNull { idx ->
+                                            idx != selectedIndex &&
+                                                !streams[idx].isDirectVideo &&
+                                                streams[idx].url !in failedStreamUrls
+                                        }
+                                        val nextProvider = if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
+                                            val preferredOrder = if (isSlowDramiyos) {
+                                                listOf(TvSourceProvider.BACKUP, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.TAMILDHOOL)
+                                            } else {
+                                                listOf(TvSourceProvider.TAMILDHOOL, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.BACKUP)
+                                            }
+                                            preferredOrder.firstOrNull { it != selectedTvSource && it !in attemptedProviders }
+                                        } else null
+
+                                        if (nextDistinctDirectIdx != null) {
+                                            preservedSeekMs = keepPos
+                                            failoverState = FailoverTelemetryState.SWITCHING
+                                            gestureFeedbackText = "Switching to faster mirror..."
+                                            selectedIndex = nextDistinctDirectIdx
+                                        } else if (nextProvider != null) {
                                             preservedSeekMs = keepPos
                                             isSwitchingProvider = true
+                                            attemptedProviders.add(nextProvider)
                                             failoverState = FailoverTelemetryState.SWITCHING
                                             gestureFeedbackText = "Stream slow — switching to ${nextProvider.shortLabel}..."
                                             viewModel.switchPlayerTvSource(showTitle, title, nextProvider) { ok, msg ->
@@ -726,54 +759,62 @@ fun PlayerScreen(
                                             gestureFeedbackText = "Switching to backup player..."
                                             selectedIndex = nextEmbedIdx
                                         }
+                                    }
+                                },
+                                onPlaybackError = { errMsg ->
+                                    failedStreamUrls.add(currentSource.url)
+                                    attemptedProviders.add(selectedTvSource)
+                                    val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
+                                    val nextDirectIdx = streams.indices.firstOrNull { idx ->
+                                        idx != selectedIndex &&
+                                            streams[idx].isDirectVideo &&
+                                            streams[idx].url !in failedStreamUrls
+                                    }
+                                    val nextEmbedIdx = streams.indices.firstOrNull { idx ->
+                                        idx != selectedIndex &&
+                                            !streams[idx].isDirectVideo &&
+                                            streams[idx].url !in failedStreamUrls
+                                    }
+                                    val nextProvider = if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
+                                        listOf(TvSourceProvider.TAMILDHOOL, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.BACKUP)
+                                            .firstOrNull { it != selectedTvSource && it !in attemptedProviders }
+                                    } else null
+
+                                    if (nextDirectIdx != null) {
+                                        preservedSeekMs = keepPos
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        gestureFeedbackText = "Switching to faster mirror..."
+                                        selectedIndex = nextDirectIdx
                                     } else if (nextEmbedIdx != null) {
+                                        // Stage 5: seamless failover into in-app sandboxed embed player
                                         preservedSeekMs = keepPos
                                         failoverState = FailoverTelemetryState.SWITCHING
                                         gestureFeedbackText = "Switching to backup player..."
                                         selectedIndex = nextEmbedIdx
-                                    }
-                                }
-                            },
-                            onPlaybackError = { errMsg ->
-                                val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
-                                val nextDirectIdx = streams.indices.firstOrNull { idx ->
-                                    idx > selectedIndex && streams[idx].isDirectVideo
-                                }
-                                val nextEmbedIdx = streams.indices.firstOrNull { idx ->
-                                    idx > selectedIndex && !streams[idx].isDirectVideo
-                                }
-                                if (nextDirectIdx != null) {
-                                    preservedSeekMs = keepPos
-                                    failoverState = FailoverTelemetryState.SWITCHING
-                                    gestureFeedbackText = "Switching to faster mirror..."
-                                    selectedIndex = nextDirectIdx
-                                } else if (nextEmbedIdx != null) {
-                                    // Stage 5: seamless failover into in-app sandboxed embed player
-                                    preservedSeekMs = keepPos
-                                    failoverState = FailoverTelemetryState.SWITCHING
-                                    selectedIndex = nextEmbedIdx
-                                } else if (!isMovieStream && !effectiveIsLive && selectedTvSource == TvSourceProvider.TAMILDHOOL && !isSwitchingProvider) {
-                                    preservedSeekMs = keepPos
-                                    isSwitchingProvider = true
-                                    failoverState = FailoverTelemetryState.SWITCHING
-                                    gestureFeedbackText = "Switching to TamilSiragu..."
-                                    viewModel.switchPlayerTvSource(showTitle, title, TvSourceProvider.TAMILSIRAGU) { ok, msg ->
-                                        isSwitchingProvider = false
-                                        if (ok) {
-                                            selectedIndex = 0
-                                            playbackError = null
-                                            gestureFeedbackText = msg
-                                        } else {
-                                            failoverState = FailoverTelemetryState.HIDDEN
-                                            playbackError = errMsg
+                                    } else if (nextProvider != null) {
+                                        preservedSeekMs = keepPos
+                                        isSwitchingProvider = true
+                                        attemptedProviders.add(nextProvider)
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        gestureFeedbackText = "Switching to ${nextProvider.shortLabel}..."
+                                        viewModel.switchPlayerTvSource(showTitle, title, nextProvider) { ok, msg ->
+                                            isSwitchingProvider = false
+                                            if (ok) {
+                                                selectedIndex = 0
+                                                playbackError = null
+                                                gestureFeedbackText = msg
+                                            } else {
+                                                failoverState = FailoverTelemetryState.HIDDEN
+                                                playbackError = errMsg
+                                            }
                                         }
+                                    } else {
+                                        failoverState = FailoverTelemetryState.HIDDEN
+                                        playbackError = errMsg
                                     }
-                                } else {
-                                    failoverState = FailoverTelemetryState.HIDDEN
-                                    playbackError = errMsg
                                 }
-                            }
-                        )
+                            )
+                        }
 
                         // Native-Feel Mobile Touch Gesture Overlay (center video region; leaves top bar & bottom seekbar free)
                         Box(
@@ -867,13 +908,20 @@ fun PlayerScreen(
                     }
                 } else if (currentSource != null) {
                     // Stage 5: In-app ad-blocked & popup-blocked full-screen sandboxed WebView embed fallback
-                    SandboxedEmbedWebView(
-                        embedUrl = currentSource.url,
-                        referer = currentSource.requestHeaders["Referer"],
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("player_sandboxed_embed_webview")
-                    )
+                    key(currentSource.url) {
+                        SandboxedEmbedWebView(
+                            embedUrl = currentSource.url,
+                            referer = currentSource.requestHeaders["Referer"],
+                            onPageReady = {
+                                if (failoverState == FailoverTelemetryState.SWITCHING) {
+                                    failoverState = FailoverTelemetryState.LOCKED
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("player_sandboxed_embed_webview")
+                        )
+                    }
                 }
 
                 if (playbackError != null) {
@@ -939,9 +987,10 @@ fun PlayerScreen(
             exit = fadeOut(tween(220)),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
+            val scrubberActive = currentSource?.isDirectVideo == true && playbackError == null
             val row1DownTarget = when {
                 hasQuickSwitchRow -> playerSourceRowFocusRequester
-                currentSource?.isDirectVideo == true -> scrubberFocusRequester
+                scrubberActive -> scrubberFocusRequester
                 else -> null
             }
             val row2UpTarget = if (currentSource?.isDirectVideo == true) {
@@ -972,9 +1021,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .focusRequester(backButtonFocusRequester)
-                        .focusProperties {
-                            if (row1DownTarget != null) down = row1DownTarget
-                        }
+                        .safeDpadNav(down = row1DownTarget)
                         .tvFocusGlow(shape = CircleShape)
                         .testTag("player_back_button")
                 ) {
@@ -1021,9 +1068,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .height(38.dp)
                             .focusRequester(topBarPrimaryFocusRequester)
-                            .focusProperties {
-                                if (row1DownTarget != null) down = row1DownTarget
-                            }
+                            .safeDpadNav(down = row1DownTarget)
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .clickable {
                                 runCatching {
@@ -1065,9 +1110,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .height(38.dp)
                             .focusRequester(topBarPrimaryFocusRequester)
-                            .focusProperties {
-                                if (row1DownTarget != null) down = row1DownTarget
-                            }
+                            .safeDpadNav(down = row1DownTarget)
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .clickable {
                                 playbackSpeed = when (playbackSpeed) {
@@ -1122,9 +1165,7 @@ fun PlayerScreen(
                         ),
                         modifier = Modifier
                             .height(38.dp)
-                            .focusProperties {
-                                if (row1DownTarget != null) down = row1DownTarget
-                            }
+                            .safeDpadNav(down = row1DownTarget)
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .clickable {
                                 val nextMode = if (effectiveIsLive && sleepTimerMode == SleepTimerMode.MIN_60) {
@@ -1171,9 +1212,7 @@ fun PlayerScreen(
                         border = BorderStroke(1.dp, JuicyGlassBorder),
                         modifier = Modifier
                             .height(38.dp)
-                            .focusProperties {
-                                if (row1DownTarget != null) down = row1DownTarget
-                            }
+                            .safeDpadNav(down = row1DownTarget)
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                             .clickable {
                                 aspectMode = aspectMode.next()
@@ -1216,9 +1255,7 @@ fun PlayerScreen(
                     },
                     modifier = Modifier
                         .size(48.dp)
-                        .focusProperties {
-                            if (row1DownTarget != null) down = row1DownTarget
-                        }
+                        .safeDpadNav(down = row1DownTarget)
                         .tvFocusGlow(shape = CircleShape)
                         .testTag("player_rotate_button")
                 ) {
@@ -1240,9 +1277,7 @@ fun PlayerScreen(
                         },
                         modifier = Modifier
                             .size(48.dp)
-                            .focusProperties {
-                                if (row1DownTarget != null) down = row1DownTarget
-                            }
+                            .safeDpadNav(down = row1DownTarget)
                             .tvFocusGlow(shape = CircleShape)
                             .testTag("player_servers_button")
                     ) {
@@ -1284,13 +1319,14 @@ fun PlayerScreen(
                                             if (idx == clampedSelected) Modifier.focusRequester(playerSourceRowFocusRequester)
                                             else Modifier
                                         )
-                                        .focusProperties {
-                                            up = row2UpTarget
-                                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
-                                        }
+                                        .safeDpadNav(
+                                            up = row2UpTarget,
+                                            down = if (scrubberActive) scrubberFocusRequester else null
+                                        )
                                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                         .clickable {
                                             if (idx != selectedIndex) {
+                                                failedStreamUrls.remove(streams[idx].url)
                                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
                                                 playbackError = null
                                                 failoverState = FailoverTelemetryState.SWITCHING
@@ -1329,13 +1365,16 @@ fun PlayerScreen(
                                             if (isActive) Modifier.focusRequester(playerSourceRowFocusRequester)
                                             else Modifier
                                         )
-                                        .focusProperties {
-                                            up = row2UpTarget
-                                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
-                                        }
+                                        .safeDpadNav(
+                                            up = row2UpTarget,
+                                            down = if (scrubberActive) scrubberFocusRequester else null
+                                        )
                                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                        .clickable(enabled = !isSwitchingProvider) {
-                                            if (provider != selectedTvSource) {
+                                        .clickable {
+                                            if (!isSwitchingProvider && provider != selectedTvSource) {
+                                                failedStreamUrls.clear()
+                                                attemptedProviders.clear()
+                                                attemptedProviders.add(provider)
                                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
                                                 isSwitchingProvider = true
                                                 failoverState = FailoverTelemetryState.SWITCHING
@@ -1425,7 +1464,6 @@ fun PlayerScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color.White.copy(alpha = 0.10f))
                                 .focusRequester(scrubberFocusRequester)
-                                .focusProperties { up = topBarPrimaryFocusRequester }
                                 .onFocusChanged { isScrubberFocused = it.isFocused }
                                 .tvFocusGlow(shape = RoundedCornerShape(10.dp), focusedScale = 1.02f)
                                 .focusable()
@@ -1484,9 +1522,6 @@ fun PlayerScreen(
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .focusRequester(scrubberFocusRequester)
-                                .focusProperties {
-                                    up = if (hasQuickSwitchRow) playerSourceRowFocusRequester else topBarPrimaryFocusRequester
-                                }
                                 .onFocusChanged { isScrubberFocused = it.isFocused }
                                 .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
                                 .focusable()
@@ -1824,6 +1859,7 @@ fun PlayerScreen(
                             onClick = {
                                 showServerSheet = false
                                 playbackError = null
+                                failedStreamUrls.remove(source.url)
                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
                                 bumpHudActivity(reveal = true)
                                 failoverState = FailoverTelemetryState.SWITCHING
@@ -2187,5 +2223,17 @@ private fun formatPlayerTime(ms: Long): String {
         "${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
     } else {
         "${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+    }
+}
+
+private fun Modifier.safeDpadNav(
+    up: FocusRequester? = null,
+    down: FocusRequester? = null
+): Modifier = this.onPreviewKeyEvent { keyEvent ->
+    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    when (keyEvent.key) {
+        Key.DirectionUp -> up != null && runCatching { up.requestFocus() }.isSuccess
+        Key.DirectionDown -> down != null && runCatching { down.requestFocus() }.isSuccess
+        else -> false
     }
 }

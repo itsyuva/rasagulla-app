@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -19,32 +20,40 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaChunkExtractor
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.extractor.ExtractorInput
+import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.model.StreamSource
 import com.example.model.VideoAspectMode
-import com.example.repository.RasagullaRepository
 import com.example.repository.UniversalExtractor
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
@@ -59,9 +68,87 @@ private val AD_HOST_KEYWORDS = listOf(
 )
 
 private val TRUSTED_EMBED_HOSTS = listOf(
-    "playallu.xyz", "vnstream.net", "abyssplayer.com",
-    "abysscdn.com", "vimeo.com", "vimeocdn.com"
+    "playallu", "vnstream", "abyssplayer", "abysscdn", "hydrax", "short.icu",
+    "vimeo.com", "vimeocdn.com", "dailymotion.com", "ok.ru", "vk.com",
+    "vidhide", "streamwish", "filemoon", "lulustream", "earnvids", "dood",
+    "vibrantpulselab", "b-cdn.net", "bunnycdn", "vcdnx"
 )
+
+private val DISGUISED_MPEGTS_SEGMENT_EXTENSIONS = setOf(
+    "dts", "jpg", "jpeg", "png", "webp", "gif", "bmp", "ico",
+    "html", "htm", "txt", "js", "css", "woff", "woff2", "bin", "dat"
+)
+
+/**
+ * Maps disguised HLS MPEG-TS segment URIs (such as BunnyCDN's `video0.dts` or `.jpg`/`.png`
+ * anti-leech masks) to `.ts` so Media3's [DefaultHlsExtractorFactory] uses [TsExtractor]
+ * instead of misclassifying `.dts` as raw DTS audio and crashing right at playback start.
+ */
+@OptIn(UnstableApi::class)
+internal class MpegTsMaskingHlsExtractorFactory(
+    private val delegate: DefaultHlsExtractorFactory = DefaultHlsExtractorFactory()
+) : HlsExtractorFactory {
+
+    override fun createExtractor(
+        uri: Uri,
+        format: Format,
+        muxedCaptionFormats: MutableList<Format>?,
+        timestampAdjuster: TimestampAdjuster,
+        responseHeaders: MutableMap<String, MutableList<String>>,
+        sniffingExtractorInput: ExtractorInput,
+        playerId: PlayerId
+    ): HlsMediaChunkExtractor {
+        val effectiveUri = normalizeDisguisedTsUri(uri)
+        return delegate.createExtractor(
+            effectiveUri,
+            format,
+            muxedCaptionFormats,
+            timestampAdjuster,
+            responseHeaders,
+            sniffingExtractorInput,
+            playerId
+        )
+    }
+
+    override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): HlsExtractorFactory {
+        delegate.setSubtitleParserFactory(subtitleParserFactory)
+        return this
+    }
+
+    override fun experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction: Boolean): HlsExtractorFactory {
+        delegate.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
+        return this
+    }
+
+    override fun getOutputTextFormat(sourceTextFormat: Format): Format {
+        return delegate.getOutputTextFormat(sourceTextFormat)
+    }
+
+    companion object {
+        internal fun rewriteDisguisedTsPath(path: String?): String? {
+            if (path.isNullOrBlank()) return path
+            val dotIdx = path.lastIndexOf('.')
+            val slashIdx = path.lastIndexOf('/')
+            if (dotIdx <= slashIdx || dotIdx >= path.lastIndex) return path
+            val ext = path.substring(dotIdx + 1).lowercase()
+            return if (ext in DISGUISED_MPEGTS_SEGMENT_EXTENSIONS) {
+                path.substring(0, dotIdx) + ".ts"
+            } else {
+                path
+            }
+        }
+
+        internal fun normalizeDisguisedTsUri(uri: Uri): Uri {
+            val originalPath = uri.path ?: return uri
+            val rewrittenPath = rewriteDisguisedTsPath(originalPath)
+            return if (rewrittenPath != null && rewrittenPath != originalPath) {
+                uri.buildUpon().path(rewrittenPath).build()
+            } else {
+                uri
+            }
+        }
+    }
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -84,6 +171,18 @@ internal fun DirectExoPlayerSurface(
 ) {
     val context = LocalContext.current
 
+    // Keep latest callbacks without restarting ExoPlayer or capturing stale closures
+    val latestOnPlayerReady by rememberUpdatedState(onPlayerReady)
+    val latestOnPlayingChanged by rememberUpdatedState(onPlayingChanged)
+    val latestOnLiveDetected by rememberUpdatedState(onLiveDetected)
+    val latestOnResolutionDetected by rememberUpdatedState(onResolutionDetected)
+    val latestOnPositionTick by rememberUpdatedState(onPositionTick)
+    val latestOnProgressSnapshot by rememberUpdatedState(onProgressSnapshot)
+    val latestOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    val latestOnPlaybackLocked by rememberUpdatedState(onPlaybackLocked)
+    val latestOnBufferingStall by rememberUpdatedState(onBufferingStall)
+    val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
+
     val resizeMode = when (aspectMode) {
         VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -105,7 +204,7 @@ internal fun DirectExoPlayerSurface(
 
     val exoPlayer = remember(source.url) {
         val headers = LinkedHashMap<String, String>(source.requestHeaders.size + 1).apply {
-            put("User-Agent", RasagullaRepository.USER_AGENT)
+            put("User-Agent", UniversalExtractor.DESKTOP_USER_AGENT)
             putAll(source.requestHeaders)
         }
 
@@ -158,8 +257,10 @@ internal fun DirectExoPlayerSurface(
             .build()
             .apply {
                 if (isHlsSource) {
+                    val useChunklessPrep = !source.url.contains("b-cdn.net", ignoreCase = true)
                     val hlsSource = HlsMediaSource.Factory(dataSourceFactory)
-                        .setAllowChunklessPreparation(true)
+                        .setExtractorFactory(MpegTsMaskingHlsExtractorFactory())
+                        .setAllowChunklessPreparation(useChunklessPrep)
                         .setLoadErrorHandlingPolicy(errorPolicy)
                         .createMediaSource(mediaItem)
                     setMediaSource(hlsSource)
@@ -179,39 +280,60 @@ internal fun DirectExoPlayerSurface(
         runCatching { exoPlayer.setPlaybackSpeed(playbackSpeed) }
     }
 
-    // Real continuous-buffering watchdog: fires if playback stays frozen in STATE_BUFFERING
-    // for >= 6.5s (or initial load >= 9.5s), even when ExoPlayer never leaves STATE_BUFFERING.
+    // Progress-aware continuous buffering watchdog:
+    // Never yanks a healthy stream on brief ABR startup/rebuffering; only fails over if
+    // ExoPlayer stays genuinely frozen in STATE_BUFFERING without growing its buffer.
     LaunchedEffect(exoPlayer, isCurrentlyBuffering, hasStartedPlaybackState) {
         if (!isCurrentlyBuffering) return@LaunchedEffect
-        val thresholdMs = if (hasStartedPlaybackState) 6_500L else 9_500L
-        delay(thresholdMs)
+        val firstWindowMs = if (hasStartedPlaybackState) 4_500L else 8_000L
+        val secondWindowMs = if (hasStartedPlaybackState) 4_500L else 6_000L
+        delay(firstWindowMs)
+        val midState = runCatching {
+            Triple(exoPlayer.playWhenReady, exoPlayer.playbackState, exoPlayer.bufferedPosition)
+        }.getOrNull() ?: return@LaunchedEffect
+        if (!isCurrentlyBuffering || !midState.first || midState.second != Player.STATE_BUFFERING) {
+            return@LaunchedEffect
+        }
+        val bufferedAtMid = midState.third
+        delay(secondWindowMs)
         val now = System.currentTimeMillis()
-        val stillBuffering = runCatching {
-            exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING
-        }.getOrDefault(false)
-        if (isCurrentlyBuffering && stillBuffering && now - lastSeekTimestampMs > 2_500L) {
-            onBufferingStall(true)
+        val endState = runCatching {
+            Triple(
+                exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING,
+                exoPlayer.currentPosition,
+                exoPlayer.bufferedPosition
+            )
+        }.getOrNull() ?: return@LaunchedEffect
+
+        val stillStuck = endState.first
+        val curPos = endState.second
+        val bufferedAtEnd = endState.third
+        val bufferGrew = (bufferedAtEnd - bufferedAtMid) >= 1_000L
+        val hasBufferAhead = (bufferedAtEnd - curPos) >= 1_500L
+
+        if (isCurrentlyBuffering && stillStuck && !bufferGrew && !hasBufferAhead && now - lastSeekTimestampMs > 3_500L) {
+            latestOnBufferingStall(true)
         }
     }
 
     // Periodic 500ms ticker for smooth progress scrubber + Live detection + Up Next + 10s persistence
     LaunchedEffect(exoPlayer) {
-        onPlayerReady(exoPlayer)
+        latestOnPlayerReady(exoPlayer)
         var halfSecTicks = 0
         while (true) {
             delay(500L)
             runCatching {
                 val isMediaLive = exoPlayer.isCurrentMediaItemLive ||
                     (exoPlayer.isPlaying && exoPlayer.duration == C.TIME_UNSET)
-                if (isMediaLive) onLiveDetected(true)
+                if (isMediaLive) latestOnLiveDetected(true)
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration.coerceAtLeast(0L)
                 val buffered = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-                onPositionTick(pos, dur, buffered)
+                latestOnPositionTick(pos, dur, buffered)
                 halfSecTicks += 1
                 if (halfSecTicks >= 20 && exoPlayer.isPlaying && !isMediaLive) {
                     halfSecTicks = 0
-                    onProgressSnapshot(pos, dur)
+                    latestOnProgressSnapshot(pos, dur)
                 }
             }
         }
@@ -227,7 +349,7 @@ internal fun DirectExoPlayerSurface(
                         videoSize.height >= 700 -> "720p HD"
                         else -> "${videoSize.height}p"
                     }
-                    onResolutionDetected(label)
+                    latestOnResolutionDetected(label)
                 }
             }
 
@@ -243,39 +365,37 @@ internal fun DirectExoPlayerSurface(
 
             override fun onPlayerError(error: PlaybackException) {
                 isCurrentlyBuffering = false
-                onPlayingChanged(false)
-                onPlaybackError(error.message ?: "Playback error")
+                latestOnPlayingChanged(false)
+                latestOnPlaybackError(error.message ?: "Playback error")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     isCurrentlyBuffering = false
                     hasStartedPlaybackState = true
-                    if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
-                    if (exoPlayer.playWhenReady) onPlaybackLocked()
+                    if (exoPlayer.isCurrentMediaItemLive) latestOnLiveDetected(true)
+                    if (exoPlayer.playWhenReady) latestOnPlaybackLocked()
                 } else if (playbackState == Player.STATE_BUFFERING) {
+                    // Do NOT trigger instant failover on entering STATE_BUFFERING — brief
+                    // buffering during HLS startup or ABR adaptation is completely normal.
                     isCurrentlyBuffering = true
-                    val now = System.currentTimeMillis()
-                    if (hasStartedPlaybackState && exoPlayer.playWhenReady && now - lastSeekTimestampMs > 2_000L) {
-                        onBufferingStall(false)
-                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     isCurrentlyBuffering = false
-                    onPlayingChanged(false)
-                    onPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
+                    latestOnPlayingChanged(false)
+                    latestOnPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                onPlayingChanged(isPlaying)
+                latestOnPlayingChanged(isPlaying)
                 if (isPlaying) {
                     isCurrentlyBuffering = false
                     hasStartedPlaybackState = true
-                    if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
-                    onPlaybackLocked()
+                    if (exoPlayer.isCurrentMediaItemLive) latestOnLiveDetected(true)
+                    latestOnPlaybackLocked()
                 } else {
                     runCatching {
-                        onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                        latestOnProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
                     }
                 }
             }
@@ -283,10 +403,10 @@ internal fun DirectExoPlayerSurface(
         exoPlayer.addListener(listener)
 
         onDispose {
-            onPlayerReady(null)
-            onPlayingChanged(false)
+            latestOnPlayerReady(null)
+            latestOnPlayingChanged(false)
             runCatching {
-                onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                latestOnProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
             }
             runCatching { exoPlayer.removeListener(listener) }
             runCatching { exoPlayer.release() }
@@ -324,16 +444,26 @@ internal fun DirectExoPlayerSurface(
 /**
  * Stage 5: In-app ad-blocked & popup-blocked full-screen Sandboxed Embed WebView.
  * Blocks popups (setSupportMultipleWindows(false)), off-origin ad redirects, and ad network hosts.
+ * Tracks the requested URL in `view.tag` so recompositions (HUD fade, toast updates) NEVER reload
+ * an actively playing embed stream.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun SandboxedEmbedWebView(
     embedUrl: String,
     referer: String? = null,
+    onPageReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val latestOnPageReady by rememberUpdatedState(onPageReady)
     val allowedHost = remember(embedUrl) {
         runCatching { Uri.parse(embedUrl).host.orEmpty().lowercase() }.getOrDefault("")
+    }
+
+    // Fallback timeout so "Switching..." HUD clears even if an embed keeps background sockets open
+    LaunchedEffect(embedUrl) {
+        delay(3_500L)
+        latestOnPageReady()
     }
 
     AndroidView(
@@ -345,6 +475,11 @@ internal fun SandboxedEmbedWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     setBackgroundColor(android.graphics.Color.BLACK)
+                    runCatching {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(this, true)
+                    }
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -360,6 +495,11 @@ internal fun SandboxedEmbedWebView(
                     }
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            latestOnPageReady()
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?
@@ -390,6 +530,7 @@ internal fun SandboxedEmbedWebView(
                             return super.shouldInterceptRequest(view, request)
                         }
                     }
+                    tag = embedUrl
                     if (!referer.isNullOrBlank()) {
                         loadUrl(embedUrl, mapOf("Referer" to referer))
                     } else {
@@ -410,7 +551,8 @@ internal fun SandboxedEmbedWebView(
         update = { view ->
             val webView = view as? WebView ?: return@AndroidView
             runCatching {
-                if (webView.url != embedUrl && embedUrl.startsWith("http")) {
+                if (webView.tag != embedUrl && embedUrl.startsWith("http")) {
+                    webView.tag = embedUrl
                     if (!referer.isNullOrBlank()) {
                         webView.loadUrl(embedUrl, mapOf("Referer" to referer))
                     } else {

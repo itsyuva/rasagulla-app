@@ -330,6 +330,7 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     val emptySeasonIds: StateFlow<Set<String>> = _emptySeasonIds.asStateFlow()
 
     private var episodesLoadJob: Job? = null
+    private var loadOlderJob: Job? = null
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -589,6 +590,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectTvSource(provider: TvSourceProvider) {
         if (selectedTvSource.value == provider) return
         libraryStore.setSelectedTvSource(provider)
+        loadOlderJob?.cancel()
+        _isLoadingOlderEpisodes.value = false
         val show = _selectedShow.value
         if (show != null && !show.isCustom && !show.isMovie && !show.isLive) {
             _emptySeasonIds.value = emptySet()
@@ -1048,6 +1051,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openShow(showId: String) {
         episodesLoadJob?.cancel()
+        loadOlderJob?.cancel()
+        _isLoadingOlderEpisodes.value = false
         val customShow = libraryStore.getCustomShow(showId)
         if (customShow != null) {
             _selectedShow.value = customShow.toShow()
@@ -1112,6 +1117,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
                     _episodes.value = emptyList()
                     _nextPageUrl.value = null
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _episodesError.value = e.message ?: "Unable to fetch episodes"
             } finally {
@@ -1139,26 +1146,54 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun loadOlderEpisodes() {
         val show = _selectedShow.value ?: return
-        val pageUrl = _nextPageUrl.value ?: return
-        if (_isLoadingOlderEpisodes.value) return
+        val season = _selectedSeason.value
+        val pageUrl = _nextPageUrl.value?.trim().orEmpty()
+        if (pageUrl.isBlank() || _isLoadingOlderEpisodes.value) return
 
-        viewModelScope.launch {
+        val expectedShowId = show.id
+        val expectedSeasonId = season?.id
+        val expectedProvider = selectedTvSource.value
+
+        loadOlderJob?.cancel()
+        loadOlderJob = viewModelScope.launch {
             _isLoadingOlderEpisodes.value = true
             try {
-                val page = repository.fetchEpisodesPage(show, _selectedSeason.value, explicitPageUrl = pageUrl)
-                val existingUrls = _episodes.value.map { it.url }.toSet()
-                val merged = _episodes.value + page.episodes.filterNot { existingUrls.contains(it.url) }
-                _episodes.value = merged
-                _nextPageUrl.value = page.nextPageUrl
+                val page = repository.fetchEpisodesPage(
+                    show = show,
+                    season = season,
+                    explicitPageUrl = pageUrl,
+                    preferredProvider = expectedProvider
+                )
+                // Ignore stale pagination response if user switched show, season, or source mid-request
+                if (_selectedShow.value?.id != expectedShowId ||
+                    _selectedSeason.value?.id != expectedSeasonId ||
+                    selectedTvSource.value != expectedProvider
+                ) {
+                    return@launch
+                }
 
-                if (show.isCustom) {
+                val currentEpisodes = _episodes.value
+                val existingUrls = currentEpisodes.mapTo(HashSet(currentEpisodes.size)) { it.url }
+                val newUnique = page.episodes.filterNot { existingUrls.contains(it.url) }
+                val merged = if (newUnique.isNotEmpty()) currentEpisodes + newUnique else currentEpisodes
+                val resolvedNext = page.nextPageUrl
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals(pageUrl, ignoreCase = true) && newUnique.isNotEmpty() }
+
+                _episodes.value = merged
+                _nextPageUrl.value = resolvedNext
+
+                if (show.isCustom && newUnique.isNotEmpty()) {
                     libraryStore.getCustomShow(show.id)?.let { cShow ->
                         libraryStore.upsertCustomShow(
-                            cShow.copy(episodes = merged, nextPageUrl = page.nextPageUrl)
+                            cShow.copy(episodes = merged, nextPageUrl = resolvedNext)
                         )
                     }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (_: Exception) {
+                // Keep existing episodes intact on transient network failure
             } finally {
                 _isLoadingOlderEpisodes.value = false
             }
@@ -1167,6 +1202,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun loadEpisodes(show: Show, season: ShowSeason?, forceRefresh: Boolean) {
         episodesLoadJob?.cancel()
+        loadOlderJob?.cancel()
+        _isLoadingOlderEpisodes.value = false
         episodesLoadJob = viewModelScope.launch {
             _isLoadingEpisodes.value = true
             _episodesError.value = null
@@ -1188,6 +1225,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
                         _emptySeasonIds.value - season.id
                     }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _episodesError.value = e.message ?: "Unable to fetch episodes"
             } finally {

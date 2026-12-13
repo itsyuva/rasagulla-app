@@ -554,6 +554,42 @@ class RasagullaRepository {
             .take(45)
         if (query.length < 5) return@coroutineScope emptyList()
 
+        val stopWords = setOf(
+            "the", "and", "for", "with", "from", "watch", "online", "full", "episode",
+            "episodes", "tamil", "show", "tv", "vijay", "sun", "zee", "colors", "sony",
+            "season", "day", "part", "promo", "hd", "free", "latest", "today", "serial"
+        )
+        val requiredWords = query.lowercase()
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.length >= 3 && it !in stopWords && it.toIntOrNull() == null }
+            .distinct()
+            .take(3)
+        if (requiredWords.isEmpty()) return@coroutineScope emptyList()
+
+        val dayNum = Regex("""\bday\s*[-_]?(\d{1,3})\b""", RegexOption.IGNORE_CASE)
+            .find(episodeTitle)?.groupValues?.get(1)
+        val epNum = Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?(\d{1,4})\b""", RegexOption.IGNORE_CASE)
+            .find(episodeTitle)?.groupValues?.get(1)
+        val dateMatch = extractDateFromTitle(episodeTitle)
+
+        fun matchesStrictly(candidateTitle: String, candidateUrl: String): Boolean {
+            val hay = "$candidateTitle $candidateUrl".lowercase().replace("/", "-")
+            val minWords = if (requiredWords.size >= 2) 2 else 1
+            val matchedWords = requiredWords.count { hay.contains(it) }
+            if (matchedWords < minWords) return false
+            if (!dayNum.isNullOrBlank()) {
+                return Regex("""\bday\s*[-_]?0*$dayNum\b""").containsMatchIn(hay)
+            }
+            if (!epNum.isNullOrBlank()) {
+                return Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?0*$epNum\b""").containsMatchIn(hay)
+            }
+            if (dateMatch.isNotBlank()) {
+                return hay.contains(dateMatch.lowercase())
+            }
+            return true
+        }
+
         val encoded = URLEncoder.encode(query, "UTF-8")
         val portals = listOf(
             "https://tamilsiragu.com/?s=$encoded",
@@ -561,19 +597,24 @@ class RasagullaRepository {
             "https://arivumani.net/?s=$encoded"
         )
 
-        // Probe all 3 backup portals in parallel (~3x faster failover when primary misses)
+        // Probe all 3 backup portals in parallel, accepting ONLY strictly verified episode matches
         val results = portals.map { searchUrl ->
             async(Dispatchers.IO) {
                 val searchHtml = fetchHtml(searchUrl) ?: return@async emptyList<StreamSource>()
                 val doc = Jsoup.parse(searchHtml, searchUrl)
-                val firstPostUrl = doc.selectFirst("article h2 a, article h3 a, .entry-title a, .post-title a")
-                    ?.absUrl("href")
-                    ?.takeIf { it.startsWith("http") } ?: return@async emptyList<StreamSource>()
+                val matchingPostUrl = doc.select("article h2 a, article h3 a, .entry-title a, .post-title a")
+                    .asSequence()
+                    .mapNotNull { link ->
+                        val href = link.absUrl("href").trim()
+                        val text = link.attr("title").ifBlank { link.text() }.trim()
+                        if (href.startsWith("http") && matchesStrictly(text, href)) href else null
+                    }
+                    .firstOrNull() ?: return@async emptyList<StreamSource>()
 
-                val subResult = universalExtractor.resolveUniversalStreams(firstPostUrl)
+                val subResult = universalExtractor.resolveUniversalStreams(matchingPostUrl)
                 val direct = subResult.sources.filter { it.isDirectVideo }
                 if (direct.isNotEmpty()) {
-                    val host = hostName(firstPostUrl)
+                    val host = hostName(matchingPostUrl)
                     direct.map { it.copy(label = "${it.label} ($host)") }
                 } else {
                     emptyList()

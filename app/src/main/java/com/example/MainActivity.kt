@@ -62,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -427,10 +426,10 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                     ),
                                     modifier = Modifier
                                         .then(if (tabIdx == 0) Modifier.focusRequester(tvTopBarFocusRequester) else Modifier)
-                                        .focusProperties {
-                                            if (isHomeDest) {
-                                                down = homeEnsembleFocusRequester
-                                            }
+                                        .onPreviewKeyEvent { keyEvent ->
+                                            if (isHomeDest && keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                                                runCatching { homeEnsembleFocusRequester.requestFocus() }.isSuccess
+                                            } else false
                                         }
                                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                         .clickable { navigateTopLevel(tab.route) }
@@ -461,10 +460,10 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                 color = JuicyGlassSurface,
                                 border = BorderStroke(1.dp, JuicyGlassBorder),
                                 modifier = Modifier
-                                    .focusProperties {
-                                        if (isHomeDest) {
-                                            down = homeEnsembleFocusRequester
-                                        }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (isHomeDest && keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                                            runCatching { homeEnsembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
                                     }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .clickable { viewModel.openAddLinksDialog() }
@@ -494,10 +493,10 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                 color = JuicyGlassSurface,
                                 border = BorderStroke(1.dp, JuicyGlassBorder),
                                 modifier = Modifier
-                                    .focusProperties {
-                                        if (isHomeDest) {
-                                            down = homeEnsembleFocusRequester
-                                        }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (isHomeDest && keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                                            runCatching { homeEnsembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
                                     }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .clickable { viewModel.openSettingsDialog() }

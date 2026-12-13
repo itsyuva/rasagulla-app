@@ -65,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -311,7 +310,11 @@ fun HomeScreen(
                                 border = BorderStroke(1.dp, Color.White),
                                 modifier = Modifier
                                     .focusRequester(topBarFocusRequester)
-                                    .focusProperties { down = ensembleFocusRequester }
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                            runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .clickable { /* Already on Home */ }
                                     .testTag("nav_home")
@@ -340,7 +343,11 @@ fun HomeScreen(
                                 color = JuicyGlassSurface,
                                 border = BorderStroke(1.dp, JuicyGlassBorder),
                                 modifier = Modifier
-                                    .focusProperties { down = ensembleFocusRequester }
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                            runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenMovies)
                                     .testTag("nav_movies")
@@ -369,7 +376,11 @@ fun HomeScreen(
                                 color = JuicyGlassSurface,
                                 border = BorderStroke(1.dp, JuicyGlassBorder),
                                 modifier = Modifier
-                                    .focusProperties { down = ensembleFocusRequester }
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                            runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenSearch)
                                     .testTag("home_search_button")
@@ -398,7 +409,11 @@ fun HomeScreen(
                                 color = JuicyGlassSurface,
                                 border = BorderStroke(1.dp, JuicyGlassBorder),
                                 modifier = Modifier
-                                    .focusProperties { down = ensembleFocusRequester }
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                            runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenLibrary)
                                     .testTag("nav_library")
@@ -429,7 +444,11 @@ fun HomeScreen(
                             border = BorderStroke(1.dp, JuicyGlassBorder),
                             modifier = Modifier
                                 .then(if (!isTvWide) Modifier.focusRequester(topBarFocusRequester) else Modifier)
-                                .focusProperties { down = ensembleFocusRequester }
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                        runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                    } else false
+                                }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                 .clickable(onClick = { viewModel.openAddLinksDialog() })
                                 .testTag("home_add_links_button")
@@ -458,7 +477,11 @@ fun HomeScreen(
                                 onClick = onOpenSearch,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .focusProperties { down = ensembleFocusRequester }
+                                    .onPreviewKeyEvent { e ->
+                                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                            runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                        } else false
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .testTag("home_search_button")
                             ) {
@@ -474,7 +497,11 @@ fun HomeScreen(
                             onClick = { viewModel.openSettingsDialog() },
                             modifier = Modifier
                                 .size(48.dp)
-                                .focusProperties { down = ensembleFocusRequester }
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                        runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                                    } else false
+                                }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                 .testTag("home_settings_button")
                         ) {
@@ -540,10 +567,6 @@ fun HomeScreen(
                                 onRequestTmdb = { viewModel.requestTmdbArtworkForShow(showName) },
                                 modifier = Modifier
                                     .then(if (isFirst) Modifier.focusRequester(continueWatchingFocusRequester) else Modifier)
-                                    .focusProperties {
-                                        up = openShowFocusRequester
-                                        down = allShowsFocusRequester
-                                    }
                             )
                         }
                     }
@@ -572,10 +595,6 @@ fun HomeScreen(
                                         .width(248.dp)
                                         .then(if (isFirst) Modifier.focusRequester(allShowsFocusRequester) else Modifier)
                                         .then(if (cardRequester != null) Modifier.focusRequester(cardRequester) else Modifier)
-                                        .focusProperties {
-                                            up = if (watchHistory.isNotEmpty()) continueWatchingFocusRequester else openShowFocusRequester
-                                            down = moviesFocusRequester
-                                        }
                                         .tvFocusGlow(shape = RoundedCornerShape(16.dp))
                                         .focusable()
                                         .holdQuickPlayGesture(
@@ -727,7 +746,6 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(146.dp)
                                         .then(if (isFirstMovie) Modifier.focusRequester(moviesFocusRequester) else Modifier)
-                                        .focusProperties { up = allShowsFocusRequester }
                                 )
                             }
                         }
@@ -965,10 +983,6 @@ private fun StaggeredTwoRowEnsembleStage(
                 .align(if (isLandscapeOrTv) Alignment.BottomCenter else Alignment.BottomStart)
                 .offset(x = animatedPanX)
                 .focusRequester(ensembleFocusRequester)
-                .focusProperties {
-                    up = topBarFocusRequester
-                    down = openShowFocusRequester
-                }
                 .onFocusChanged { focusState ->
                     ensembleStageFocused = focusState.isFocused
                     if (focusState.isFocused) {
@@ -1346,10 +1360,6 @@ private fun HeroActionPills(
             modifier = Modifier
                 .height(48.dp)
                 .focusRequester(openShowFocusRequester)
-                .focusProperties {
-                    up = ensembleFocusRequester
-                    down = nextBelowHeroRequester
-                }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (keyEvent.key) {
@@ -1393,10 +1403,6 @@ private fun HeroActionPills(
                 border = BorderStroke(1.dp, JuicyGlassBorder),
                 modifier = Modifier
                     .height(48.dp)
-                    .focusProperties {
-                        up = ensembleFocusRequester
-                        down = nextBelowHeroRequester
-                    }
                     .onPreviewKeyEvent { keyEvent ->
                         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (keyEvent.key) {

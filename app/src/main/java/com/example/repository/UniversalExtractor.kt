@@ -726,10 +726,18 @@ class UniversalExtractor(
         }.getOrNull()
     }
 
+    private data class MirrorProbeResult(
+        val latencyMs: Long,
+        val httpCode: Int
+    ) {
+        val isReachable: Boolean get() = httpCode in 200..399 && latencyMs < Long.MAX_VALUE
+        val isDefinitivelyDead: Boolean get() = httpCode in listOf(403, 404, 410, 451)
+    }
+
     /**
-     * Fast 2.5s Range probe to measure mirror reachability and real CDN latency.
+     * Fast 2.5s Range probe to measure mirror reachability, HTTP status, and real CDN latency.
      */
-    private fun probeStreamLatencyMs(source: StreamSource): Long {
+    private fun probeStream(source: StreamSource): MirrorProbeResult {
         val start = System.nanoTime()
         return runCatching {
             val reqBuilder = Request.Builder()
@@ -744,43 +752,63 @@ class UniversalExtractor(
                 reqBuilder.header("Origin", it)
             }
             probeClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code in 200..399) {
+                val code = resp.code
+                if (code in 200..399) {
                     // Read a small sample so slow/throttled hosts accurately show higher latency
                     resp.body?.byteStream()?.use { stream ->
                         val buf = ByteArray(8192)
                         stream.read(buf)
                     }
-                    ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                    val elapsed = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                    MirrorProbeResult(elapsed, code)
                 } else {
-                    Long.MAX_VALUE
+                    MirrorProbeResult(Long.MAX_VALUE, code)
                 }
             }
-        }.getOrDefault(Long.MAX_VALUE)
+        }.getOrDefault(MirrorProbeResult(Long.MAX_VALUE, 0))
     }
 
     private suspend fun rankDirectStreamsBySpeed(sources: List<StreamSource>): List<StreamSource> {
         val directList = sources.filter { it.isDirectVideo }
         if (directList.size <= 1) return sources
         val toProbe = directList.take(5)
-        val latencies = coroutineScope {
+        val probeResults = coroutineScope {
             toProbe.map { src ->
                 async(Dispatchers.IO) {
-                    val ms = withTimeoutOrNull(MIRROR_PROBE_TIMEOUT_MS + 200L) {
-                        probeStreamLatencyMs(src)
-                    } ?: Long.MAX_VALUE
-                    src.url to ms
+                    val result = withTimeoutOrNull(MIRROR_PROBE_TIMEOUT_MS + 200L) {
+                        probeStream(src)
+                    } ?: MirrorProbeResult(Long.MAX_VALUE, 0)
+                    src.url to result
                 }
             }.awaitAll().toMap()
         }
-        val rankedDirect = directList.sortedWith(
+
+        val hasAnyReachable = directList.any { probeResults[it.url]?.isReachable == true }
+        val filteredDirect = if (hasAnyReachable) {
+            // Drop mirrors confirmed HTTP 403/404/410 so ExoPlayer never cycles into dead links
+            directList.filterNot { probeResults[it.url]?.isDefinitivelyDead == true }
+        } else {
+            directList
+        }
+
+        val rankedDirect = filteredDirect.sortedWith(
             compareBy<StreamSource> { TAMILGUN_PORTAL_PATTERN.containsMatchIn(it.url) }
-                .thenBy { (latencies[it.url] ?: Long.MAX_VALUE) == Long.MAX_VALUE }
+                .thenBy { probeResults[it.url]?.isReachable != true }
                 .thenBy {
-                    val raw = latencies[it.url] ?: Long.MAX_VALUE
-                    // Deprioritize chronically throttled dramiyos-cdn when a faster mirror (e.g. vcdnx) responded
-                    if (raw < Long.MAX_VALUE && it.url.contains("dramiyos-cdn.com", ignoreCase = true)) {
-                        raw + 1_500L
-                    } else raw
+                    val raw = probeResults[it.url]?.latencyMs ?: Long.MAX_VALUE
+                    if (raw == Long.MAX_VALUE) {
+                        Long.MAX_VALUE
+                    } else {
+                        val lower = it.url.lowercase()
+                        when {
+                            // Deprioritize chronically throttled dramiyos-cdn when a faster mirror responded
+                            lower.contains("dramiyos-cdn.com") -> raw + 1_500L
+                            // Slightly prefer higher-res unencrypted ABR CDNs (VibrantPulseLab / Vimeo / vcdnx)
+                            lower.contains("vibrantpulselab.com") || lower.contains("vcdnx.com") || lower.contains("vimeocdn.com") ->
+                                (raw - 250L).coerceAtLeast(1L)
+                            else -> raw
+                        }
+                    }
                 }
         ).mapIndexed { idx, src ->
             val role = when (idx) {
@@ -788,11 +816,11 @@ class UniversalExtractor(
                 1 -> PlayerEngineRole.BACKUP_PLYR
                 else -> PlayerEngineRole.MIRROR
             }
-            val ms = latencies[src.url]
+            val res = probeResults[src.url]
             val cleanLabel = src.label.replace(Regex("""\s*\(\d+ms\)$"""), "")
             src.copy(
                 role = role,
-                label = if (ms != null && ms < Long.MAX_VALUE) "$cleanLabel (${ms}ms)" else cleanLabel
+                label = if (res != null && res.isReachable) "$cleanLabel (${res.latencyMs}ms)" else cleanLabel
             )
         }
         val embedList = sources.filterNot { it.isDirectVideo }
@@ -1152,30 +1180,45 @@ class UniversalExtractor(
             val vimeoHtml = fetchText(playerUrl, referer = wrapperRef, origin = getOriginSafe(wrapperRef))
                 ?: fetchText(playerUrl, referer = "https://www.tamildhool.tech/", origin = "https://www.tamildhool.tech")
             if (!vimeoHtml.isNullOrBlank()) {
-                Regex("""https?:\\?/\\?/[^"'\s\\]+(?:playlist\.m3u8|avc_url[^"'\s\\]*)[^"'\s\\]*""")
-                    .findAll(vimeoHtml)
-                    .map { it.value.replace("\\/", "/").replace("sf=fmp4", "sf=ts") }
+                val unescapedVimeo = vimeoHtml
+                    .replace("\\u0026", "&")
+                    .replace("\\/", "/")
+                val avcUrls = Regex(""""avc_url"\s*:\s*"(https://[^"]+playlist\.m3u8[^"]*)"""")
+                    .findAll(unescapedVimeo)
+                    .map { it.groupValues[1].replace("sf=fmp4", "sf=ts") }
                     .distinct()
-                    .forEachIndexed { idx, u ->
-                        if (u.contains(".m3u8") || u.contains(".mp4")) {
-                            found.add(
-                                StreamSource(
-                                    label = "TamilDhool Vimeo HD ${idx + 1}",
-                                    url = u,
-                                    quality = "1080p",
-                                    isDirectVideo = true,
-                                    requestHeaders = mapOf(
-                                        "Referer" to "https://player.vimeo.com/",
-                                        "Origin" to "https://player.vimeo.com",
-                                        "User-Agent" to DESKTOP_USER_AGENT
-                                    ),
-                                    role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
-                                    engineLabel = "Vimeo HD",
-                                    extractionStage = "stage-2-embed-host"
-                                )
+                    .toList()
+                val rawPlaylistUrls = if (avcUrls.isNotEmpty()) {
+                    avcUrls
+                } else {
+                    Regex("""https://[^"'\s\\]+playlist\.m3u8[^"'\s\\]*""")
+                        .findAll(unescapedVimeo)
+                        .map { it.value.replace("sf=fmp4", "sf=ts") }
+                        .distinct()
+                        .toList()
+                }
+                val preferred = rawPlaylistUrls.filterNot { it.contains("skyfire.vimeocdn.com", ignoreCase = true) }
+                val finalVimeoUrls = (preferred.ifEmpty { rawPlaylistUrls }).take(3)
+                finalVimeoUrls.forEachIndexed { idx, u ->
+                    if (u.contains(".m3u8") || u.contains(".mp4")) {
+                        found.add(
+                            StreamSource(
+                                label = "TamilDhool Vimeo HD ${idx + 1}",
+                                url = u,
+                                quality = "1080p",
+                                isDirectVideo = true,
+                                requestHeaders = mapOf(
+                                    "Referer" to "https://player.vimeo.com/",
+                                    "Origin" to "https://player.vimeo.com",
+                                    "User-Agent" to DESKTOP_USER_AGENT
+                                ),
+                                role = if (idx == 0) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                                engineLabel = "Vimeo HD",
+                                extractionStage = "stage-2-embed-host"
                             )
-                        }
+                        )
                     }
+                }
             }
             if (found.isEmpty() && !vimeoId.isNullOrBlank()) {
                 // Domain-locked Vimeo video -> play cleanly in WebView with preserved ?h= privacy hash & Referer header
@@ -1337,36 +1380,71 @@ class UniversalExtractor(
             )
         }
 
-        // 2. VibrantPulseLab & TeamsToday
+        // 2. VibrantPulseLab & TeamsToday (verified paths + player.vibrantpulselab.com Referer)
+        val extraVimeoIds = linkedSetOf<String>()
         Regex("""media\.vibrantpulselab\.com/thumbs/([a-zA-Z0-9_\-]+)\.(?:webp|jpg|png)""").findAll(html).forEach { match ->
             val vid = match.groupValues[1]
             push(
                 StreamSource(
-                    label = "Alternative Player (Plyr HLS)",
-                    url = "https://media.vibrantpulselab.com/videos/$vid/playlist.m3u8",
-                    quality = "1080p HLS",
+                    label = "Alternative Player (VibrantPulse HD)",
+                    url = "https://media.vibrantpulselab.com/$vid/playlist.m3u8",
+                    quality = "720p HLS",
                     isDirectVideo = true,
                     role = if (streams.none { it.role == PlayerEngineRole.PRIMARY_JW }) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
                     engineLabel = "Plyr Player",
-                    requestHeaders = mapOf("Referer" to baseUrl, "Origin" to origin, "User-Agent" to DESKTOP_USER_AGENT),
+                    requestHeaders = mapOf(
+                        "Referer" to "https://player.vibrantpulselab.com/",
+                        "Origin" to "https://player.vibrantpulselab.com",
+                        "User-Agent" to DESKTOP_USER_AGENT
+                    ),
                     extractionStage = "stage-3-webpage"
                 )
             )
         }
-        Regex("""teamstoday\.com/\?video=([a-zA-Z0-9_\-]+)""").findAll(html).forEach { match ->
+        Regex("""teamstoday\.com/\?video=([a-zA-Z0-9_\-]+)(#vimeo)?""", RegexOption.IGNORE_CASE).findAll(html).forEach { match ->
             val vid = match.groupValues[1]
-            push(
-                StreamSource(
-                    label = "Alternative Player (TeamsToday HLS)",
-                    url = "https://media.vibrantpulselab.com/videos/$vid/playlist.m3u8",
-                    quality = "720p HLS",
-                    isDirectVideo = true,
-                    role = PlayerEngineRole.BACKUP_PLYR,
-                    engineLabel = "Plyr Player",
-                    requestHeaders = mapOf("Referer" to "https://teamstoday.com/", "User-Agent" to DESKTOP_USER_AGENT),
-                    extractionStage = "stage-3-webpage"
-                )
-            )
+            val isVimeoTag = match.groupValues[2].equals("#vimeo", ignoreCase = true) || Regex("""^\d{7,12}$""").matches(vid)
+            when {
+                isVimeoTag -> extraVimeoIds.add(vid)
+                vid.contains('-') -> {
+                    // BunnyCDN UUID (deduplicated against section 1)
+                    push(
+                        StreamSource(
+                            label = "Recommended Player (JW HLS)",
+                            url = "https://vz-8cf4325c-bc5.b-cdn.net/$vid/playlist.m3u8",
+                            quality = "1080p HLS",
+                            isDirectVideo = true,
+                            role = if (streams.none { it.role == PlayerEngineRole.PRIMARY_JW }) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                            engineLabel = "JW Player",
+                            requestHeaders = mapOf(
+                                "Referer" to "https://www.tamildhool.tech/",
+                                "Origin" to "https://www.tamildhool.tech",
+                                "User-Agent" to DESKTOP_USER_AGENT
+                            ),
+                            extractionStage = "stage-3-webpage"
+                        )
+                    )
+                }
+                else -> {
+                    // VibrantPulseLab alphanumeric/hex ID
+                    push(
+                        StreamSource(
+                            label = "Alternative Player (VibrantPulse HD)",
+                            url = "https://media.vibrantpulselab.com/$vid/playlist.m3u8",
+                            quality = "720p HLS",
+                            isDirectVideo = true,
+                            role = if (streams.none { it.role == PlayerEngineRole.PRIMARY_JW }) PlayerEngineRole.PRIMARY_JW else PlayerEngineRole.BACKUP_PLYR,
+                            engineLabel = "Plyr Player",
+                            requestHeaders = mapOf(
+                                "Referer" to "https://player.vibrantpulselab.com/",
+                                "Origin" to "https://player.vibrantpulselab.com",
+                                "User-Agent" to DESKTOP_USER_AGENT
+                            ),
+                            extractionStage = "stage-3-webpage"
+                        )
+                    )
+                }
+            }
         }
 
         // 3. og:video & JSON-LD VideoObject contentUrl/embedUrl
@@ -1440,6 +1518,10 @@ class UniversalExtractor(
                     val wrapperUrl = m.value.replace("&amp;", "&").trim()
                     if (wrapperUrl != baseUrl) embedUrls.add(wrapperUrl)
                 }
+
+            extraVimeoIds.forEach { vidId ->
+                embedUrls.add("https://player.vimeo.com/video/$vidId")
+            }
 
             // If current page itself is a ?video_id= wrapper and has no iframe yet, synthesize Vimeo fallback
             if (isCloakedVideoWrapperUrl(baseUrl) && embedUrls.isEmpty()) {
