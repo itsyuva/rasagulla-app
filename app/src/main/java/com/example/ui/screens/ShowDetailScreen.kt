@@ -69,15 +69,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.Episode
+import com.example.model.PlaybackUxHelpers
 import com.example.model.Show
 import com.example.model.ShowSeason
 import com.example.model.TvSourceProvider
 import com.example.ui.components.EpisodeSkeletonRow
 import com.example.ui.components.LivePulseBadge
+import com.example.ui.components.NewEpisodeBadge
 import com.example.ui.components.QualityBadge
 import com.example.ui.components.RasagullaThumbnail
+import com.example.ui.components.TvEpisodeShimmerCard
 import com.example.ui.components.WatchedEmeraldDot
 import com.example.ui.components.tvFocusGlow
+import com.example.ui.components.tvRailCenterOnFocus
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
 import com.example.ui.theme.LiveEmerald
@@ -133,17 +137,24 @@ fun ShowDetailScreen(
             h.episodeUrl to ratio
         }
     }
-    val resumeEpisode = remember(episodes, progressByUrl) {
-        episodes.firstOrNull { ep ->
-            val ratio = progressByUrl[ep.url] ?: 0f
-            ratio in 0.03f..0.95f
-        }
+    val primarySelection = remember(episodes, progressByUrl, watchedUrls, currentShow.isLive) {
+        PlaybackUxHelpers.selectPrimaryEpisode(
+            episodes = episodes,
+            progressByUrl = progressByUrl,
+            watchedUrls = watchedUrls,
+            isLiveShow = currentShow.isLive
+        )
     }
-    val primaryEpisode = resumeEpisode ?: episodes.firstOrNull()
-    val primaryPlayLabel = when {
-        currentShow.isLive -> stringResource(R.string.watch_live_now)
-        resumeEpisode != null -> "Resume"
-        else -> "Play Latest"
+    val primaryEpisode = primarySelection.episode
+    val primaryPlayLabel = if (currentShow.isLive) {
+        stringResource(R.string.watch_live_now)
+    } else {
+        primarySelection.actionLabel
+    }
+
+    // Background stream warmup for the primary CTA episode so pressing Play is near-instant
+    LaunchedEffect(primaryEpisode?.url) {
+        viewModel.warmUpEpisodeStream(primaryEpisode)
     }
 
     BoxWithConstraints(
@@ -183,6 +194,7 @@ fun ShowDetailScreen(
                 onSelectSeason = { viewModel.selectSeason(it) },
                 onSelectTvSource = { viewModel.selectTvSource(it) },
                 onPlayEpisode = onPlayEpisode,
+                onFocusEpisode = { viewModel.warmUpEpisodeStream(it) },
                 onLoadOlder = { viewModel.loadOlderEpisodes() },
                 onRequestTmdb = { viewModel.requestTmdbArtworkForShow(currentShow.title) }
             )
@@ -248,6 +260,7 @@ private fun NetflixTvShowDetailLayout(
     onSelectSeason: (ShowSeason) -> Unit,
     onSelectTvSource: (TvSourceProvider) -> Unit,
     onPlayEpisode: (Episode) -> Unit,
+    onFocusEpisode: (Episode) -> Unit,
     onLoadOlder: () -> Unit,
     onRequestTmdb: () -> Unit
 ) {
@@ -599,13 +612,7 @@ private fun NetflixTvShowDetailLayout(
                     isLoading -> {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             items(5) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(228.dp)
-                                        .height(176.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(JuicyGlassSurface)
-                                )
+                                TvEpisodeShimmerCard()
                             }
                         }
                     }
@@ -657,16 +664,23 @@ private fun NetflixTvShowDetailLayout(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(vertical = 6.dp)
                         ) {
-                            itemsIndexed(episodes, key = { idx, ep -> "${ep.url}#$idx" }) { _, episode ->
+                            itemsIndexed(episodes, key = { idx, ep -> "${ep.url}#$idx" }) { idx, episode ->
+                                val isWatched = watchedUrls.contains(episode.url)
                                 TvEpisodeRailCard(
                                     episode = episode,
                                     showChannel = currentShow.channel,
                                     tmdbBackdropUrl = showTmdbUrl,
                                     fallbackPosterUrl = currentShow.posterUrl,
-                                    isWatched = watchedUrls.contains(episode.url),
+                                    isWatched = isWatched,
+                                    isNewUnwatched = idx == 0 && !isWatched && !episode.isLive,
                                     progressRatio = progressByUrl[episode.url] ?: 0f,
                                     onRequestTmdb = onRequestTmdb,
-                                    onClick = { onPlayEpisode(episode) }
+                                    onClick = { onPlayEpisode(episode) },
+                                    modifier = Modifier.tvRailCenterOnFocus(
+                                        listState = episodeRailState,
+                                        index = idx,
+                                        onFocused = { onFocusEpisode(episode) }
+                                    )
                                 )
                             }
 
@@ -731,6 +745,7 @@ private fun TvEpisodeRailCard(
     tmdbBackdropUrl: String,
     fallbackPosterUrl: String,
     isWatched: Boolean,
+    isNewUnwatched: Boolean = false,
     progressRatio: Float,
     onRequestTmdb: () -> Unit,
     onClick: () -> Unit,
@@ -798,20 +813,30 @@ private fun TvEpisodeRailCard(
                     ) {
                         LivePulseBadge(label = "LIVE")
                     }
-                } else if (episode.dateLabel.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color.Black.copy(alpha = 0.72f),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            text = episode.dateLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                } else {
+                    if (isNewUnwatched) {
+                        NewEpisodeBadge(
+                            label = "NEW",
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
                         )
+                    }
+                    if (episode.dateLabel.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = episode.dateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
                 if (progressRatio > 0.02f) {
@@ -1171,14 +1196,16 @@ private fun MobilePortraitShowDetailLayout(
                 }
             }
         } else {
-            itemsIndexed(episodes, key = { idx, ep -> "${ep.url}#$idx" }) { _, episode ->
+            itemsIndexed(episodes, key = { idx, ep -> "${ep.url}#$idx" }) { idx, episode ->
+                val isWatched = watchedUrls.contains(episode.url)
                 EpisodeListRow(
                     episode = episode,
                     showChannel = currentShow.channel,
                     tmdbBackdropUrl = showTmdbUrl,
                     fallbackPosterUrl = currentShow.posterUrl,
                     onRequestTmdb = onRequestTmdb,
-                    isWatched = watchedUrls.contains(episode.url),
+                    isWatched = isWatched,
+                    isNewUnwatched = idx == 0 && !isWatched && !episode.isLive,
                     progressRatio = progressByUrl[episode.url] ?: 0f,
                     onClick = { onPlayEpisode(episode) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
@@ -1227,6 +1254,7 @@ private fun EpisodeListRow(
     fallbackPosterUrl: String,
     onRequestTmdb: () -> Unit,
     isWatched: Boolean,
+    isNewUnwatched: Boolean = false,
     progressRatio: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1310,12 +1338,17 @@ private fun EpisodeListRow(
                 ) {
                     if (episode.isLive) {
                         LivePulseBadge(label = "LIVE")
-                    } else if (episode.dateLabel.isNotBlank()) {
-                        Text(
-                            text = episode.dateLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
+                    } else {
+                        if (isNewUnwatched) {
+                            NewEpisodeBadge(label = "NEW")
+                        }
+                        if (episode.dateLabel.isNotBlank()) {
+                            Text(
+                                text = episode.dateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
                     }
                     if (isWatched) {
                         WatchedEmeraldDot()

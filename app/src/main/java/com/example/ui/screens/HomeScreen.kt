@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +79,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -87,16 +91,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.ClusterNode
 import com.example.model.Episode
 import com.example.model.Show
 import com.example.model.WatchHistoryItem
+import com.example.ui.components.CatchUpEpisodeCard
 import com.example.ui.components.ContinueWatchingCard
 import com.example.ui.components.HoldQuickPlayController
 import com.example.ui.components.HoldQuickPlayRingOverlay
 import com.example.ui.components.LivePulseBadge
 import com.example.ui.components.MoviePosterCard
+import com.example.ui.components.MoviePosterShimmerCard
 import com.example.ui.components.NewEpisodePulseDot
 import com.example.ui.components.ShowCard
 import com.example.ui.components.SpriteLoop
@@ -105,6 +112,7 @@ import com.example.ui.components.holdQuickPlayGesture
 import com.example.ui.components.performRasagullaHaptic
 import com.example.ui.components.rememberHoldQuickPlayController
 import com.example.ui.components.tvFocusGlow
+import com.example.ui.components.tvRailCenterOnFocus
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
 import com.example.viewmodel.RasagullaViewModel
@@ -136,6 +144,8 @@ fun HomeScreen(
     val showYuvaEasterEgg by viewModel.showYuvaEasterEgg.collectAsStateWithLifecycle()
     val hasCompletedHoldOk by viewModel.hasCompletedHoldOk.collectAsStateWithLifecycle()
     val freshShowIds by viewModel.freshEpisodeShowIds.collectAsStateWithLifecycle()
+    val newEpisodeCatchUps by viewModel.newEpisodeCatchUps.collectAsStateWithLifecycle()
+    val latestEpisodeByShow by viewModel.latestEpisodeByShow.collectAsStateWithLifecycle()
     val tmdbArtworkMap by viewModel.tmdbArtworkByShow.collectAsStateWithLifecycle()
     val lastHomeFocusKey by viewModel.lastHomeFocusKey.collectAsStateWithLifecycle()
 
@@ -143,15 +153,44 @@ fun HomeScreen(
     val liveShow = shows.firstOrNull { it.isLive }
     val regularShows = shows.filterNot { it.isLive }
 
+    val activeNode = viewModel.clusterNodes.getOrElse(focusedClusterIndex) { viewModel.clusterNodes.first() }
+    val activeShow = activeNode.targetShowId?.let { id -> shows.firstOrNull { it.id == id } }
+    val activeLatestEpisode = activeNode.targetShowId?.let { latestEpisodeByShow[it] }
+    val activeResumeItem = remember(watchHistory, activeNode) {
+        if (activeNode.isMovieCatalog || activeNode.isCustomLibraryNode) {
+            null
+        } else {
+            watchHistory.firstOrNull { item ->
+                !item.isCompleted &&
+                    item.positionMs >= 5_000L &&
+                    item.showTitle.equals(activeNode.title, ignoreCase = true)
+            }
+        }
+    }
+    val activeBackdropUrl = remember(activeNode, activeShow, activeLatestEpisode, tmdbArtworkMap) {
+        val tmdbArt = tmdbArtworkMap[viewModel.tmdbCacheKey(activeNode.title)]
+        listOfNotNull(
+            tmdbArt?.backdropUrl?.takeIf { it.isNotBlank() },
+            activeShow?.posterUrl?.takeIf { it.isNotBlank() },
+            activeLatestEpisode?.thumbnailUrl?.takeIf { it.isNotBlank() },
+            tmdbArt?.posterUrl?.takeIf { it.isNotBlank() }
+        ).firstOrNull().orEmpty()
+    }
+
     val holdController = rememberHoldQuickPlayController()
     var pulsingClusterIdx by remember { mutableIntStateOf(-1) }
     var previousFocusedIndex by remember { mutableIntStateOf(focusedClusterIndex) }
 
-    // 10ms tactile micro-haptic pulse on character switch
+    // 10ms tactile micro-haptic pulse + TMDB hero backdrop request + background stream warmup on focus
     LaunchedEffect(focusedClusterIndex) {
         if (focusedClusterIndex != previousFocusedIndex) {
             previousFocusedIndex = focusedClusterIndex
             performRasagullaHaptic(context, 10L)
+        }
+        val focusedNode = viewModel.clusterNodes.getOrElse(focusedClusterIndex) { viewModel.clusterNodes.first() }
+        if (!focusedNode.isCustomLibraryNode && !focusedNode.isMovieCatalog) {
+            viewModel.requestTmdbArtworkForShow(focusedNode.title)
+            viewModel.warmUpShowStream(focusedNode.targetShowId)
         }
     }
 
@@ -204,17 +243,26 @@ fun HomeScreen(
         val verticalScrollState = rememberScrollState()
         val coroutineScope = rememberCoroutineScope()
 
-        // Deterministic 6-Zone Vertical Focus Chain (Top Bar -> Ensemble -> Hero Actions -> Continue -> All Shows -> Movies)
+        // Deterministic Vertical Focus Chain (Top Bar -> Ensemble -> Hero Actions -> Catch-Up -> Continue -> All Shows -> Movies)
         val topBarFocusRequester = externalTopBarFocusRequester ?: remember { FocusRequester() }
         val ensembleFocusRequester = externalEnsembleFocusRequester ?: remember { FocusRequester() }
         val openShowFocusRequester = remember { FocusRequester() }
+        val catchUpFocusRequester = remember { FocusRequester() }
         val continueWatchingFocusRequester = remember { FocusRequester() }
         val allShowsFocusRequester = remember { FocusRequester() }
         val moviesFocusRequester = remember { FocusRequester() }
         val showCardFocusRequesters = remember(regularShows) {
             regularShows.associate { it.id to FocusRequester() }
         }
-        val nextBelowHeroRequester = if (watchHistory.isNotEmpty()) continueWatchingFocusRequester else allShowsFocusRequester
+        val catchUpListState = rememberLazyListState()
+        val continueListState = rememberLazyListState()
+        val allShowsListState = rememberLazyListState()
+        val moviesListState = rememberLazyListState()
+        val nextBelowHeroRequester = when {
+            newEpisodeCatchUps.isNotEmpty() -> catchUpFocusRequester
+            watchHistory.isNotEmpty() -> continueWatchingFocusRequester
+            else -> allShowsFocusRequester
+        }
         var anyHomeChildFocused by remember { mutableStateOf(false) }
 
         // Restore exact focus to the character or show card when returning from Show Detail or Player
@@ -515,13 +563,16 @@ fun HomeScreen(
                 }
             }
 
-            // ZONE 2 & ZONE 3: STAGGERED 2-ROW ENSEMBLE STAGE + HERO ACTION ROW (ZERO FOCUS TRAPS)
+            // ZONE 2 & ZONE 3: STAGGERED 2-ROW ENSEMBLE STAGE + DYNAMIC BACKDROP + HERO ACTION ROW
             StaggeredTwoRowEnsembleStage(
                 nodes = viewModel.clusterNodes,
                 focusedIndex = focusedClusterIndex,
                 pulsingIndex = pulsingClusterIdx,
                 holdController = holdController,
                 liveShow = liveShow,
+                activeBackdropUrl = activeBackdropUrl,
+                activeLatestEpisode = activeLatestEpisode,
+                activeResumeItem = activeResumeItem,
                 safeHorizontal = safeHorizontal,
                 viewportWidth = viewportWidth,
                 viewportHeight = viewportHeight,
@@ -539,8 +590,46 @@ fun HomeScreen(
                 onFocusNode = { viewModel.selectClusterNode(it) },
                 onOpenNode = { openClusterNormally(it) },
                 onQuickPlayNode = { triggerClusterQuickPlay(it) },
+                onResumeActive = { activeResumeItem?.let(onResumeHistory) },
                 onWatchLive = { liveShow?.let(onPlayLive) }
             )
+
+            // ZONE 3.5: New Episodes Catch-Up Horizontal Rail (shows fresh today & unwatched followed shows)
+            if (newEpisodeCatchUps.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(
+                        title = "New Episodes • Catch Up",
+                        modifier = Modifier.padding(horizontal = safeHorizontal)
+                    )
+                    LazyRow(
+                        state = catchUpListState,
+                        contentPadding = PaddingValues(horizontal = safeHorizontal),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(
+                            newEpisodeCatchUps,
+                            key = { idx, item -> "catchup_${item.episode.url}#$idx" }
+                        ) { idx, item ->
+                            val tmdbKey = viewModel.tmdbCacheKey(item.show.title)
+                            val tmdbArt = tmdbArtworkMap[tmdbKey]
+                            val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
+                            CatchUpEpisodeCard(
+                                item = item,
+                                onPlay = { onPlayEpisode(item.episode) },
+                                tmdbArtworkUrl = tmdbUrl,
+                                onRequestTmdb = { viewModel.requestTmdbArtworkForShow(item.show.title) },
+                                modifier = Modifier
+                                    .then(if (idx == 0) Modifier.focusRequester(catchUpFocusRequester) else Modifier)
+                                    .tvRailCenterOnFocus(
+                                        listState = catchUpListState,
+                                        index = idx,
+                                        onFocused = { viewModel.warmUpEpisodeStream(item.episode) }
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
 
             // ZONE 4: Continue Watching Horizontal Card Rail (automatically skipped when empty)
             if (watchHistory.isNotEmpty()) {
@@ -550,6 +639,7 @@ fun HomeScreen(
                         modifier = Modifier.padding(horizontal = safeHorizontal)
                     )
                     LazyRow(
+                        state = continueListState,
                         contentPadding = PaddingValues(horizontal = safeHorizontal),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -567,6 +657,21 @@ fun HomeScreen(
                                 onRequestTmdb = { viewModel.requestTmdbArtworkForShow(showName) },
                                 modifier = Modifier
                                     .then(if (isFirst) Modifier.focusRequester(continueWatchingFocusRequester) else Modifier)
+                                    .tvRailCenterOnFocus(
+                                        listState = continueListState,
+                                        index = idx,
+                                        onFocused = {
+                                            viewModel.warmUpEpisodeStream(
+                                                Episode(
+                                                    id = item.id,
+                                                    title = item.title,
+                                                    url = item.episodeUrl,
+                                                    thumbnailUrl = item.thumbnailUrl,
+                                                    showTitle = item.showTitle
+                                                )
+                                            )
+                                        }
+                                    )
                             )
                         }
                     }
@@ -581,6 +686,7 @@ fun HomeScreen(
                 )
                 if (isLandscapeOrTv) {
                         LazyRow(
+                            state = allShowsListState,
                             contentPadding = PaddingValues(horizontal = safeHorizontal),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -595,6 +701,11 @@ fun HomeScreen(
                                         .width(248.dp)
                                         .then(if (isFirst) Modifier.focusRequester(allShowsFocusRequester) else Modifier)
                                         .then(if (cardRequester != null) Modifier.focusRequester(cardRequester) else Modifier)
+                                        .tvRailCenterOnFocus(
+                                            listState = allShowsListState,
+                                            index = idx,
+                                            onFocused = { viewModel.warmUpShowStream(show.id) }
+                                        )
                                         .tvFocusGlow(shape = RoundedCornerShape(16.dp))
                                         .focusable()
                                         .holdQuickPlayGesture(
@@ -623,6 +734,7 @@ fun HomeScreen(
                                         tmdbArtworkUrl = tmdbUrl,
                                         onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
                                         enableOwnFocusAndClick = false,
+                                        hasNewEpisode = freshShowIds.contains(show.id),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -683,6 +795,7 @@ fun HomeScreen(
                                                     tmdbArtworkUrl = tmdbUrl,
                                                     onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
                                                     enableOwnFocusAndClick = false,
+                                                    hasNewEpisode = freshShowIds.contains(show.id),
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
                                             }
@@ -723,16 +836,19 @@ fun HomeScreen(
                     }
 
                     if (isLoadingMovies && featuredMovies.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                            contentAlignment = Alignment.Center
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = safeHorizontal),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            items(6) {
+                                MoviePosterShimmerCard(
+                                    modifier = Modifier.width(146.dp)
+                                )
+                            }
                         }
                     } else {
                         LazyRow(
+                            state = moviesListState,
                             contentPadding = PaddingValues(horizontal = safeHorizontal),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -746,6 +862,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(146.dp)
                                         .then(if (isFirstMovie) Modifier.focusRequester(moviesFocusRequester) else Modifier)
+                                        .tvRailCenterOnFocus(
+                                            listState = moviesListState,
+                                            index = idx
+                                        )
                                 )
                             }
                         }
@@ -804,6 +924,9 @@ private fun StaggeredTwoRowEnsembleStage(
     pulsingIndex: Int,
     holdController: HoldQuickPlayController,
     liveShow: Show?,
+    activeBackdropUrl: String,
+    activeLatestEpisode: Episode?,
+    activeResumeItem: WatchHistoryItem?,
     safeHorizontal: Dp,
     viewportWidth: Dp,
     viewportHeight: Dp,
@@ -819,6 +942,7 @@ private fun StaggeredTwoRowEnsembleStage(
     onFocusNode: (Int) -> Unit,
     onOpenNode: (ClusterNode) -> Unit,
     onQuickPlayNode: (ClusterNode) -> Unit,
+    onResumeActive: () -> Unit,
     onWatchLive: () -> Unit
 ) {
     val activeNode = nodes.getOrElse(focusedIndex) { nodes.first() }
@@ -926,6 +1050,57 @@ private fun StaggeredTwoRowEnsembleStage(
             }
             .testTag("anime_cluster_row")
     ) {
+        // Dynamic Full-Bleed Hero Backdrop (smooth 450ms crossfade + cinematic OLED vignettes)
+        Crossfade(
+            targetState = activeBackdropUrl,
+            animationSpec = tween(durationMillis = 450),
+            label = "hero_dynamic_backdrop",
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("hero_dynamic_backdrop")
+        ) { backdropUrl ->
+            if (backdropUrl.isNotBlank()) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = backdropUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (isLandscapeOrTv) 0.34f else 0.26f)
+                    )
+                    // Horizontal & vertical OLED vignettes keep ensemble sprites and typography razor-sharp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.86f),
+                                        Color.Black.copy(alpha = 0.35f),
+                                        Color.Black.copy(alpha = 0.35f),
+                                        Color.Black.copy(alpha = 0.86f)
+                                    )
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.72f),
+                                        Color.Black.copy(alpha = 0.24f),
+                                        Color.Black.copy(alpha = 0.92f)
+                                    )
+                                )
+                            )
+                    )
+                }
+            }
+        }
+
         // Subtle Ambient OLED Stage Wash (Max 9% opacity so it never bleeds over neighboring characters)
         Canvas(
             modifier = Modifier
@@ -1217,6 +1392,21 @@ private fun StaggeredTwoRowEnsembleStage(
                                     }
                                 }
                             }
+                            if (activeLatestEpisode != null && activeLatestEpisode.dateLabel.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0x99101320),
+                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
+                                ) {
+                                    Text(
+                                        text = "Latest · ${activeLatestEpisode.dateLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.86f),
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (showHoldOkHint) {
                                 Text(
                                     text = "· Hold OK 1.2s Quick-Play",
@@ -1238,12 +1428,14 @@ private fun StaggeredTwoRowEnsembleStage(
                     HeroActionPills(
                         activeNode = activeNode,
                         liveShow = liveShow,
+                        activeResumeItem = activeResumeItem,
                         holdController = holdController,
                         ensembleFocusRequester = ensembleFocusRequester,
                         openShowFocusRequester = openShowFocusRequester,
                         nextBelowHeroRequester = nextBelowHeroRequester,
                         onOpenNode = onOpenNode,
                         onQuickPlayNode = onQuickPlayNode,
+                        onResumeActive = onResumeActive,
                         onWatchLive = onWatchLive
                     )
                 }
@@ -1275,12 +1467,14 @@ private fun StaggeredTwoRowEnsembleStage(
                     HeroActionPills(
                         activeNode = activeNode,
                         liveShow = liveShow,
+                        activeResumeItem = activeResumeItem,
                         holdController = holdController,
                         ensembleFocusRequester = ensembleFocusRequester,
                         openShowFocusRequester = openShowFocusRequester,
                         nextBelowHeroRequester = nextBelowHeroRequester,
                         onOpenNode = onOpenNode,
                         onQuickPlayNode = onQuickPlayNode,
+                        onResumeActive = onResumeActive,
                         onWatchLive = onWatchLive
                     )
                 }
@@ -1336,12 +1530,14 @@ private fun StaggeredTwoRowEnsembleStage(
 private fun HeroActionPills(
     activeNode: ClusterNode,
     liveShow: Show?,
+    activeResumeItem: WatchHistoryItem?,
     holdController: HoldQuickPlayController,
     ensembleFocusRequester: FocusRequester,
     openShowFocusRequester: FocusRequester,
     nextBelowHeroRequester: FocusRequester,
     onOpenNode: (ClusterNode) -> Unit,
     onQuickPlayNode: (ClusterNode) -> Unit,
+    onResumeActive: () -> Unit,
     onWatchLive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1394,6 +1590,56 @@ private fun HeroActionPills(
                 },
                 style = MaterialTheme.typography.labelLarge
             )
+        }
+
+        if (!activeNode.isCustomLibraryNode && !activeNode.isMovieCatalog) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = JuicyGlassSurface,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                modifier = Modifier
+                    .height(48.dp)
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (keyEvent.key) {
+                            Key.DirectionUp -> {
+                                runCatching { ensembleFocusRequester.requestFocus() }.isSuccess
+                            }
+                            Key.DirectionDown -> {
+                                runCatching { nextBelowHeroRequester.requestFocus() }.isSuccess
+                            }
+                            else -> false
+                        }
+                    }
+                    .tvFocusGlow(shape = RoundedCornerShape(14.dp))
+                    .clickable {
+                        if (activeResumeItem != null) {
+                            onResumeActive()
+                        } else {
+                            onQuickPlayNode(activeNode)
+                        }
+                    }
+                    .testTag("hero_instant_play_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (activeResumeItem != null) "Resume" else "Play Latest",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         if (liveShow != null) {

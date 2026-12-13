@@ -45,6 +45,7 @@ import com.example.R
 import com.example.model.MovieCategory
 import com.example.model.Show
 import com.example.ui.components.MoviePosterCard
+import com.example.ui.components.MoviePosterShimmerCard
 import com.example.ui.components.tvFocusGlow
 import com.example.viewmodel.RasagullaViewModel
 
@@ -139,20 +140,25 @@ fun MoviesScreen(
             }
         }
 
-        if (isLoading && movies.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val columns = when {
+                maxWidth >= 900.dp -> 5
+                maxWidth >= 600.dp -> 3
+                else -> 2
             }
-        } else {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val columns = when {
-                    maxWidth >= 900.dp -> 5
-                    maxWidth >= 600.dp -> 3
-                    else -> 2
+            if (isLoading && movies.isEmpty()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(columns * 3) {
+                        MoviePosterShimmerCard()
+                    }
                 }
+            } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),

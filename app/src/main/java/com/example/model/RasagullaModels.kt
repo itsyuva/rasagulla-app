@@ -289,3 +289,156 @@ data class OtaUiState(
     val latestRelease: OtaReleaseInfo? = null,
     val dismissedVersion: String = ""
 )
+
+data class CatchUpEpisodeItem(
+    val show: Show,
+    val episode: Episode,
+    val isFromToday: Boolean,
+    val reasonLabel: String
+)
+
+data class PrimaryEpisodeSelection(
+    val episode: Episode?,
+    val actionLabel: String,
+    val isUnwatchedHighlight: Boolean
+)
+
+object PlaybackUxHelpers {
+    private val LATENCY_REGEX = Regex("\\((\\d+)\\s*ms\\)", RegexOption.IGNORE_CASE)
+    private val QUALITY_REGEX = Regex("\\b(2160p|1080p|720p|480p|360p|4K)\\b", RegexOption.IGNORE_CASE)
+    private val DOMAIN_OR_URL_REGEX = Regex(
+        "(https?://\\S+|\\b[a-z0-9-]+\\.(?:net|com|xyz|org|io|tv|in|me|site|online|green|live)\\b)",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun selectPrimaryEpisode(
+        episodes: List<Episode>,
+        progressByUrl: Map<String, Float>,
+        watchedUrls: Set<String>,
+        isLiveShow: Boolean
+    ): PrimaryEpisodeSelection {
+        if (episodes.isEmpty()) {
+            return PrimaryEpisodeSelection(
+                episode = null,
+                actionLabel = if (isLiveShow) "Watch Live Now" else "Play Latest",
+                isUnwatchedHighlight = false
+            )
+        }
+        if (isLiveShow) {
+            return PrimaryEpisodeSelection(
+                episode = episodes.first(),
+                actionLabel = "Watch Live Now",
+                isUnwatchedHighlight = false
+            )
+        }
+
+        val inProgress = episodes.firstOrNull { ep ->
+            val progress = progressByUrl[ep.url] ?: 0f
+            ep.url !in watchedUrls && progress in 0.03f..0.949f
+        }
+        if (inProgress != null) {
+            return PrimaryEpisodeSelection(
+                episode = inProgress,
+                actionLabel = "Resume",
+                isUnwatchedHighlight = false
+            )
+        }
+
+        val hasWatchedAnyInShow = episodes.any { it.url in watchedUrls }
+        val newestUnwatched = episodes.firstOrNull { it.url !in watchedUrls }
+        if (hasWatchedAnyInShow && newestUnwatched != null) {
+            return PrimaryEpisodeSelection(
+                episode = newestUnwatched,
+                actionLabel = "Play Latest Unwatched",
+                isUnwatchedHighlight = true
+            )
+        }
+
+        val latest = episodes.first()
+        return PrimaryEpisodeSelection(
+            episode = latest,
+            actionLabel = "Play Latest",
+            isUnwatchedHighlight = latest.url !in watchedUrls
+        )
+    }
+
+    fun shouldPreloadNextEpisode(positionMs: Long, durationMs: Long): Boolean {
+        if (durationMs <= 30_000L || positionMs <= 0L || positionMs >= durationMs) return false
+        val progressRatio = positionMs.toDouble() / durationMs.toDouble()
+        val remainingMs = durationMs - positionMs
+        return progressRatio >= 0.85 || remainingMs in 1L..120_000L
+    }
+
+    fun extractQualityTag(source: StreamSource): String {
+        if (!source.isDirectVideo) return "Web"
+        if (source.isLive) return "LIVE"
+        val qMatch = QUALITY_REGEX.find(source.quality) ?: QUALITY_REGEX.find(source.label)
+        if (qMatch != null) return qMatch.groupValues[1].uppercase().replace("P", "p")
+        val normalized = source.quality.trim().uppercase()
+        return when {
+            normalized.contains("FHD") || normalized.contains("1080") -> "1080p"
+            normalized.contains("720") -> "720p"
+            normalized.contains("480") || normalized.contains("SD") -> "480p"
+            normalized.contains("LIVE") -> "LIVE"
+            else -> "HD"
+        }
+    }
+
+    fun extractLatencyMs(source: StreamSource): Long? {
+        source.probeLatencyMs?.takeIf { it > 0L }?.let { return it }
+        return LATENCY_REGEX.find(source.label)?.groupValues?.getOrNull(1)?.toLongOrNull()
+    }
+
+    fun formatFriendlyStreamTitle(source: StreamSource, index: Int): String {
+        if (!source.isDirectVideo) {
+            return if (index == 0) "Web Player Fallback" else "Web Fallback ${index + 1}"
+        }
+        if (source.isLive) {
+            return if (index == 0) "Live HD Primary" else "Live HD Mirror ${index + 1}"
+        }
+        val latency = extractLatencyMs(source)
+        return when {
+            index == 0 && latency != null && latency <= 750L -> "Fast HD Primary"
+            index == 0 && source.role == PlayerEngineRole.PRIMARY_JW -> "HD Primary"
+            index == 0 -> "Fast HD Server"
+            source.role == PlayerEngineRole.BACKUP_PLYR -> {
+                if (index == 1) "HD Backup" else "HD Backup ${index + 1}"
+            }
+            latency != null && latency <= 750L -> "Fast Mirror ${index + 1}"
+            else -> "HD Mirror ${index + 1}"
+        }
+    }
+
+    fun formatFriendlySpeedBadge(source: StreamSource): String {
+        if (!source.isDirectVideo) return "Web"
+        if (source.isLive) return "LIVE HD"
+        val quality = extractQualityTag(source)
+        val latency = extractLatencyMs(source)
+        return when {
+            latency != null && latency <= 750L -> "$quality • Fast"
+            latency != null && latency <= 1600L -> "$quality • Ready"
+            else -> quality
+        }
+    }
+
+    fun formatFriendlyStreamSubtitle(source: StreamSource): String {
+        if (!source.isDirectVideo) return "In-app web fallback player"
+        if (source.isLive) return "Live broadcast HD feed"
+        val latency = extractLatencyMs(source)
+        return when {
+            latency != null && latency <= 750L -> "Fast direct HD stream"
+            source.role == PlayerEngineRole.BACKUP_PLYR -> "Backup direct HD stream"
+            else -> "Direct HD stream"
+        }
+    }
+
+    fun sanitizePlayerStatusMessage(raw: String): String {
+        val cleaned = raw
+            .replace(LATENCY_REGEX, "")
+            .replace(DOMAIN_OR_URL_REGEX, "HD server")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        return cleaned.ifBlank { "Switching to faster HD server…" }
+    }
+}
+

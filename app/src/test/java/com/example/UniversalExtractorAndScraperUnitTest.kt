@@ -1,5 +1,9 @@
 package com.example
 
+import com.example.model.Episode
+import com.example.model.PlaybackUxHelpers
+import com.example.model.PlayerEngineRole
+import com.example.model.StreamSource
 import com.example.model.TvSourceProvider
 import com.example.repository.RasagullaRepository
 import com.example.repository.UniversalExtractor
@@ -356,5 +360,102 @@ class UniversalExtractorAndScraperUnitTest {
         )
         assertFalse(unhandled)
     }
+
+    @Test
+    fun selectPrimaryEpisodePrioritizesResumeThenLatestUnwatchedThenLatest() {
+        val ep3 = Episode(id = "ep3", title = "Episode 3", url = "https://example.com/ep3", dateLabel = "13 Dec")
+        val ep2 = Episode(id = "ep2", title = "Episode 2", url = "https://example.com/ep2", dateLabel = "12 Dec")
+        val ep1 = Episode(id = "ep1", title = "Episode 1", url = "https://example.com/ep1", dateLabel = "11 Dec")
+        val list = listOf(ep3, ep2, ep1)
+
+        // 1. In-progress episode wins with "Resume"
+        val resumeSel = PlaybackUxHelpers.selectPrimaryEpisode(
+            episodes = list,
+            progressByUrl = mapOf(ep2.url to 0.42f),
+            watchedUrls = setOf(ep1.url),
+            isLiveShow = false
+        )
+        assertEquals(ep2.url, resumeSel.episode?.url)
+        assertEquals("Resume", resumeSel.actionLabel)
+
+        // 2. Previously watched older episode + newer unwatched -> "Play Latest Unwatched"
+        val unwatchedSel = PlaybackUxHelpers.selectPrimaryEpisode(
+            episodes = list,
+            progressByUrl = emptyMap(),
+            watchedUrls = setOf(ep2.url, ep1.url),
+            isLiveShow = false
+        )
+        assertEquals(ep3.url, unwatchedSel.episode?.url)
+        assertEquals("Play Latest Unwatched", unwatchedSel.actionLabel)
+        assertTrue(unwatchedSel.isUnwatchedHighlight)
+
+        // 3. Brand new show -> "Play Latest"
+        val freshSel = PlaybackUxHelpers.selectPrimaryEpisode(
+            episodes = list,
+            progressByUrl = emptyMap(),
+            watchedUrls = emptySet(),
+            isLiveShow = false
+        )
+        assertEquals(ep3.url, freshSel.episode?.url)
+        assertEquals("Play Latest", freshSel.actionLabel)
+
+        // 4. Live show -> "Watch Live Now"
+        val liveSel = PlaybackUxHelpers.selectPrimaryEpisode(
+            episodes = list,
+            progressByUrl = mapOf(ep2.url to 0.5f),
+            watchedUrls = setOf(ep1.url),
+            isLiveShow = true
+        )
+        assertEquals("Watch Live Now", liveSel.actionLabel)
+    }
+
+    @Test
+    fun shouldPreloadNextEpisodeTriggersAt85PercentOrFinalTwoMinutes() {
+        // 10-minute episode (600s): 85% = 510s
+        val shortDur = 600_000L
+        assertFalse(PlaybackUxHelpers.shouldPreloadNextEpisode(300_000L, shortDur))
+        assertTrue(PlaybackUxHelpers.shouldPreloadNextEpisode(510_000L, shortDur))
+
+        // 60-minute episode (3600s): 80% = 2880s (false), final 2 min = 3500s (true), 86% = 3096s (true)
+        val longDur = 3_600_000L
+        assertFalse(PlaybackUxHelpers.shouldPreloadNextEpisode(2_880_000L, longDur))
+        assertTrue(PlaybackUxHelpers.shouldPreloadNextEpisode(3_096_000L, longDur))
+        assertTrue(PlaybackUxHelpers.shouldPreloadNextEpisode(3_500_000L, longDur))
+
+        // Edge cases
+        assertFalse(PlaybackUxHelpers.shouldPreloadNextEpisode(0L, longDur))
+        assertFalse(PlaybackUxHelpers.shouldPreloadNextEpisode(longDur, longDur))
+        assertFalse(PlaybackUxHelpers.shouldPreloadNextEpisode(25_000L, 28_000L))
+    }
+
+    @Test
+    fun friendlyStreamFormattingHidesRawCdnDomainsAndLatencyNoise() {
+        val rawCdnSource = StreamSource(
+            label = "Direct HLS • play.playallu.xyz • b-cdn.net (412ms)",
+            url = "https://vz-123.b-cdn.net/abc/playlist.m3u8",
+            quality = "1080p",
+            isDirectVideo = true,
+            role = PlayerEngineRole.PRIMARY_JW,
+            probeLatencyMs = 412L
+        )
+        val title = PlaybackUxHelpers.formatFriendlyStreamTitle(rawCdnSource, 0)
+        val subtitle = PlaybackUxHelpers.formatFriendlyStreamSubtitle(rawCdnSource)
+        val badge = PlaybackUxHelpers.formatFriendlySpeedBadge(rawCdnSource)
+
+        assertEquals("Fast HD Primary", title)
+        assertEquals("Fast direct HD stream", subtitle)
+        assertEquals("1080p • Fast", badge)
+        assertFalse(title.contains("b-cdn", ignoreCase = true))
+        assertFalse(title.contains("playallu", ignoreCase = true))
+        assertFalse(title.contains("412ms", ignoreCase = true))
+
+        val sanitized = PlaybackUxHelpers.sanitizePlayerStatusMessage(
+            "Failed loading https://vz-1.acek-cdn.com/stream.m3u8 on vibrantpulselab.com (880ms)"
+        )
+        assertFalse(sanitized.contains("acek-cdn.com", ignoreCase = true))
+        assertFalse(sanitized.contains("vibrantpulselab.com", ignoreCase = true))
+        assertFalse(sanitized.contains("880ms", ignoreCase = true))
+    }
 }
+
 

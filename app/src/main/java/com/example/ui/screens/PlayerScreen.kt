@@ -18,7 +18,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,11 +32,14 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,7 +47,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,10 +60,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -97,6 +107,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,6 +119,7 @@ import com.example.R
 import com.example.model.ClusterNode
 import com.example.model.Episode
 import com.example.model.FailoverTelemetryState
+import com.example.model.PlaybackUxHelpers
 import com.example.model.SleepTimerMode
 import com.example.model.StreamExtractionStage
 import com.example.model.StreamResolveState
@@ -117,10 +129,13 @@ import com.example.model.VideoAspectMode
 import com.example.repository.RasagullaRepository
 import com.example.repository.UniversalExtractor
 import com.example.ui.components.LivePulseBadge
+import com.example.ui.components.RasagullaThumbnail
 import com.example.ui.components.SpriteLoop
 import com.example.ui.components.SpritePlaybackMode
 import com.example.ui.components.StreamSourceRow
+import com.example.ui.components.WatchedEmeraldDot
 import com.example.ui.components.tvFocusGlow
+import com.example.ui.components.tvRailCenterOnFocus
 import com.example.ui.theme.FailoverAmber
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.JuicyGlassSurface
@@ -129,6 +144,11 @@ import com.example.ui.theme.TabularNumTextStyle
 import com.example.viewmodel.RasagullaViewModel
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private enum class QuickDrawerTab {
+    EPISODES,
+    SOURCES
+}
 
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
@@ -158,10 +178,23 @@ fun PlayerScreen(
     val defaultAspectMode by viewModel.defaultAspectMode.collectAsStateWithLifecycle()
     val showStreamStats by viewModel.showStreamStats.collectAsStateWithLifecycle()
     val selectedTvSource by viewModel.selectedTvSource.collectAsStateWithLifecycle()
+    val playerShowEpisodes by viewModel.playerShowEpisodes.collectAsStateWithLifecycle()
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val watchedUrls by viewModel.watchedEpisodeUrls.collectAsStateWithLifecycle()
+    val tmdbArtworkMap by viewModel.tmdbArtworkByShow.collectAsStateWithLifecycle()
+
+    val progressByUrl = remember(watchHistory) {
+        watchHistory.associate { h ->
+            val ratio = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            h.episodeUrl to ratio
+        }
+    }
 
     var selectedIndex by remember { mutableIntStateOf(0) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showServerSheet by remember { mutableStateOf(false) }
+    var showQuickDrawer by remember { mutableStateOf(false) }
+    var quickDrawerTab by remember { mutableStateOf(QuickDrawerTab.EPISODES) }
     var isLandscape by remember { mutableStateOf(false) }
     var failoverState by remember { mutableStateOf(FailoverTelemetryState.HIDDEN) }
     var preservedSeekMs by remember(episodeUrl) { mutableLongStateOf(resumePositionMs) }
@@ -195,6 +228,7 @@ fun PlayerScreen(
     val topBarPrimaryFocusRequester = remember { FocusRequester() }
     val backButtonFocusRequester = remember { FocusRequester() }
     val playerSourceRowFocusRequester = remember { FocusRequester() }
+    val quickDrawerPrimaryFocusRequester = remember { FocusRequester() }
     var isScrubberFocused by remember { mutableStateOf(false) }
     var isTopBarFocused by remember { mutableStateOf(false) }
 
@@ -271,11 +305,27 @@ fun PlayerScreen(
         }
     }
 
+    fun openQuickDrawer(preferredTab: QuickDrawerTab? = null) {
+        val hasEpisodesTab = playerShowEpisodes.isNotEmpty() && !effectiveIsLive && !isMovieStream
+        quickDrawerTab = when {
+            preferredTab == QuickDrawerTab.EPISODES && hasEpisodesTab -> QuickDrawerTab.EPISODES
+            preferredTab == QuickDrawerTab.SOURCES -> QuickDrawerTab.SOURCES
+            hasEpisodesTab -> QuickDrawerTab.EPISODES
+            else -> QuickDrawerTab.SOURCES
+        }
+        showQuickDrawer = true
+        hudVisible = false
+        isPausedBurnInDimmed = false
+    }
+
     // Hardware/TV Back & Escape handler:
-    // Dismisses modal Server Sheet or Up Next card if open, otherwise IMMEDIATELY exits the player
-    // cleanly back to the Show screen on every single press (no HUD trap, no WebView focus trap).
+    // Dismisses Quick Drawer, Server Sheet, or Up Next card if open, otherwise IMMEDIATELY exits
+    // the player cleanly back to the Show screen on every single press (no focus traps).
     fun handleBackOrEscape() {
-        if (showServerSheet) {
+        if (showQuickDrawer) {
+            showQuickDrawer = false
+            bumpHudActivity(reveal = true)
+        } else if (showServerSheet) {
             showServerSheet = false
             bumpHudActivity(reveal = true)
         } else if (showUpNextCard) {
@@ -327,7 +377,10 @@ fun PlayerScreen(
 
     // Focus bottom scrubber (for direct streams) or top source bar (for embeds) whenever HUD is revealed
     LaunchedEffect(hudVisible, currentSource?.isDirectVideo, currentSource?.url, playbackError) {
-        if (hudVisible && !showServerSheet && playbackError == null) {
+        if (showQuickDrawer) {
+            delay(60L)
+            runCatching { quickDrawerPrimaryFocusRequester.requestFocus() }
+        } else if (hudVisible && !showServerSheet && playbackError == null) {
             delay(50L)
             if (currentSource?.isDirectVideo == true) {
                 if (!isTopBarFocused) {
@@ -351,9 +404,17 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(showQuickDrawer) {
+        if (showQuickDrawer) {
+            delay(70L)
+            runCatching { quickDrawerPrimaryFocusRequester.requestFocus() }
+        }
+    }
+
     LaunchedEffect(episodeUrl) {
         selectedIndex = 0
         playbackError = null
+        showQuickDrawer = false
         failoverState = FailoverTelemetryState.HIDDEN
         playbackEnded = false
         upNextDismissed = false
@@ -366,6 +427,9 @@ fun PlayerScreen(
         attemptedProviders.clear()
         attemptedProviders.add(selectedTvSource)
         bumpHudActivity(reveal = true)
+        if (!isLive) {
+            viewModel.loadPlayerEpisodesForShow(showTitle, episodeUrl)
+        }
         val presets = viewModel.getPresetStreamsForUrl(episodeUrl)
         viewModel.resolveStreamsFor(
             pageUrl = episodeUrl,
@@ -394,8 +458,8 @@ fun PlayerScreen(
     }
 
     // 5-Second Inactivity Auto-Hide for Player Overlay Controls during active playback (reset on any key press)
-    LaunchedEffect(hudVisible, isActivelyPlaying, hudInteractionTick, showServerSheet, playbackError) {
-        if (hudVisible && isActivelyPlaying && !showServerSheet && playbackError == null) {
+    LaunchedEffect(hudVisible, isActivelyPlaying, hudInteractionTick, showServerSheet, showQuickDrawer, playbackError) {
+        if (hudVisible && isActivelyPlaying && !showServerSheet && !showQuickDrawer && playbackError == null) {
             delay(5_000L)
             hudVisible = false
         }
@@ -527,7 +591,12 @@ fun PlayerScreen(
                     else -> Unit
                 }
 
-                // When HUD is HIDDEN: handle remote seek, play/pause + reveal, and Up/Down reveal directly
+                // When Quick Drawer is OPEN: let drawer children handle D-Pad natively (Escape/Back handled above)
+                if (showQuickDrawer) {
+                    return@onPreviewKeyEvent false
+                }
+
+                // When HUD is HIDDEN: handle remote seek, play/pause + reveal, Up -> HUD, Down -> Quick Drawer
                 if (!hudVisible) {
                     return@onPreviewKeyEvent when (keyEvent.key) {
                         Key.DirectionLeft -> {
@@ -540,8 +609,16 @@ fun PlayerScreen(
                             hudInteractionTick += 1
                             true
                         }
-                        Key.DirectionUp, Key.DirectionDown -> {
+                        Key.DirectionUp -> {
                             bumpHudActivity(reveal = true)
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            if (playbackError == null && (streams.isNotEmpty() || playerShowEpisodes.isNotEmpty())) {
+                                openQuickDrawer()
+                            } else {
+                                bumpHudActivity(reveal = true)
+                            }
                             true
                         }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
@@ -669,13 +746,12 @@ fun PlayerScreen(
                                     currentPosMs = pos
                                     totalDurMs = dur
                                     bufferedPosMs = buffered
-                                    // Silent Up Next pre-fetch during the final 2 minutes for zero-wait launch
+                                    // Silent Up Next preload at 85% completion (or final 2 min) for zero-wait launch
                                     val upcoming = nextEpisode
                                     if (
                                         !effectiveIsLive &&
                                         upcoming != null &&
-                                        dur > 120_000L &&
-                                        (dur - pos) in 1L..120_000L &&
+                                        PlaybackUxHelpers.shouldPreloadNextEpisode(pos, dur) &&
                                         prefetchedNextUrl != upcoming.url
                                     ) {
                                         prefetchedNextUrl = upcoming.url
@@ -761,18 +837,18 @@ fun PlayerScreen(
                                                 if (nextEmbedIdx != null) {
                                                     preservedSeekMs = keepPos
                                                     failoverState = FailoverTelemetryState.SWITCHING
-                                                    gestureFeedbackText = "Trying backup embed..."
+                                                    gestureFeedbackText = "Trying backup HD feed…"
                                                     selectedIndex = nextEmbedIdx
                                                 } else {
                                                     failoverState = FailoverTelemetryState.HIDDEN
-                                                    playbackError = "Stream stalled — tap Switch Server to pick another mirror."
+                                                    playbackError = "Stream paused — press ▼ to pick another server."
                                                 }
                                                 return
                                             }
                                             isSwitchingProvider = true
                                             attemptedProviders.add(nextProv)
                                             failoverState = FailoverTelemetryState.SWITCHING
-                                            gestureFeedbackText = "Stream stalled — switching to ${nextProv.shortLabel}..."
+                                            gestureFeedbackText = "Switching to ${nextProv.shortLabel}…"
                                             viewModel.switchPlayerTvSource(
                                                 showTitle = showTitle,
                                                 episodeTitle = title,
@@ -784,7 +860,7 @@ fun PlayerScreen(
                                                     isSwitchingProvider = false
                                                     selectedIndex = 0
                                                     playbackError = null
-                                                    gestureFeedbackText = msg
+                                                    gestureFeedbackText = PlaybackUxHelpers.sanitizePlayerStatusMessage(msg)
                                                 } else {
                                                     // Provider had no distinct working stream (e.g. duplicate dead host) -> skip immediately!
                                                     cascadeProviders(remaining.drop(1))
@@ -795,7 +871,7 @@ fun PlayerScreen(
                                         if (nextDistinctDirectIdx != null) {
                                             preservedSeekMs = keepPos
                                             failoverState = FailoverTelemetryState.SWITCHING
-                                            gestureFeedbackText = "Switching to faster mirror..."
+                                            gestureFeedbackText = "Switching to faster HD server…"
                                             selectedIndex = nextDistinctDirectIdx
                                         } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
                                             preservedSeekMs = keepPos
@@ -810,11 +886,11 @@ fun PlayerScreen(
                                         } else if (nextEmbedIdx != null) {
                                             preservedSeekMs = keepPos
                                             failoverState = FailoverTelemetryState.SWITCHING
-                                            gestureFeedbackText = "Trying backup embed..."
+                                            gestureFeedbackText = "Trying backup HD feed…"
                                             selectedIndex = nextEmbedIdx
                                         } else {
                                             failoverState = FailoverTelemetryState.HIDDEN
-                                            playbackError = "Stream stalled — tap Switch Server to pick another mirror."
+                                            playbackError = "Stream paused — press ▼ to pick another server."
                                         }
                                     }
                                 },
@@ -854,18 +930,18 @@ fun PlayerScreen(
                                             if (nextEmbedIdx != null) {
                                                 preservedSeekMs = keepPos
                                                 failoverState = FailoverTelemetryState.SWITCHING
-                                                gestureFeedbackText = "Trying backup embed..."
+                                                gestureFeedbackText = "Trying backup HD feed…"
                                                 selectedIndex = nextEmbedIdx
                                             } else {
                                                 failoverState = FailoverTelemetryState.HIDDEN
-                                                playbackError = errMsg
+                                                playbackError = PlaybackUxHelpers.sanitizePlayerStatusMessage(errMsg)
                                             }
                                             return
                                         }
                                         isSwitchingProvider = true
                                         attemptedProviders.add(nextProv)
                                         failoverState = FailoverTelemetryState.SWITCHING
-                                        gestureFeedbackText = "Switching to ${nextProv.shortLabel}..."
+                                        gestureFeedbackText = "Switching to ${nextProv.shortLabel}…"
                                         viewModel.switchPlayerTvSource(
                                             showTitle = showTitle,
                                             episodeTitle = title,
@@ -877,7 +953,7 @@ fun PlayerScreen(
                                                 isSwitchingProvider = false
                                                 selectedIndex = 0
                                                 playbackError = null
-                                                gestureFeedbackText = msg
+                                                gestureFeedbackText = PlaybackUxHelpers.sanitizePlayerStatusMessage(msg)
                                             } else {
                                                 cascadeProvidersOnError(remaining.drop(1))
                                             }
@@ -887,7 +963,7 @@ fun PlayerScreen(
                                     if (nextDirectIdx != null) {
                                         preservedSeekMs = keepPos
                                         failoverState = FailoverTelemetryState.SWITCHING
-                                        gestureFeedbackText = "Switching to faster mirror..."
+                                        gestureFeedbackText = "Switching to faster HD server…"
                                         selectedIndex = nextDirectIdx
                                     } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
                                         preservedSeekMs = keepPos
@@ -901,11 +977,11 @@ fun PlayerScreen(
                                     } else if (nextEmbedIdx != null) {
                                         preservedSeekMs = keepPos
                                         failoverState = FailoverTelemetryState.SWITCHING
-                                        gestureFeedbackText = "Trying backup embed..."
+                                        gestureFeedbackText = "Trying backup HD feed…"
                                         selectedIndex = nextEmbedIdx
                                     } else {
                                         failoverState = FailoverTelemetryState.HIDDEN
-                                        playbackError = errMsg
+                                        playbackError = PlaybackUxHelpers.sanitizePlayerStatusMessage(errMsg)
                                     }
                                 }
                             )
@@ -1699,6 +1775,10 @@ fun PlayerScreen(
                                             val targetUp = if (hasQuickSwitchRow) playerSourceRowFocusRequester else topBarPrimaryFocusRequester
                                             runCatching { targetUp.requestFocus() }.isSuccess
                                         }
+                                        Key.DirectionDown -> {
+                                            openQuickDrawer()
+                                            true
+                                        }
                                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                             togglePlayPause()
                                             true
@@ -1793,23 +1873,56 @@ fun PlayerScreen(
                     }
                 }
 
-                // Helpful 10-foot remote hint strip
+                // Helpful 10-foot remote hint strip + Quick Drawer touch pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (effectiveIsLive) "OK Play/Pause • ▲ Top Controls" else "◀ ▶ Seek ±10s • OK Play/Pause • ▲ Speed / Sleep / Aspect",
+                        text = if (effectiveIsLive) {
+                            "OK Play/Pause • ▲ Controls • ▼ Sources"
+                        } else {
+                            "◀ ▶ Seek ±10s • OK Play/Pause • ▲ Controls • ▼ Episodes & Sources"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.62f)
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (activeResolutionLabel.isNotBlank()) {
-                        Text(
-                            text = activeResolutionLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LiveEmerald
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (activeResolutionLabel.isNotBlank()) {
+                            Text(
+                                text = activeResolutionLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LiveEmerald
+                            )
+                        }
+                        if (streams.isNotEmpty() || playerShowEpisodes.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = JuicyGlassSurface,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                modifier = Modifier
+                                    .clickable { openQuickDrawer() }
+                                    .testTag("player_open_quick_drawer_pill")
+                            ) {
+                                Text(
+                                    text = if (playerShowEpisodes.isNotEmpty() && !effectiveIsLive && !isMovieStream) {
+                                        "▼ Episodes & Sources"
+                                    } else {
+                                        "▼ Sources"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1969,6 +2082,80 @@ fun PlayerScreen(
                 )
             }
         }
+        // IN-PLAYER QUICK DRAWER (D-Pad Down — Non-blocking overlay so video keeps playing!)
+        AnimatedVisibility(
+            visible = showQuickDrawer && playbackError == null,
+            enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        ) {
+            val showTmdbArt = tmdbArtworkMap[viewModel.tmdbCacheKey(showTitle)]
+            val showTmdbUrl = showTmdbArt?.backdropUrl ?: showTmdbArt?.posterUrl ?: ""
+            InPlayerQuickDrawer(
+                activeTab = quickDrawerTab,
+                episodes = if (!effectiveIsLive && !isMovieStream) playerShowEpisodes else emptyList(),
+                currentEpisodeUrl = episodeUrl,
+                showTitle = showTitle,
+                showTmdbUrl = showTmdbUrl,
+                fallbackPosterUrl = thumbnailUrl,
+                watchedUrls = watchedUrls,
+                progressByUrl = progressByUrl,
+                streams = streams,
+                selectedStreamIndex = selectedIndex,
+                selectedTvSource = selectedTvSource,
+                showProviderSwitcher = !effectiveIsLive && !isMovieStream,
+                showTechnicalDetails = showStreamStats,
+                primaryTabFocusRequester = quickDrawerPrimaryFocusRequester,
+                onSelectTab = { quickDrawerTab = it },
+                onClose = {
+                    showQuickDrawer = false
+                    bumpHudActivity(reveal = true)
+                },
+                onFocusEpisode = { ep -> viewModel.warmUpEpisodeStream(ep) },
+                onSelectEpisode = { ep ->
+                    showQuickDrawer = false
+                    if (ep.url != episodeUrl) {
+                        onPlayNextEpisode(ep)
+                    } else {
+                        bumpHudActivity(reveal = true)
+                    }
+                },
+                onSelectStream = { index, source ->
+                    showQuickDrawer = false
+                    playbackError = null
+                    failedStreamUrls.remove(source.url)
+                    failedCanonicalKeys.remove(UniversalExtractor.canonicalStreamKey(source.url))
+                    failedHosts.remove(UniversalExtractor.normalizedBaseHost(source.url))
+                    preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
+                    bumpHudActivity(reveal = true)
+                    failoverState = FailoverTelemetryState.SWITCHING
+                    selectedIndex = index
+                },
+                onSelectProvider = { provider ->
+                    if (provider != selectedTvSource && !isSwitchingProvider) {
+                        showQuickDrawer = false
+                        isSwitchingProvider = true
+                        preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
+                        failoverState = FailoverTelemetryState.SWITCHING
+                        gestureFeedbackText = "Switching to ${provider.shortLabel}…"
+                        viewModel.switchPlayerTvSource(
+                            showTitle = showTitle,
+                            episodeTitle = title,
+                            provider = provider
+                        ) { ok, msg ->
+                            isSwitchingProvider = false
+                            if (ok) {
+                                selectedIndex = 0
+                                playbackError = null
+                            }
+                            gestureFeedbackText = PlaybackUxHelpers.sanitizePlayerStatusMessage(msg)
+                        }
+                    }
+                }
+            )
+        }
     }
 
     if (showServerSheet && streams.isNotEmpty()) {
@@ -2011,6 +2198,8 @@ fun PlayerScreen(
                     itemsIndexed(streams, key = { idx, src -> "${src.url}#$idx" }) { index, source ->
                         StreamSourceRow(
                             source = source,
+                            index = index,
+                            showTechnicalDetails = showStreamStats,
                             isSelected = index == selectedIndex,
                             onClick = {
                                 showServerSheet = false
@@ -2030,6 +2219,328 @@ fun PlayerScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun InPlayerQuickDrawer(
+    activeTab: QuickDrawerTab,
+    episodes: List<Episode>,
+    currentEpisodeUrl: String,
+    showTitle: String,
+    showTmdbUrl: String,
+    fallbackPosterUrl: String,
+    watchedUrls: Set<String>,
+    progressByUrl: Map<String, Float>,
+    streams: List<StreamSource>,
+    selectedStreamIndex: Int,
+    selectedTvSource: TvSourceProvider,
+    showProviderSwitcher: Boolean,
+    showTechnicalDetails: Boolean,
+    primaryTabFocusRequester: FocusRequester,
+    onSelectTab: (QuickDrawerTab) -> Unit,
+    onClose: () -> Unit,
+    onFocusEpisode: (Episode) -> Unit,
+    onSelectEpisode: (Episode) -> Unit,
+    onSelectStream: (Int, StreamSource) -> Unit,
+    onSelectProvider: (TvSourceProvider) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val episodeStripState = rememberLazyListState()
+    val hasEpisodes = episodes.isNotEmpty()
+    val effectiveTab = if (activeTab == QuickDrawerTab.EPISODES && !hasEpisodes) {
+        QuickDrawerTab.SOURCES
+    } else {
+        activeTab
+    }
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = Color(0xEB090B14),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .testTag("player_quick_drawer")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Drawer Header Tabs + Close Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasEpisodes) {
+                        val selected = effectiveTab == QuickDrawerTab.EPISODES
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) Color.White else JuicyGlassSurface,
+                            border = BorderStroke(1.dp, if (selected) Color.White else JuicyGlassBorder),
+                            modifier = Modifier
+                                .focusRequester(primaryTabFocusRequester)
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
+                                        onClose()
+                                        true
+                                    } else false
+                                }
+                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .clickable { onSelectTab(QuickDrawerTab.EPISODES) }
+                                .testTag("quick_drawer_tab_episodes")
+                        ) {
+                            Text(
+                                text = "Episodes (${episodes.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) Color.Black else Color.White,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    val sourcesSelected = effectiveTab == QuickDrawerTab.SOURCES
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (sourcesSelected) Color.White else JuicyGlassSurface,
+                        border = BorderStroke(1.dp, if (sourcesSelected) Color.White else JuicyGlassBorder),
+                        modifier = Modifier
+                            .then(if (!hasEpisodes) Modifier.focusRequester(primaryTabFocusRequester) else Modifier)
+                            .onPreviewKeyEvent { e ->
+                                if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
+                                    onClose()
+                                    true
+                                } else false
+                            }
+                            .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                            .clickable { onSelectTab(QuickDrawerTab.SOURCES) }
+                            .testTag("quick_drawer_tab_sources")
+                    ) {
+                        Text(
+                            text = "Sources & Quality (${streams.size})",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (sourcesSelected) Color.Black else Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = JuicyGlassSurface,
+                    border = BorderStroke(1.dp, JuicyGlassBorder),
+                    modifier = Modifier
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
+                                onClose()
+                                true
+                            } else false
+                        }
+                        .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                        .clickable(onClick = onClose)
+                        .testTag("quick_drawer_close_button")
+                ) {
+                    Text(
+                        text = "▲ Hide",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            if (effectiveTab == QuickDrawerTab.EPISODES && hasEpisodes) {
+                LazyRow(
+                    state = episodeStripState,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    itemsIndexed(episodes, key = { idx, ep -> "drawer_ep_${ep.url}#$idx" }) { idx, ep ->
+                        val isPlaying = ep.url == currentEpisodeUrl
+                        val isWatched = watchedUrls.contains(ep.url)
+                        val progress = progressByUrl[ep.url] ?: 0f
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isPlaying) Color(0xFF1A1F33) else Color(0xFF10131F)
+                            ),
+                            border = BorderStroke(
+                                width = if (isPlaying) 1.5.dp else 1.dp,
+                                color = if (isPlaying) LiveEmerald else JuicyGlassBorder
+                            ),
+                            modifier = Modifier
+                                .width(204.dp)
+                                .tvRailCenterOnFocus(
+                                    listState = episodeStripState,
+                                    index = idx,
+                                    onFocused = { onFocusEpisode(ep) }
+                                )
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.04f)
+                                .clickable { onSelectEpisode(ep) }
+                                .testTag("quick_drawer_episode_$idx")
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
+                                        .background(Color(0xFF0A0C14))
+                                ) {
+                                    RasagullaThumbnail(
+                                        primaryUrl = ep.thumbnailUrl,
+                                        tmdbArtworkUrl = showTmdbUrl,
+                                        fallbackPosterUrl = fallbackPosterUrl,
+                                        title = ep.showTitle.ifBlank { showTitle },
+                                        channel = ep.channelBadge,
+                                        episodeDateBadge = ep.dateLabel,
+                                        contentDescription = ep.title,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                                                )
+                                            )
+                                    )
+                                    if (isPlaying) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = LiveEmerald,
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(7.dp)
+                                        ) {
+                                            Text(
+                                                text = "PLAYING",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.Black,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else if (isWatched) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.Black.copy(alpha = 0.72f),
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(7.dp)
+                                        ) {
+                                            WatchedEmeraldDot(
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    if (ep.dateLabel.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color.Black.copy(alpha = 0.75f),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(6.dp)
+                                        ) {
+                                            Text(
+                                                text = ep.dateLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (progress > 0.02f) {
+                                        LinearProgressIndicator(
+                                            progress = { progress },
+                                            color = if (isPlaying) LiveEmerald else MaterialTheme.colorScheme.primary,
+                                            trackColor = Color.White.copy(alpha = 0.22f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .align(Alignment.BottomCenter)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = ep.title,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (showProviderSwitcher) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Provider",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.65f)
+                            )
+                            TvSourceProvider.entries.forEach { provider ->
+                                val isActiveProvider = provider == selectedTvSource
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isActiveProvider) LiveEmerald.copy(alpha = 0.24f) else JuicyGlassSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isActiveProvider) LiveEmerald else JuicyGlassBorder
+                                    ),
+                                    modifier = Modifier
+                                        .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                        .clickable { onSelectProvider(provider) }
+                                        .testTag("quick_drawer_provider_${provider.id}")
+                                ) {
+                                    Text(
+                                        text = provider.shortLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isActiveProvider) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 175.dp)
+                    ) {
+                        itemsIndexed(streams, key = { idx, src -> "drawer_src_${src.url}#$idx" }) { idx, source ->
+                            StreamSourceRow(
+                                source = source,
+                                index = idx,
+                                showTechnicalDetails = showTechnicalDetails,
+                                isSelected = idx == selectedStreamIndex,
+                                onClick = { onSelectStream(idx, source) },
+                                modifier = Modifier.testTag("quick_drawer_stream_$idx")
+                            )
+                        }
+                    }
+                }
             }
         }
     }

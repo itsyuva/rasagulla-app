@@ -13,6 +13,7 @@ import coil.Coil
 import coil.annotation.ExperimentalCoilApi
 import com.example.R
 import com.example.model.AppMeta
+import com.example.model.CatchUpEpisodeItem
 import com.example.model.ClusterNode
 import com.example.model.CustomLibraryShow
 import com.example.model.Episode
@@ -232,7 +233,73 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     private val inFlightPrefetchUrls = ConcurrentHashMap.newKeySet<String>()
 
     private val _freshEpisodeShowIds = MutableStateFlow<Set<String>>(emptySet())
-    val freshEpisodeShowIds: StateFlow<Set<String>> = _freshEpisodeShowIds.asStateFlow()
+    private val _latestEpisodeByShow = MutableStateFlow<Map<String, Episode>>(emptyMap())
+    val latestEpisodeByShow: StateFlow<Map<String, Episode>> = _latestEpisodeByShow.asStateFlow()
+
+    val newEpisodeCatchUps: StateFlow<List<CatchUpEpisodeItem>> = combine(
+        _latestEpisodeByShow,
+        customLibrary,
+        watchHistory
+    ) { latestMap, customShows, history ->
+        val watchedUrls = history.filter { it.isCompleted }.map { it.episodeUrl }.toSet()
+        val watchedShowTitles = history
+            .map { it.showTitle.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        val items = mutableListOf<CatchUpEpisodeItem>()
+        val catalogById = shows.value.associateBy { it.id }
+
+        latestMap.forEach { (showId, newest) ->
+            if (newest.url in watchedUrls) return@forEach
+            val show = catalogById[showId] ?: return@forEach
+            if (show.isLive || show.isMovie) return@forEach
+            val isToday = repository.isEpisodeFromToday(newest.dateLabel)
+            val userFollowsShow = show.title.trim().lowercase() in watchedShowTitles
+            if (isToday || userFollowsShow) {
+                items += CatchUpEpisodeItem(
+                    show = show,
+                    episode = newest,
+                    isFromToday = isToday,
+                    reasonLabel = if (isToday) "NEW TODAY" else "NEW EPISODE"
+                )
+            }
+        }
+
+        customShows.forEach { custom ->
+            val newest = custom.episodes.firstOrNull() ?: return@forEach
+            if (newest.isLive || newest.url in watchedUrls) return@forEach
+            val isToday = repository.isEpisodeFromToday(newest.dateLabel)
+            val userFollowsShow = custom.title.trim().lowercase() in watchedShowTitles
+            if (isToday || userFollowsShow) {
+                items += CatchUpEpisodeItem(
+                    show = custom.toShow(),
+                    episode = newest,
+                    isFromToday = isToday,
+                    reasonLabel = if (isToday) "NEW TODAY" else "NEW EPISODE"
+                )
+            }
+        }
+
+        items
+            .distinctBy { it.episode.url }
+            .sortedWith(
+                compareByDescending<CatchUpEpisodeItem> { it.isFromToday }
+                    .thenByDescending { it.show.title.trim().lowercase() in watchedShowTitles }
+                    .thenBy { it.show.title }
+            )
+            .take(10)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val freshEpisodeShowIds: StateFlow<Set<String>> = combine(
+        _freshEpisodeShowIds,
+        newEpisodeCatchUps
+    ) { explicitFresh, catchUps ->
+        val fromCatchUps = catchUps.map { item ->
+            if (item.show.isCustom) "node_rasagulla" else item.show.id
+        }.toSet()
+        explicitFresh + fromCatchUps
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val latestUnfinishedHistory: StateFlow<WatchHistoryItem?> = watchHistory
         .map { list ->
@@ -388,8 +455,13 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     // Exact visual left-to-right order across the staggered 2-row ensemble (9% -> 91%)
     private val visualEnsembleOrder = listOf(5, 0, 6, 1, 7, 2, 8, 3, 9, 4)
 
+    private val _playerShowEpisodes = MutableStateFlow<List<Episode>>(emptyList())
+    val playerShowEpisodes: StateFlow<List<Episode>> = _playerShowEpisodes.asStateFlow()
+
     private var streamResolveJob: Job? = null
     private var extractionWatchdogJob: Job? = null
+    private var focusWarmupJob: Job? = null
+    private var playerEpisodesLoadJob: Job? = null
 
     init {
         loadMovies(MovieCategory.FEATURED)
@@ -522,6 +594,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val fresh = mutableSetOf<String>()
             val watched = watchedEpisodeUrls.value
+            val discoveredLatest = _latestEpisodeByShow.value.toMutableMap()
+
             // Check Custom Library immediately (zero network cost)
             val customHasFresh = customLibrary.value.any { show ->
                 val newest = show.episodes.firstOrNull()
@@ -529,15 +603,36 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
             }
             if (customHasFresh) fresh.add("node_rasagulla")
 
-            // Lightweight background probe of flagship shows for today's unwatched episodes
-            val probeShowIds = listOf("bigg_boss_tamil", "super_singer_s12", "cooku_with_comali", "saregamapa_seniors", "neeya_naana")
+            // Prioritize user's recently watched shows + flagship reality/talk shows
+            val watchedShowIds = watchHistory.value
+                .mapNotNull { item ->
+                    shows.value.firstOrNull {
+                        !it.isLive && !it.isMovie && it.title.equals(item.showTitle, ignoreCase = true)
+                    }?.id
+                }
+            val flagshipIds = listOf(
+                "bigg_boss_tamil",
+                "super_singer_s12",
+                "cooku_with_comali",
+                "saregamapa_seniors",
+                "neeya_naana",
+                "tamizha_tamizha_s3",
+                "dance_jodi_dance",
+                "second_love"
+            )
+            val probeShowIds = (watchedShowIds + flagshipIds).distinct().take(9)
+
             for (showId in probeShowIds) {
                 val show = repository.getShowById(showId) ?: continue
                 runCatching {
                     val page = repository.fetchEpisodesPage(show, show.seasons.firstOrNull())
                     val newest = page.episodes.firstOrNull()
-                    if (newest != null && repository.isEpisodeFromToday(newest.dateLabel) && newest.url !in watched) {
-                        fresh.add(showId)
+                    if (newest != null) {
+                        discoveredLatest[showId] = newest
+                        _latestEpisodeByShow.value = discoveredLatest.toMap()
+                        if (repository.isEpisodeFromToday(newest.dateLabel) && newest.url !in watched) {
+                            fresh.add(showId)
+                        }
                     }
                 }
             }
@@ -547,6 +642,9 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun markEpisodeFreshnessFromList(showId: String, episodes: List<Episode>) {
         val newest = episodes.firstOrNull()
+        if (newest != null) {
+            _latestEpisodeByShow.value = _latestEpisodeByShow.value + (showId to newest)
+        }
         val isFresh = newest != null &&
             repository.isEpisodeFromToday(newest.dateLabel) &&
             newest.url !in watchedEpisodeUrls.value
@@ -554,6 +652,116 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
             _freshEpisodeShowIds.value + showId
         } else {
             _freshEpisodeShowIds.value - showId
+        }
+    }
+
+    fun warmUpShowStream(showId: String?) {
+        if (showId.isNullOrBlank()) return
+        val show = repository.getShowById(showId)
+            ?: customLibrary.value.firstOrNull { it.id == showId }?.toShow()
+            ?: return
+        if (show.isMovie) return
+
+        focusWarmupJob?.cancel()
+        focusWarmupJob = viewModelScope.launch {
+            delay(420L)
+            if (show.isLive) {
+                val liveEpisode = Episode(
+                    id = "${show.id}_live",
+                    title = "${show.title} • Live",
+                    url = show.categoryUrl,
+                    showTitle = show.title,
+                    channelBadge = show.channel,
+                    isLive = true,
+                    directStreams = show.directStreams
+                )
+                prefetchNextEpisodeStreams(liveEpisode)
+                return@launch
+            }
+
+            // Prefer resuming an unfinished episode for this show if present in watch history
+            val unfinished = watchHistory.value.firstOrNull { item ->
+                !item.isCompleted &&
+                    item.positionMs >= 5_000L &&
+                    item.showTitle.equals(show.title, ignoreCase = true)
+            }
+            if (unfinished != null) {
+                prefetchNextEpisodeStreams(
+                    Episode(
+                        id = unfinished.id,
+                        title = unfinished.title,
+                        url = unfinished.episodeUrl,
+                        thumbnailUrl = unfinished.thumbnailUrl,
+                        showTitle = unfinished.showTitle
+                    )
+                )
+                return@launch
+            }
+
+            val cachedNewest = _latestEpisodeByShow.value[show.id]
+                ?: customLibrary.value.firstOrNull { it.id == show.id }?.episodes?.firstOrNull()
+            val targetEpisode = cachedNewest ?: runCatching {
+                val page = repository.fetchEpisodesPage(show, show.seasons.firstOrNull())
+                page.episodes.firstOrNull()?.also { ep ->
+                    _latestEpisodeByShow.value = _latestEpisodeByShow.value + (show.id to ep)
+                }
+            }.getOrNull()
+
+            if (targetEpisode != null) {
+                prefetchNextEpisodeStreams(targetEpisode)
+            }
+        }
+    }
+
+    fun warmUpEpisodeStream(episode: Episode?) {
+        if (episode == null || episode.url.isBlank()) return
+        focusWarmupJob?.cancel()
+        focusWarmupJob = viewModelScope.launch {
+            delay(320L)
+            prefetchNextEpisodeStreams(episode)
+        }
+    }
+
+    fun loadPlayerEpisodesForShow(showTitle: String, currentEpisodeUrl: String) {
+        playerEpisodesLoadJob?.cancel()
+        val trimmedTitle = showTitle.trim()
+        val existing = _episodes.value
+        if (existing.isNotEmpty() && (
+                existing.any { it.url == currentEpisodeUrl } ||
+                    (trimmedTitle.isNotBlank() && existing.first().showTitle.equals(trimmedTitle, ignoreCase = true))
+                )
+        ) {
+            _playerShowEpisodes.value = existing
+            return
+        }
+
+        val customMatch = customLibrary.value.firstOrNull { custom ->
+            custom.episodes.any { it.url == currentEpisodeUrl } ||
+                (trimmedTitle.isNotBlank() && custom.title.equals(trimmedTitle, ignoreCase = true))
+        }
+        if (customMatch != null && customMatch.episodes.isNotEmpty()) {
+            _playerShowEpisodes.value = customMatch.episodes
+            return
+        }
+
+        val matchingShow = shows.value.firstOrNull { show ->
+            !show.isMovie && !show.isLive && trimmedTitle.isNotBlank() &&
+                (show.title.equals(trimmedTitle, ignoreCase = true) ||
+                    trimmedTitle.contains(show.title, ignoreCase = true))
+        }
+        if (matchingShow == null) {
+            _playerShowEpisodes.value = emptyList()
+            return
+        }
+
+        playerEpisodesLoadJob = viewModelScope.launch {
+            runCatching {
+                val page = repository.fetchEpisodesPage(matchingShow, matchingShow.seasons.firstOrNull())
+                if (page.episodes.isNotEmpty()) {
+                    _playerShowEpisodes.value = page.episodes
+                    markEpisodeFreshnessFromList(matchingShow.id, page.episodes)
+                }
+            }
         }
     }
 
@@ -1408,10 +1616,15 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         extractionWatchdogJob?.cancel()
         _extractionStalled.value = false
 
-        // Zero-wait Up Next launch if silently pre-fetched during final 2 minutes (and not expired)
-        val cachedEntry = prefetchedStreams.remove(pageUrl.trim())
+        // Zero-wait playback launch when warmed up on focus or preloaded at 85% / final 2 min
+        val normalizedUrl = pageUrl.trim()
+        val now = System.currentTimeMillis()
+        val cachedEntry = prefetchedStreams[normalizedUrl]
+        if (cachedEntry != null && now - cachedEntry.savedAtMs >= PREFETCH_TTL_MS) {
+            prefetchedStreams.remove(normalizedUrl)
+        }
         val cached = cachedEntry?.takeIf {
-            System.currentTimeMillis() - it.savedAtMs < PREFETCH_TTL_MS
+            now - it.savedAtMs < PREFETCH_TTL_MS
         }?.streams
         if (!cached.isNullOrEmpty()) {
             _extractionStage.value = StreamExtractionStage.RESOLVING_PRIMARY
@@ -1445,6 +1658,15 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
                 if (streams.isEmpty()) {
                     _streamResolveState.value = StreamResolveState.Error("No playable streams found for this title.")
                 } else {
+                    if (normalizedUrl.isNotBlank()) {
+                        val ts = System.currentTimeMillis()
+                        prefetchedStreams.entries.removeIf { ts - it.value.savedAtMs >= PREFETCH_TTL_MS }
+                        while (prefetchedStreams.size >= MAX_PREFETCH_ENTRIES) {
+                            val oldestKey = prefetchedStreams.entries.minByOrNull { it.value.savedAtMs }?.key ?: break
+                            prefetchedStreams.remove(oldestKey)
+                        }
+                        prefetchedStreams[normalizedUrl] = PrefetchedEntry(streams, ts)
+                    }
                     _streamResolveState.value = StreamResolveState.Ready(streams)
                 }
             } catch (e: Exception) {

@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import com.example.model.CatchUpEpisodeItem
+import com.example.model.PlaybackUxHelpers
 import com.example.model.Show
 import com.example.model.StreamSource
 import com.example.model.WatchHistoryItem
@@ -161,6 +165,38 @@ fun Modifier.tvFocusGlow(
                 Modifier
             }
         )
+}
+
+/**
+ * Smoothly centers the focused card inside a horizontal TV LazyRow rail so users
+ * always see both preceding and upcoming cards instead of hugging the screen edge.
+ */
+fun Modifier.tvRailCenterOnFocus(
+    listState: LazyListState,
+    index: Int,
+    onFocused: (() -> Unit)? = null
+): Modifier = composed {
+    val coroutineScope = rememberCoroutineScope()
+    this.onFocusChanged { focusState ->
+        if (focusState.hasFocus) {
+            onFocused?.invoke()
+            coroutineScope.launch {
+                val layoutInfo = listState.layoutInfo
+                val viewportWidth = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+                if (viewportWidth > 0) {
+                    val itemWidth = layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == index }
+                        ?.size
+                        ?: layoutInfo.visibleItemsInfo.firstOrNull()?.size
+                        ?: (viewportWidth / 4)
+                    val centeredOffset = -((viewportWidth - itemWidth) / 2).coerceAtLeast(0)
+                    runCatching {
+                        listState.animateScrollToItem(index = index, scrollOffset = centeredOffset)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -362,21 +398,37 @@ fun AppleTvEditorialCard(
 }
 
 /**
- * Pulsing dark-glass skeleton row matching EpisodeListRow while scraping a show or season.
+ * Smooth diagonal light-sweep shimmer brush for dark OLED skeleton cards.
+ */
+@Composable
+fun rememberShimmerBrush(): Brush {
+    val transition = rememberInfiniteTransition(label = "rasagulla_shimmer")
+    val translateX by transition.animateFloat(
+        initialValue = -320f,
+        targetValue = 960f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_sweep_x"
+    )
+    return Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.05f),
+            Color.White.copy(alpha = 0.16f),
+            Color.White.copy(alpha = 0.05f)
+        ),
+        start = Offset(translateX, 0f),
+        end = Offset(translateX + 260f, 180f)
+    )
+}
+
+/**
+ * Sweeping shimmer skeleton row matching EpisodeListRow while loading episodes on Mobile.
  */
 @Composable
 fun EpisodeSkeletonRow(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "skeleton_pulse")
-    val shimmerAlpha by transition.animateFloat(
-        initialValue = 0.06f,
-        targetValue = 0.16f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 820),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "skeleton_alpha"
-    )
-    val fill = Color.White.copy(alpha = shimmerAlpha)
+    val shimmer = rememberShimmerBrush()
 
     Card(
         modifier = modifier
@@ -398,7 +450,7 @@ fun EpisodeSkeletonRow(modifier: Modifier = Modifier) {
                     .width(124.dp)
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(fill)
+                    .background(shimmer)
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -409,23 +461,136 @@ fun EpisodeSkeletonRow(modifier: Modifier = Modifier) {
                         .width(86.dp)
                         .height(10.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(fill)
+                        .background(shimmer)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
                         .height(14.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(fill)
+                        .background(shimmer)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.58f)
                         .height(11.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(fill)
+                        .background(shimmer)
                 )
             }
+        }
+    }
+}
+
+/**
+ * Sweeping 16:9 shimmer placeholder matching TvEpisodeRailCard on Android TV ShowDetail.
+ */
+@Composable
+fun TvEpisodeShimmerCard(modifier: Modifier = Modifier) {
+    val shimmer = rememberShimmerBrush()
+    Card(
+        modifier = modifier
+            .width(232.dp)
+            .testTag("tv_episode_shimmer_card"),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF101320)),
+        border = BorderStroke(1.dp, JuicyGlassBorder)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(shimmer)
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(74.dp)
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(shimmer)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(shimmer)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Sweeping 2:3 movie poster shimmer card for Home & MoviesScreen loading states.
+ */
+@Composable
+fun MoviePosterShimmerCard(modifier: Modifier = Modifier) {
+    val shimmer = rememberShimmerBrush()
+    Card(
+        modifier = modifier.testTag("movie_poster_shimmer_card"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .background(shimmer)
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(shimmer)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(shimmer)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun NewEpisodeBadge(
+    label: String = "NEW",
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = LiveEmerald.copy(alpha = 0.24f),
+        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.85f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            NewEpisodePulseDot(sizeDp = 6f)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 1
+            )
         }
     }
 }
@@ -567,7 +732,8 @@ fun ShowCard(
     modifier: Modifier = Modifier,
     tmdbArtworkUrl: String = "",
     onRequestTmdb: (() -> Unit)? = null,
-    enableOwnFocusAndClick: Boolean = true
+    enableOwnFocusAndClick: Boolean = true,
+    hasNewEpisode: Boolean = false
 ) {
     Card(
         modifier = modifier
@@ -642,6 +808,14 @@ fun ShowCard(
                     )
                 }
             }
+            if (hasNewEpisode && !show.isLive) {
+                NewEpisodeBadge(
+                    label = "NEW",
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                )
+            }
             // Show bottom-left title over loaded artwork; when editorial fallback is active, the large center-left title is already rendered cleanly
             if (hasDirectOrTmdbArt) {
                 Text(
@@ -657,6 +831,121 @@ fun ShowCard(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CatchUpEpisodeCard(
+    item: CatchUpEpisodeItem,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+    tmdbArtworkUrl: String = "",
+    onRequestTmdb: (() -> Unit)? = null
+) {
+    Card(
+        modifier = modifier
+            .width(244.dp)
+            .testTag("catchup_card_${item.show.id}")
+            .tvFocusGlow(shape = MaterialTheme.shapes.medium)
+            .clickable(onClick = onPlay),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0E101A)),
+        border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.42f))
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(Color(0xFF0A0B12))
+            ) {
+                RasagullaThumbnail(
+                    primaryUrl = item.episode.thumbnailUrl,
+                    tmdbArtworkUrl = tmdbArtworkUrl,
+                    fallbackPosterUrl = item.show.posterUrl,
+                    title = item.show.title,
+                    channel = item.show.channel,
+                    episodeDateBadge = item.episode.dateLabel,
+                    showEditorialTitle = false,
+                    onRequestTmdb = onRequestTmdb,
+                    contentDescription = item.episode.title,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.32f),
+                                    Color.Black.copy(alpha = 0.14f),
+                                    Color.Black.copy(alpha = 0.72f)
+                                )
+                            )
+                        )
+                )
+                NewEpisodeBadge(
+                    label = item.reasonLabel,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                )
+                if (item.episode.dateLabel.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xB8090A12),
+                        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = item.episode.dateLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play ${item.episode.title}",
+                            tint = Color.Black,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = item.show.title,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = LiveEmerald,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.episode.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -902,8 +1191,23 @@ fun StreamSourceRow(
     source: StreamSource,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    index: Int = 0,
+    showTechnicalDetails: Boolean = false
 ) {
+    val displayTitle = if (showTechnicalDetails) {
+        source.label
+    } else {
+        PlaybackUxHelpers.formatFriendlyStreamTitle(source, index)
+    }
+    val displaySubtitle = if (showTechnicalDetails) {
+        val latency = PlaybackUxHelpers.extractLatencyMs(source)?.let { " • ${it}ms" }.orEmpty()
+        if (source.isDirectVideo) "${source.engineLabel}$latency" else "External Browser Fallback"
+    } else {
+        PlaybackUxHelpers.formatFriendlyStreamSubtitle(source)
+    }
+    val badgeText = PlaybackUxHelpers.formatFriendlySpeedBadge(source)
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -951,19 +1255,21 @@ fun StreamSourceRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = source.label,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (source.isDirectVideo) "Native ExoPlayer HD" else "External Browser Fallback",
+                    text = displaySubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            QualityBadge(text = source.quality, accent = source.isDirectVideo)
+            QualityBadge(text = badgeText, accent = source.isDirectVideo)
         }
     }
 }
