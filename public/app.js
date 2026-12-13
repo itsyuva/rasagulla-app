@@ -725,11 +725,11 @@ const SHOW_METADATA = {
         sourceUrls: {
           tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
           tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-          backup: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+          backup: "https://arivumani.net/category/bigg-boss-tamil-season-10/",
         },
         mirrorUrls: [
+          "https://arivumani.net/category/bigg-boss-tamil-season-10/",
           "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-          "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
         ],
         year: "2026",
@@ -773,30 +773,18 @@ const SHOW_METADATA = {
       {
         id: "ss12_p1",
         label: "Season 12 (Latest)",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
         sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
           tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
           backup: "https://arivumani.net/categories/super-singer-s12/",
         },
         mirrorUrls: [
-          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
           "https://arivumani.net/categories/super-singer-s12/",
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/",
         ],
         year: "2026",
-      },
-      {
-        id: "ss_11",
-        label: "Super Singer 11",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
-        sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
-          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer/",
-          backup: "https://arivumani.net/categories/super-singer-s11/",
-        },
-        mirrorUrls: ["https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer/", "https://arivumani.net/categories/super-singer-s11/"],
-        year: "2025",
       },
       {
         id: "ssj_11",
@@ -809,6 +797,18 @@ const SHOW_METADATA = {
         },
         mirrorUrls: ["https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/", "https://arivumani.net/categories/super-singer-junior-11/"],
         year: "2026",
+      },
+      {
+        id: "ss_11",
+        label: "Super Singer 11",
+        categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          backup: "https://arivumani.net/categories/super-singer-s11/",
+        },
+        mirrorUrls: ["https://arivumani.net/categories/super-singer-s11/", "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"],
+        year: "2025",
       },
     ],
   },
@@ -861,9 +861,9 @@ const SHOW_METADATA = {
       {
         id: "srgmp_s6",
         label: "Season 6 (Latest)",
-        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
         sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
           tamilsiragu: "https://tamilsiragu.com/?s=saregamapa",
           backup: "https://arivumani.net/categories/saregamapa-seniors-s6/",
         },
@@ -875,7 +875,7 @@ const SHOW_METADATA = {
         label: "Season 5",
         categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s5/",
         sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
           tamilsiragu: "https://tamilsiragu.com/?s=saregamapa+seniors",
           backup: "https://arivumani.net/categories/saregamapa-seniors-s5/",
         },
@@ -1070,11 +1070,11 @@ const SHOW_METADATA = {
         categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
         sourceUrls: {
           tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-          tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+          tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
           backup: "https://arivumani.net/categories/dance-jodi-dance/",
         },
         mirrorUrls: [
-          "https://tamilsiragu.com/?s=dance+jodi+dance",
+          "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
           "https://arivumani.net/categories/dance-jodi-dance/",
         ],
         year: "2026",
@@ -1085,7 +1085,7 @@ const SHOW_METADATA = {
         categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
         sourceUrls: {
           tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-          tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+          tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
           backup: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
         },
         mirrorUrls: [],
@@ -6216,36 +6216,42 @@ function mountActiveStreamSource() {
       }
     }
 
-    // Step 2: Stall / Buffer Watchdog — >2 stalls within 15 seconds auto-fails over to next mirror OR TamilSiragu preserving exact timestamp
+    // Step 2: Stall / Buffer Watchdog — continuous stall > 4.5s OR >= 2 stalls in 15s auto-fails over to a distinct faster mirror or Backup
     const stallsIn15s = (p.stallEvents || []).filter((ts) => now - ts <= 15000).length;
-    if (stallsIn15s > 2 || stallsIn30s >= 3) {
+    const isContinuousTrigger = /continuous stall/i.test(String(reasonText || ""));
+    if (isContinuousTrigger || stallsIn15s >= 2 || stallsIn30s >= 3) {
       if (!p.isLive && Number.isFinite(video.currentTime) && video.currentTime > 2) {
         p.pendingSeekSec = video.currentTime;
       }
       p.stallEvents = [];
       clearActiveStallWatch();
+      const curRawUrl = String(p.sources[p.activeSourceIndex]?.rawUrl || p.sources[p.activeSourceIndex]?.url || "");
+      const isSlowDramiyos = /dramiyos-cdn\.com/i.test(curRawUrl);
       if (p.activeSourceIndex + 1 < p.sources.length) {
-        p.useProxy = false;
-        p.useFullProxy = false;
-        p.proxyFailedDirectFallback = false;
-        p.singleVariantRouteFlipped = false;
-        p.singleVariantMirrorPrompt = false;
-        p.activeSourceIndex += 1;
-        updateFailoverTelemetryPill("switching");
-        showToast("Switching to faster mirror...");
-        mountActiveStreamSource();
-        return;
+        const nextIdx = p.sources.findIndex(
+          (s, i) => i > p.activeSourceIndex && (!isSlowDramiyos || !/dramiyos-cdn\.com/i.test(s.rawUrl || s.url || ""))
+        );
+        if (nextIdx >= 0) {
+          p.useProxy = false;
+          p.useFullProxy = false;
+          p.proxyFailedDirectFallback = false;
+          p.singleVariantRouteFlipped = false;
+          p.singleVariantMirrorPrompt = false;
+          p.activeSourceIndex = nextIdx;
+          updateFailoverTelemetryPill("switching");
+          showToast("Switching to faster mirror...");
+          mountActiveStreamSource();
+          return;
+        }
       }
-      // If TV show on TamilDhool is buffering heavily and no mirror remains, auto-fallback to TamilSiragu preserving timestamp!
-      if (
-        !p.isLive &&
-        !p.tvSourceFallbackTried &&
-        SHOW_METADATA[p.episode?.showName] &&
-        (p.activeTvSource || state.selectedTvSource) === "tamildhool"
-      ) {
+      // If dramiyos-cdn is stalling on TamilDhool or TamilSiragu, jump directly to Backup (Arivumani/Playallu/Vimeo)
+      // instead of switching to the same throttled dramiyos-cdn stream!
+      const curProvider = p.activeTvSource || state.selectedTvSource || "tamildhool";
+      if (!p.isLive && !p.tvSourceFallbackTried && SHOW_METADATA[p.episode?.showName] && curProvider !== "backup") {
+        const targetProvider = isSlowDramiyos ? "backup" : curProvider === "tamildhool" ? "tamilsiragu" : "backup";
         p.tvSourceFallbackTried = true;
-        showToast("Switching to faster mirror (TamilSiragu)...");
-        window.__switchPlayerTvSource("tamilsiragu", { silentAuto: true });
+        showToast(`Stream slow — switching to ${targetProvider === "backup" ? "Backup" : "TamilSiragu"}...`);
+        window.__switchPlayerTvSource(targetProvider, { silentAuto: true });
         return;
       }
     }
@@ -7161,14 +7167,19 @@ async function fetchSeasonWithMirrors(sObj, signal, explicitProvider = null) {
 
   if (isNativePlatformRuntime() && window.RasagullaExtractor?.scrapeShowEpisodesPage) {
     const urlsToTry = [primary, ...mirrors];
+    let singleFallback = null;
     for (const u of urlsToTry) {
       if (signal?.aborted) return { episodes: [], pagination: null, aborted: true };
       const scraped = await window.RasagullaExtractor.scrapeShowEpisodesPage(u, state.selectedShow || "");
-      if (Array.isArray(scraped?.episodes) && scraped.episodes.length > 0) {
-        return { episodes: scraped.episodes, pagination: scraped.pagination || null };
+      const eps = Array.isArray(scraped?.episodes) ? scraped.episodes : [];
+      if (eps.length >= 2) {
+        return { episodes: eps, pagination: scraped.pagination || null };
+      }
+      if (eps.length === 1 && !singleFallback) {
+        singleFallback = { episodes: eps, pagination: scraped.pagination || null };
       }
     }
-    return { episodes: [], pagination: null };
+    return singleFallback || { episodes: [], pagination: null };
   }
   const params = new URLSearchParams({ url: primary });
   if (mirrors.length > 0) {

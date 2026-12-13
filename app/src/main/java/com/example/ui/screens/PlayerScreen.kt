@@ -120,6 +120,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -128,11 +129,14 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import java.util.concurrent.TimeUnit
 import com.example.R
 import com.example.model.ClusterNode
 import com.example.model.Episode
@@ -627,42 +631,68 @@ fun PlayerScreen(
                                     failoverState = FailoverTelemetryState.LOCKED
                                 }
                             },
-                            onBufferingStall = {
+                            onBufferingStall = { immediateFailover ->
                                 val now = System.currentTimeMillis()
-                                recentStallTimestamps.removeAll { now - it > 15_000L }
+                                recentStallTimestamps.removeAll { now - it > 20_000L }
                                 recentStallTimestamps.add(now)
-                                if (recentStallTimestamps.size > 2) {
+                                if (immediateFailover || recentStallTimestamps.size >= 2) {
                                     recentStallTimestamps.clear()
                                     val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
-                                    val nextDirectIdx = streams.indices.firstOrNull { idx ->
-                                        idx != selectedIndex && idx > selectedIndex && streams[idx].isDirectVideo
+                                    val isSlowDramiyos = currentSource.url.contains("dramiyos-cdn.com", ignoreCase = true)
+                                    // 1. Prefer next direct stream on a DIFFERENT host (never hop dramiyos -> dramiyos)
+                                    val nextDistinctDirectIdx = streams.indices.firstOrNull { idx ->
+                                        idx != selectedIndex &&
+                                            idx > selectedIndex &&
+                                            streams[idx].isDirectVideo &&
+                                            (!isSlowDramiyos || !streams[idx].url.contains("dramiyos-cdn.com", ignoreCase = true))
                                     }
-                                    if (nextDirectIdx != null) {
+                                    // 2. Otherwise use a fast in-app embed mirror (e.g. Abyss / Playallu / Vimeo)
+                                    val nextEmbedIdx = streams.indices.firstOrNull { idx ->
+                                        idx != selectedIndex && !streams[idx].isDirectVideo
+                                    }
+                                    if (nextDistinctDirectIdx != null) {
                                         preservedSeekMs = keepPos
                                         failoverState = FailoverTelemetryState.SWITCHING
                                         gestureFeedbackText = "Switching to faster mirror..."
-                                        selectedIndex = nextDirectIdx
+                                        selectedIndex = nextDistinctDirectIdx
                                     } else if (!isMovieStream && !effectiveIsLive && !isSwitchingProvider) {
-                                        val nextProvider = when (selectedTvSource) {
-                                            TvSourceProvider.TAMILDHOOL -> TvSourceProvider.TAMILSIRAGU
-                                            TvSourceProvider.TAMILSIRAGU -> TvSourceProvider.BACKUP
-                                            TvSourceProvider.BACKUP -> null
+                                        // Both TamilDhool.online and TamilSiragu share vtech-fu -> dramiyos-cdn;
+                                        // when dramiyos stalls, jump directly to Backup (Arivumani / Playallu / Vimeo)
+                                        // instead of switching to the same throttled dramiyos-cdn stream!
+                                        val nextProvider = when {
+                                            isSlowDramiyos && selectedTvSource != TvSourceProvider.BACKUP -> TvSourceProvider.BACKUP
+                                            selectedTvSource == TvSourceProvider.TAMILDHOOL -> TvSourceProvider.TAMILSIRAGU
+                                            selectedTvSource == TvSourceProvider.TAMILSIRAGU -> TvSourceProvider.BACKUP
+                                            else -> null
                                         }
                                         if (nextProvider != null) {
                                             preservedSeekMs = keepPos
                                             isSwitchingProvider = true
                                             failoverState = FailoverTelemetryState.SWITCHING
-                                            gestureFeedbackText = "Switching to faster mirror..."
+                                            gestureFeedbackText = "Stream slow — switching to ${nextProvider.shortLabel}..."
                                             viewModel.switchPlayerTvSource(showTitle, title, nextProvider) { ok, msg ->
                                                 isSwitchingProvider = false
                                                 if (ok) {
                                                     selectedIndex = 0
                                                     gestureFeedbackText = msg
+                                                } else if (nextEmbedIdx != null) {
+                                                    selectedIndex = nextEmbedIdx
+                                                    gestureFeedbackText = "Switching to backup player..."
                                                 } else {
                                                     failoverState = FailoverTelemetryState.HIDDEN
                                                 }
                                             }
+                                        } else if (nextEmbedIdx != null) {
+                                            preservedSeekMs = keepPos
+                                            failoverState = FailoverTelemetryState.SWITCHING
+                                            gestureFeedbackText = "Switching to backup player..."
+                                            selectedIndex = nextEmbedIdx
                                         }
+                                    } else if (nextEmbedIdx != null) {
+                                        preservedSeekMs = keepPos
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        gestureFeedbackText = "Switching to backup player..."
+                                        selectedIndex = nextEmbedIdx
                                     }
                                 }
                             },
@@ -2077,7 +2107,7 @@ private fun DirectExoPlayerSurface(
     onProgressSnapshot: (positionMs: Long, durationMs: Long) -> Unit,
     onPlaybackEnded: (durationMs: Long) -> Unit,
     onPlaybackLocked: () -> Unit,
-    onBufferingStall: () -> Unit,
+    onBufferingStall: (immediateFailover: Boolean) -> Unit,
     onPlaybackError: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -2088,14 +2118,26 @@ private fun DirectExoPlayerSurface(
         VideoAspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     }
 
+    var isCurrentlyBuffering by remember(source.url) { mutableStateOf(true) }
+    var hasStartedPlaybackState by remember(source.url) { mutableStateOf(false) }
+    var lastSeekTimestampMs by remember(source.url) { mutableLongStateOf(0L) }
+
     val exoPlayer = remember(source.url) {
         val headers = mutableMapOf("User-Agent" to RasagullaRepository.USER_AGENT)
         headers.putAll(source.requestHeaders)
 
-        val okHttpFactory = OkHttpDataSource.Factory(httpClient)
+        val streamingClient = httpClient.newBuilder()
+            .retryOnConnectionFailure(true)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+
+        val okHttpFactory = OkHttpDataSource.Factory(streamingClient)
             .setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
+        val errorPolicy = DefaultLoadErrorHandlingPolicy(4)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(errorPolicy)
 
         // Adaptive Bitrate (ABR) track selection: starts fast and adapts smoothly instead of stalling on a locked max variant
         val trackSelector = DefaultTrackSelector(context).apply {
@@ -2108,16 +2150,27 @@ private fun DirectExoPlayerSurface(
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20_000, // minBufferMs
-                60_000, // maxBufferMs
-                2_000,  // bufferForPlaybackMs (fast start)
-                4_000   // bufferForPlaybackAfterRebufferMs
+                30_000, // minBufferMs (deep smooth buffer)
+                90_000, // maxBufferMs
+                2_500,  // bufferForPlaybackMs (fast start)
+                5_000   // bufferForPlaybackAfterRebufferMs (avoids rapid stutter loop)
             )
-            .setBackBuffer(15_000, true)
+            .setBackBuffer(20_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
             .setInitialBitrateEstimate(5_000_000L)
             .build()
+
+        val isHlsSource = source.url.contains(".m3u8", ignoreCase = true) ||
+            source.url.contains("/hls/", ignoreCase = true) ||
+            source.quality.contains("HLS", ignoreCase = true)
+
+        val mediaItemBuilder = MediaItem.Builder().setUri(source.url)
+        if (isHlsSource) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        val mediaItem = mediaItemBuilder.build()
 
         ExoPlayer.Builder(context)
             .setTrackSelector(trackSelector)
@@ -2126,7 +2179,15 @@ private fun DirectExoPlayerSurface(
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
             .apply {
-                setMediaItem(MediaItem.fromUri(source.url))
+                if (isHlsSource) {
+                    val hlsSource = HlsMediaSource.Factory(dataSourceFactory)
+                        .setAllowChunklessPreparation(true)
+                        .setLoadErrorHandlingPolicy(errorPolicy)
+                        .createMediaSource(mediaItem)
+                    setMediaSource(hlsSource)
+                } else {
+                    setMediaItem(mediaItem)
+                }
                 if (resumePositionMs > 0L) {
                     seekTo(resumePositionMs)
                 }
@@ -2138,6 +2199,23 @@ private fun DirectExoPlayerSurface(
 
     LaunchedEffect(exoPlayer, playbackSpeed) {
         exoPlayer.setPlaybackSpeed(playbackSpeed)
+    }
+
+    // Real continuous-buffering watchdog: fires if playback stays frozen in STATE_BUFFERING
+    // for >= 6.5s (or initial load >= 9.5s), even when ExoPlayer never leaves STATE_BUFFERING!
+    LaunchedEffect(exoPlayer, isCurrentlyBuffering, hasStartedPlaybackState) {
+        if (!isCurrentlyBuffering) return@LaunchedEffect
+        val thresholdMs = if (hasStartedPlaybackState) 6_500L else 9_500L
+        delay(thresholdMs)
+        val now = System.currentTimeMillis()
+        if (
+            isCurrentlyBuffering &&
+            exoPlayer.playWhenReady &&
+            exoPlayer.playbackState == Player.STATE_BUFFERING &&
+            now - lastSeekTimestampMs > 2_500L
+        ) {
+            onBufferingStall(true)
+        }
     }
 
     // Periodic 500ms ticker for smooth progress scrubber + Live detection + Up Next + 10s persistence
@@ -2162,8 +2240,6 @@ private fun DirectExoPlayerSurface(
     }
 
     DisposableEffect(exoPlayer) {
-        var hasStartedPlayback = false
-        var lastSeekAtMs = 0L
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.height > 0) {
@@ -2183,26 +2259,30 @@ private fun DirectExoPlayerSurface(
                 reason: Int
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-                    lastSeekAtMs = System.currentTimeMillis()
+                    lastSeekTimestampMs = System.currentTimeMillis()
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                isCurrentlyBuffering = false
                 onPlayingChanged(false)
                 onPlaybackError(error.message ?: "Playback error")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
-                    hasStartedPlayback = true
+                    isCurrentlyBuffering = false
+                    hasStartedPlaybackState = true
                     if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
                     if (exoPlayer.playWhenReady) onPlaybackLocked()
                 } else if (playbackState == Player.STATE_BUFFERING) {
+                    isCurrentlyBuffering = true
                     val now = System.currentTimeMillis()
-                    if (hasStartedPlayback && exoPlayer.playWhenReady && now - lastSeekAtMs > 2_000L) {
-                        onBufferingStall()
+                    if (hasStartedPlaybackState && exoPlayer.playWhenReady && now - lastSeekTimestampMs > 2_000L) {
+                        onBufferingStall(false)
                     }
                 } else if (playbackState == Player.STATE_ENDED) {
+                    isCurrentlyBuffering = false
                     onPlayingChanged(false)
                     onPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
                 }
@@ -2211,7 +2291,8 @@ private fun DirectExoPlayerSurface(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 onPlayingChanged(isPlaying)
                 if (isPlaying) {
-                    hasStartedPlayback = true
+                    isCurrentlyBuffering = false
+                    hasStartedPlaybackState = true
                     if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
                     onPlaybackLocked()
                 } else {
@@ -2314,8 +2395,14 @@ private fun SandboxedEmbedWebView(
                         if (scheme != "http" && scheme != "https") return true
                         val targetHost = target.host?.lowercase().orEmpty()
                         if (adHostKeywords.any { targetHost.contains(it) }) return true
+                        val trustedPlayerHost = targetHost.contains("playallu.xyz") ||
+                            targetHost.contains("vnstream.net") ||
+                            targetHost.contains("abyssplayer.com") ||
+                            targetHost.contains("abysscdn.com") ||
+                            targetHost.contains("vimeo.com") ||
+                            targetHost.contains("vimeocdn.com")
                         // Block pop-under top-frame redirects away from the embed origin
-                        if (request.isForMainFrame && allowedHost.isNotBlank() &&
+                        if (request.isForMainFrame && allowedHost.isNotBlank() && !trustedPlayerHost &&
                             !targetHost.endsWith(allowedHost) && !allowedHost.endsWith(targetHost)
                         ) {
                             return true

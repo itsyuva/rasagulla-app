@@ -211,7 +211,11 @@ function isDisguisedTsExtension(absUrl: string): boolean {
 }
 
 function isSubManifestUrl(absUrl: string): boolean {
-  return /\.m3u8?(?:$|[?#])|playlist\.m3u8|master\.m3u8|index[^/]*\.m3u8/i.test(absUrl);
+  return (
+    /\.m3u8?(?:$|[?#])|playlist\.m3u8|master\.m3u8|index[^/]*\.m3u8/i.test(absUrl) ||
+    (/\/hls\d*\//i.test(absUrl) &&
+      !/\.(?:ts|m4s|mp4|aac|vtt|key|jpg|jpeg|png|webp|bin)(?:$|[?#])/i.test(absUrl))
+  );
 }
 
 function buildStreamProxyHref(

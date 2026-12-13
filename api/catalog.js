@@ -30,7 +30,7 @@ const CATALOG_SHOWS = [
     sourceUrls: {
       tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
       tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-      backup: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+      backup: "https://arivumani.net/category/bigg-boss-tamil-season-10/",
     },
     posterUrl: POSTERS.biggBoss,
     badge: "VIJAY TV • 24/7 LIVE & S10",
@@ -42,11 +42,11 @@ const CATALOG_SHOWS = [
         sourceUrls: {
           tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
           tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-          backup: "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
+          backup: "https://arivumani.net/category/bigg-boss-tamil-season-10/",
         },
         mirrorUrls: [
+          "https://arivumani.net/category/bigg-boss-tamil-season-10/",
           "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-          "https://arivumani.net/categories/bigg-boss-tamil-season-10/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/bigg-boss-tamil-season-10/",
         ],
         year: "2026",
@@ -84,9 +84,9 @@ const CATALOG_SHOWS = [
     id: "Super Singer Season 12",
     title: "Super Singer Season 12",
     channel: "Vijay TV",
-    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+    categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
     sourceUrls: {
-      tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+      tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
       tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
       backup: "https://arivumani.net/categories/super-singer-s12/",
     },
@@ -96,33 +96,18 @@ const CATALOG_SHOWS = [
       {
         id: "ss12_p1",
         label: "Season 12 (Latest)",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
         sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
           tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
           backup: "https://arivumani.net/categories/super-singer-s12/",
         },
         mirrorUrls: [
-          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
           "https://arivumani.net/categories/super-singer-s12/",
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
           "https://www.tamiltvserial.com/category/vijay-tv/vijay-tv-shows/super-singer-season-12/",
         ],
         year: "2026",
-      },
-      {
-        id: "ss_11",
-        label: "Super Singer 11",
-        categoryUrl: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
-        sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
-          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer/",
-          backup: "https://arivumani.net/categories/super-singer-s11/",
-        },
-        mirrorUrls: [
-          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer/",
-          "https://arivumani.net/categories/super-singer-s11/",
-        ],
-        year: "2025",
       },
       {
         id: "ssj_11",
@@ -138,6 +123,21 @@ const CATALOG_SHOWS = [
           "https://arivumani.net/categories/super-singer-junior-11/",
         ],
         year: "2026",
+      },
+      {
+        id: "ss_11",
+        label: "Super Singer 11",
+        categoryUrl: "https://arivumani.net/categories/super-singer-s11/",
+        sourceUrls: {
+          tamildhool: "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
+          tamilsiragu: "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+          backup: "https://arivumani.net/categories/super-singer-s11/",
+        },
+        mirrorUrls: [
+          "https://arivumani.net/categories/super-singer-s11/",
+          "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+        ],
+        year: "2025",
       },
     ],
   },
@@ -187,9 +187,9 @@ const CATALOG_SHOWS = [
     id: "SaReGaMaPa Seniors",
     title: "SaReGaMaPa Seniors",
     channel: "Zee Tamil",
-    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+    categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
     sourceUrls: {
-      tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+      tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
       tamilsiragu: "https://tamilsiragu.com/?s=saregamapa",
       backup: "https://arivumani.net/categories/saregamapa-seniors-s6/",
     },
@@ -199,9 +199,9 @@ const CATALOG_SHOWS = [
       {
         id: "srgmp_s6",
         label: "Season 6 (Latest)",
-        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+        categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
         sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
           tamilsiragu: "https://tamilsiragu.com/?s=saregamapa",
           backup: "https://arivumani.net/categories/saregamapa-seniors-s6/",
         },
@@ -216,7 +216,7 @@ const CATALOG_SHOWS = [
         label: "Season 5",
         categoryUrl: "https://arivumani.net/categories/saregamapa-seniors-s5/",
         sourceUrls: {
-          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/sa-re-ga-ma-pa-seniors/",
+          tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
           tamilsiragu: "https://tamilsiragu.com/?s=saregamapa+seniors",
           backup: "https://arivumani.net/categories/saregamapa-seniors-s5/",
         },
@@ -416,7 +416,7 @@ const CATALOG_SHOWS = [
     categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
     sourceUrls: {
       tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-      tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+      tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
       backup: "https://arivumani.net/categories/dance-jodi-dance/",
     },
     posterUrl: POSTERS.danceJodi,
@@ -428,11 +428,11 @@ const CATALOG_SHOWS = [
         categoryUrl: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
         sourceUrls: {
           tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-          tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+          tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
           backup: "https://arivumani.net/categories/dance-jodi-dance/",
         },
         mirrorUrls: [
-          "https://tamilsiragu.com/?s=dance+jodi+dance",
+          "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
           "https://arivumani.net/categories/dance-jodi-dance/",
           "https://www.tamiltvserial.com/category/zee-tamil/zee-tamil-tv-shows/dance-jodi-dance/",
         ],
@@ -444,7 +444,7 @@ const CATALOG_SHOWS = [
         categoryUrl: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
         sourceUrls: {
           tamildhool: "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-          tamilsiragu: "https://tamilsiragu.com/?s=dance+jodi+dance",
+          tamilsiragu: "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
           backup: "https://arivumani.net/categories/dance-jodi-dance/page/2/",
         },
         mirrorUrls: [],
@@ -1412,19 +1412,22 @@ function parseEpisodesFromHtml(html, pageUrl, targetUrl) {
     (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) || [])[1] ||
     "";
 
+  // Strip <aside>/sidebar widgets so unrelated recent posts never pollute show lists
+  const cleanedHtml = String(html || "").replace(/<aside\b[\s\S]*?<\/aside>/gi, "");
   const articleRegex = /<article[\s\S]*?<\/article>/gi;
   let match;
-  while ((match = articleRegex.exec(html)) !== null) {
+  while ((match = articleRegex.exec(cleanedHtml)) !== null) {
     const block = match[0];
     const headingLink =
       block.match(/<h[23][^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i) ||
       block.match(/<a[^>]+href=["']([^"']+)["'][^>]+title=["']([^"']+)["']/i);
     if (!headingLink) continue;
 
-    let href = headingLink[1].replace(/[\r\n]+/g, "").trim();
+    let href = decodeHtmlEntities(headingLink[1]).replace(/[\r\n]+/g, "").trim();
     if (
       !href ||
       href.includes("/category/") ||
+      href.includes("/categories/") ||
       href.includes("watch-live-stream-bigg-boss") ||
       /live-24-?7/i.test(href)
     ) {
@@ -1698,16 +1701,21 @@ async function scrapeWithMirrorFailover(primaryUrl, mirrorUrls = []) {
     .map((u) => String(u || "").trim())
     .filter((u, idx, arr) => /^https?:\/\//i.test(u) && arr.indexOf(u) === idx);
   let lastScraped = null;
+  let singleEpFallback = null;
   for (const url of candidates) {
     try {
       const scraped = await scrapeShowCategory(url, true);
       lastScraped = scraped;
       const realEps = (scraped.episodes || []).filter((e) => !e.isLiveStream);
-      if (realEps.length > 0) {
+      if (realEps.length >= 2) {
         return scraped;
+      }
+      if (realEps.length === 1 && !singleEpFallback) {
+        singleEpFallback = scraped;
       }
     } catch (_) {}
   }
+  if (singleEpFallback) return singleEpFallback;
   const fallbackEps = getInitialEpisodesForUrl(primaryUrl);
   if (fallbackEps.length > 0 && (!lastScraped || (lastScraped.episodes || []).filter((e) => !e.isLiveStream).length === 0)) {
     const existing = lastScraped?.episodes || [];

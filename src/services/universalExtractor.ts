@@ -560,10 +560,17 @@ export function extractStreamUrlsFromText(
     pushUrl(m[0], "1080p HD", "regex-scan");
   }
 
+  const extensionlessHlsRe = /https?:\/\/[^\s"'<>\\]+\/hls\/[a-zA-Z0-9_=\-!+/]{8,}[^\s"'<>\\]*/gi;
+  while ((m = extensionlessHlsRe.exec(normalized)) !== null) {
+    pushUrl(m[0], "1080p HD", "hls-path");
+  }
+
   candidates.sort((a, b) => {
     const score = (c: { url: string; type: string }) => {
       const lower = c.url.toLowerCase();
       let s = c.type === "hls" ? 300 : c.type === "dash" ? 200 : 100;
+      if (/vcdnx\.com/i.test(lower)) s += 80;
+      if (/dramiyos-cdn\.com/i.test(lower)) s -= 60;
       if (/master\.m3u8|playlist\.m3u8/i.test(lower)) s += 50;
       if (/1080p?|fhd|hd/i.test(lower)) s += 20;
       if (/240p|360p|480p|low|index-v1-a1|chunklist/i.test(lower)) s -= 40;
@@ -948,12 +955,14 @@ async function resolveKnownEmbedHost(
     // Domain-locked Vimeo players often return 401/403 to server-side scrapers while playing HD cleanly in an iframe
     if (/vimeo\.com/i.test(embedUrl)) {
       const vidMatch = embedUrl.match(/vimeo\.com\/(?:video\/)?(\d{6,14})/i);
+      const hashMatch = embedUrl.match(/[?&]h=([a-zA-Z0-9]+)/i);
+      const hashPart = hashMatch && hashMatch[1] ? `h=${hashMatch[1]}&` : "";
       const cleanEmbed = vidMatch
-        ? `https://player.vimeo.com/video/${vidMatch[1]}?autoplay=1&dnt=1`
+        ? `https://player.vimeo.com/video/${vidMatch[1]}?${hashPart}autoplay=1&dnt=1`
         : embedUrl;
       sources.push(
         buildSourceObject({
-          name: "TamilDhool Vimeo • HD Player",
+          name: "Vimeo • HD Player",
           url: cleanEmbed,
           type: "iframe",
           resolution: "1080p",
@@ -1670,10 +1679,12 @@ export async function resolveUniversalStreams(
       const sb = scoreByRaw.get(b.rawUrl || b.url);
       if (sa && sb) {
         if (sa.ok !== sb.ok) return sa.ok ? -1 : 1;
-        // Prefer HLS over progressive when latencies are within 350ms, otherwise fastest CDN wins
+        // Prefer fast unthrottled CDNs (e.g. vcdnx) over chronically throttled dramiyos-cdn
         const hlsBonusA = a.type === "hls" ? -200 : 0;
         const hlsBonusB = b.type === "hls" ? -200 : 0;
-        return sa.latencyMs + hlsBonusA - (sb.latencyMs + hlsBonusB);
+        const slowPenA = /dramiyos-cdn\.com/i.test(a.rawUrl || a.url) ? 1500 : 0;
+        const slowPenB = /dramiyos-cdn\.com/i.test(b.rawUrl || b.url) ? 1500 : 0;
+        return sa.latencyMs + hlsBonusA + slowPenA - (sb.latencyMs + hlsBonusB + slowPenB);
       }
       return 0;
     });
@@ -1883,19 +1894,21 @@ export async function scrapeShowEpisodesPage(
   const episodes: ExtractedEpisode[] = [];
   const seenUrls = new Set<string>();
 
+  const cleanedHtml = String(html || "").replace(/<aside\b[\s\S]*?<\/aside>/gi, "");
   const articleRe = /<article[\s\S]*?<\/article>/gi;
   let match: RegExpExecArray | null;
-  while ((match = articleRe.exec(html)) !== null) {
+  while ((match = articleRe.exec(cleanedHtml)) !== null) {
     const block = match[0];
     const headingLink =
       block.match(/<h[23][^>]*>\s*<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i) ||
       block.match(/<a[^>]+href=["']([^"']+)["'][^>]+title=["']([^"']+)["']/i);
     if (!headingLink) continue;
 
-    let href = headingLink[1].replace(/[\r\n]+/g, "").trim();
+    let href = decodeHtmlEntities(headingLink[1]).replace(/[\r\n]+/g, "").trim();
     if (
       !href ||
       href.includes("/category/") ||
+      href.includes("/categories/") ||
       href.includes("watch-live-stream-bigg-boss") ||
       href.includes("live-24-7")
     ) {

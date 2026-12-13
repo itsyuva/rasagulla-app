@@ -112,7 +112,7 @@ class RasagullaRepository {
             sourceUrls = mapOf(
                 "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
                 "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                "backup" to "https://arivumani.net/categories/bigg-boss-tamil-season-10/"
+                "backup" to "https://arivumani.net/category/bigg-boss-tamil-season-10/"
             ),
             seasons = listOf(
                 ShowSeason(
@@ -122,12 +122,12 @@ class RasagullaRepository {
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
                         "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "https://arivumani.net/categories/bigg-boss-tamil-season-10/"
+                        "https://arivumani.net/category/bigg-boss-tamil-season-10/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
                         "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "backup" to "https://arivumani.net/categories/bigg-boss-tamil-season-10/"
+                        "backup" to "https://arivumani.net/category/bigg-boss-tamil-season-10/"
                     )
                 ),
                 ShowSeason(
@@ -164,10 +164,10 @@ class RasagullaRepository {
             subtitle = "Tamil Nadu's flagship singing reality show on Vijay TV",
             channel = "Vijay TV",
             posterUrl = "https://arivumani.net/wp-content/uploads/2026/11/sss12.jpg-230x150.webp",
-            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
+            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
             badge = "SEASON 12",
             sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
+                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
                 "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                 "backup" to "https://arivumani.net/categories/super-singer-s12/"
             ),
@@ -175,31 +175,16 @@ class RasagullaRepository {
                 ShowSeason(
                     id = "ss_s12",
                     label = "Season 12",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
+                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                        "https://arivumani.net/categories/super-singer-s12/"
+                        "https://arivumani.net/categories/super-singer-s12/",
+                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"
                     ),
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer/",
+                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
                         "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "backup" to "https://arivumani.net/categories/super-singer-s12/"
-                    )
-                ),
-                ShowSeason(
-                    id = "ss_s11",
-                    label = "Season 11",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=super+singer+season+11",
-                        "https://arivumani.net/categories/super-singer-s11/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=super+singer+season+11",
-                        "backup" to "https://arivumani.net/categories/super-singer-s11/"
                     )
                 ),
                 ShowSeason(
@@ -215,6 +200,21 @@ class RasagullaRepository {
                         "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "backup" to "https://arivumani.net/categories/super-singer-junior-11/"
+                    )
+                ),
+                ShowSeason(
+                    id = "ss_s11",
+                    label = "Season 11",
+                    url = "https://arivumani.net/categories/super-singer-s11/",
+                    sourceLabel = "Backup",
+                    mirrorUrls = listOf(
+                        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
+                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"
+                    ),
+                    sourceUrls = mapOf(
+                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
+                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+                        "backup" to "https://arivumani.net/categories/super-singer-s11/"
                     )
                 )
             )
@@ -367,7 +367,7 @@ class RasagullaRepository {
             badge = "ZEE TAMIL",
             sourceUrls = mapOf(
                 "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                "tamilsiragu" to "https://tamilsiragu.com/?s=dance+jodi+dance",
+                "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
                 "backup" to "https://arivumani.net/categories/dance-jodi-dance/"
             ),
             seasons = listOf(
@@ -377,12 +377,12 @@ class RasagullaRepository {
                     url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=dance+jodi+dance",
+                        "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
                         "https://arivumani.net/categories/dance-jodi-dance/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=dance+jodi+dance",
+                        "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
                         "backup" to "https://arivumani.net/categories/dance-jodi-dance/"
                     )
                 ),
@@ -391,10 +391,13 @@ class RasagullaRepository {
                     label = "Page 2",
                     url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
                     sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf("https://arivumani.net/categories/dance-jodi-dance/page/2/"),
+                    mirrorUrls = listOf(
+                        "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
+                        "https://arivumani.net/categories/dance-jodi-dance/page/2/"
+                    ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=dance+jodi+dance",
+                        "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
                         "backup" to "https://arivumani.net/categories/dance-jodi-dance/page/2/"
                     )
                 )
@@ -589,8 +592,8 @@ class RasagullaRepository {
         } else {
             val sourceMap = (season?.sourceUrls.orEmpty().ifEmpty { show.sourceUrls })
             val providerOrder = when (preferredProvider) {
-                TvSourceProvider.TAMILDHOOL -> listOf("tamildhool", "tamilsiragu", "backup")
-                TvSourceProvider.TAMILSIRAGU -> listOf("tamilsiragu", "tamildhool", "backup")
+                TvSourceProvider.TAMILDHOOL -> listOf("tamildhool", "backup", "tamilsiragu")
+                TvSourceProvider.TAMILSIRAGU -> listOf("tamilsiragu", "backup", "tamildhool")
                 TvSourceProvider.BACKUP -> listOf("backup", "tamilsiragu", "tamildhool")
             }
             buildList {
@@ -606,16 +609,23 @@ class RasagullaRepository {
             }.filter { it.isNotBlank() }.distinct()
         }
 
+        var weakSingleFallback: EpisodePageResult? = null
         for (targetUrl in candidateUrls) {
             val html = fetchHtml(targetUrl, forceRefresh = forceRefresh) ?: continue
             val doc = Jsoup.parse(html, targetUrl)
+            // Reject single-post redirects (e.g. /super-singer/ redirecting to 1 single post)
+            val isSinglePost = doc.selectFirst("body.single, body.single-post") != null
             val episodes = parseEpisodesFromDocument(doc, show.title, show.channel, show.posterUrl)
-            if (episodes.isNotEmpty()) {
+            if (episodes.size >= 2 && !isSinglePost) {
                 val nextPage = extractNextPageUrl(doc, targetUrl)
                 return@withContext EpisodePageResult(episodes, nextPage)
             }
+            if (episodes.isNotEmpty() && !isSinglePost && weakSingleFallback == null) {
+                val nextPage = extractNextPageUrl(doc, targetUrl)
+                weakSingleFallback = EpisodePageResult(episodes, nextPage)
+            }
         }
-        EpisodePageResult(emptyList(), null)
+        weakSingleFallback ?: EpisodePageResult(emptyList(), null)
     }
 
     /**
@@ -633,14 +643,29 @@ class RasagullaRepository {
                 it.title.contains(showTitle, ignoreCase = true))
         }
 
+        val showKeywords = (matchingShow?.title ?: showTitle)
+            .lowercase()
+            .replace(Regex("""\b(season|s\d+|tamil|tv|show|live)\b"""), " ")
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 3 }
+            .distinct()
+
+        fun titleMatchesShow(candidateText: String): Boolean {
+            if (showKeywords.isEmpty()) return true
+            val hay = candidateText.lowercase()
+            return showKeywords.any { hay.contains(it) }
+        }
+
         val seasonUrl = matchingShow?.seasons?.firstOrNull()?.sourceUrls?.get(provider.id)
             ?: matchingShow?.sourceUrls?.get(provider.id)
 
         val dateMatch = extractDateFromTitle(episodeTitle)
             .replace("/", "-")
             .trim()
-        val dayOrEpToken = Regex("""\b(day\s*\d+|ep(?:isode)?\s*\d+|s\d+ep\d+)\b""", RegexOption.IGNORE_CASE)
-            .find(episodeTitle)?.value?.lowercase()?.replace(Regex("""\s+"""), " ")
+        val dayNum = Regex("""\bday\s*[-_]?0*(\d{1,3})\b""", RegexOption.IGNORE_CASE)
+            .find(episodeTitle)?.groupValues?.get(1)
+        val epNum = Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?0*(\d{1,4})\b""", RegexOption.IGNORE_CASE)
+            .find(episodeTitle)?.groupValues?.get(1)
 
         val candidatePages = mutableListOf<String>()
 
@@ -649,10 +674,14 @@ class RasagullaRepository {
             if (!html.isNullOrBlank()) {
                 val doc = Jsoup.parse(html, seasonUrl)
                 val eps = parseEpisodesFromDocument(doc, showTitle, matchingShow?.channel ?: "Tamil TV", "")
+                    .filter { titleMatchesShow("${it.title} ${it.url}") }
                 val matched = eps.firstOrNull { ep ->
-                    val hay = "${ep.title} ${ep.dateLabel} ${ep.url}".lowercase()
-                    (dateMatch.isNotBlank() && hay.replace("/", "-").contains(dateMatch.lowercase())) ||
-                        (!dayOrEpToken.isNullOrBlank() && hay.contains(dayOrEpToken))
+                    val hay = "${ep.title} ${ep.dateLabel} ${ep.url}".lowercase().replace("/", "-")
+                    dateMatch.isNotBlank() && hay.contains(dateMatch.lowercase())
+                } ?: eps.firstOrNull { ep ->
+                    val hay = "${ep.title} ${ep.url}".lowercase()
+                    (!dayNum.isNullOrBlank() && Regex("""\bday\s*[-_]?0*$dayNum\b""").containsMatchIn(hay)) ||
+                        (!epNum.isNullOrBlank() && Regex("""\b(?:s\d+\s*ep|ep(?:isode)?)\s*[-_]?0*$epNum\b""").containsMatchIn(hay))
                 } ?: eps.firstOrNull()
                 if (matched != null) {
                     candidatePages.add(matched.url)
@@ -660,26 +689,27 @@ class RasagullaRepository {
             }
         }
 
-        // Also search directly on the target provider if category matching didn't find the exact episode
-        val cleanQuery = episodeTitle
-            .replace(Regex("""\b(Watch Online|Full Episode|Tamil Show|HD|Free|Vijay TV|Zee Tamil)\b""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-            .take(52)
-        if (cleanQuery.length >= 4) {
-            val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-            val searchUrl = when (provider) {
-                TvSourceProvider.TAMILDHOOL -> "https://www.tamildhool.tech/?s=$encoded"
-                TvSourceProvider.TAMILSIRAGU -> "https://tamilsiragu.com/?s=$encoded"
-                TvSourceProvider.BACKUP -> "https://arivumani.net/?s=$encoded"
-            }
-            val searchHtml = fetchHtml(searchUrl, forceRefresh = false)
-            if (!searchHtml.isNullOrBlank()) {
-                val doc = Jsoup.parse(searchHtml, searchUrl)
-                doc.select("article h2 a, article h3 a, .entry-title a, .post-title a")
-                    .mapNotNull { it.absUrl("href").takeIf { u -> u.startsWith("http") && !u.contains("live-24-7", ignoreCase = true) } }
-                    .take(2)
-                    .forEach { if (it !in candidatePages) candidatePages.add(it) }
+        // Only search if the category page didn't yield a verified episode for this show
+        if (candidatePages.isEmpty()) {
+            val cleanQuery = "${matchingShow?.title ?: showTitle} ${dateMatch.ifBlank { dayNum?.let { "Day $it" } ?: "" }}"
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .take(48)
+            if (cleanQuery.length >= 4) {
+                val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+                val searchUrl = when (provider) {
+                    TvSourceProvider.TAMILDHOOL -> "https://www.tamildhool.tech/?s=$encoded"
+                    TvSourceProvider.TAMILSIRAGU -> "https://tamilsiragu.com/?s=$encoded"
+                    TvSourceProvider.BACKUP -> "https://arivumani.net/?s=$encoded"
+                }
+                val searchHtml = fetchHtml(searchUrl, forceRefresh = false)
+                if (!searchHtml.isNullOrBlank()) {
+                    val doc = Jsoup.parse(searchHtml, searchUrl)
+                    parseEpisodesFromDocument(doc, showTitle, matchingShow?.channel ?: "Tamil TV", "")
+                        .filter { titleMatchesShow("${it.title} ${it.url}") }
+                        .take(2)
+                        .forEach { if (it.url !in candidatePages) candidatePages.add(it.url) }
+                }
             }
         }
 
@@ -726,6 +756,13 @@ class RasagullaRepository {
         val results = mutableListOf<Episode>()
         val seenUrls = mutableSetOf<String>()
 
+        // Work on a scoped clone with sidebars/widgets/header/footer removed so unrelated sidebar
+        // posts (e.g. Neeya Naana in Arivumani's recent-posts widget) NEVER pollute another show!
+        val scopedRoot: Element = (doc.selectFirst("main, #primary, #main, .site-main, .content-area, #content")
+            ?: doc.body()
+            ?: doc).clone()
+        scopedRoot.select("aside, #sidebar, .sidebar, .widget, .widget-area, footer, #footer, nav, .related-posts, .yarpp-related").remove()
+
         val articleSelectors = listOf(
             "article",
             "div.post",
@@ -736,16 +773,38 @@ class RasagullaRepository {
         )
 
         val nodes = articleSelectors.asSequence()
-            .map { doc.select(it) }
+            .map { scopedRoot.select(it) }
             .firstOrNull { it.isNotEmpty() }
-            ?: doc.select("h2 a, h3 a")
+            ?: scopedRoot.select("h2 a, h3 a")
+
+        // Strict selector priority order (Jsoup comma-separated selectFirst picks DOM order, NOT priority,
+        // which previously matched empty image <a href> before <h3 class="post-title"><a> on Arivumani!)
+        val titleLinkSelectors = listOf(
+            "h2 a[href]",
+            "h3 a[href]",
+            ".entry-title a[href]",
+            ".post-title a[href]",
+            "a[rel=bookmark][href]",
+            "a[title][href]",
+            "a[href]"
+        )
 
         for (el in nodes) {
-            val link = if (el.tagName() == "a") el else {
-                el.selectFirst("h2 a, h3 a, .entry-title a, .post-title a, a[rel=bookmark], a[href]")
+            val link = if (el.tagName() == "a") {
+                el
+            } else {
+                titleLinkSelectors.asSequence()
+                    .flatMap { sel -> el.select(sel).asSequence() }
+                    .firstOrNull { candidate ->
+                        val t = candidate.attr("title").ifBlank { candidate.text() }.trim()
+                        t.length >= 4
+                    }
             } ?: continue
 
-            val href = link.absUrl("href").trim()
+            val href = link.absUrl("href")
+                .replace("&amp;", "&")
+                .replace("&#038;", "&")
+                .trim()
             if (href.isBlank() || !href.startsWith("http")) continue
             val normalizedHref = href.trimEnd('/')
             val normalizedBase = doc.baseUri().trim().trimEnd('/')

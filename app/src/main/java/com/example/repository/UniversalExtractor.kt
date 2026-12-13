@@ -139,7 +139,7 @@ class UniversalExtractor(
         .build()
 
     fun isDirectMediaUrl(url: String): Boolean =
-        Regex("""\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
+        Regex("""(?:\.(?:m3u8|mpd|mp4|webm|mkv)(?:$|[?#&])|/hls/[a-zA-Z0-9_=\-!+/]{8,})""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
 
     fun isIptvPlaylistUrl(url: String): Boolean =
         Regex("""\.m3u8?(?:$|[?#&])""", RegexOption.IGNORE_CASE).containsMatchIn(url.trim())
@@ -426,20 +426,68 @@ class UniversalExtractor(
                 i += 1
             }
 
-            val rest = html.substring(i, minOf(html.length, i + 200_000))
-            val tailMatch = Regex(
-                """^\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['"])((?:\\.|(?!\3).)*)\3\.split\(\s*['"]\|['"]\s*\)""",
-                setOf(RegexOption.DOT_MATCHES_ALL)
-            ).find(rest)
+            // Parse ", radix, count, 'sym|tab'.split('|')" using linear O(N) scanner (NO backtracking regex!)
+            // Prevents StackOverflowError on Android ART for 10KB+ tamilgun.space / earnvids packer blocks.
+            var j = i
+            fun skipWs() {
+                while (j < html.length && html[j].isWhitespace()) j++
+            }
+            fun readIntToken(): Int? {
+                skipWs()
+                val start = j
+                while (j < html.length && html[j].isDigit()) j++
+                return if (j > start) html.substring(start, j).toIntOrNull() else null
+            }
 
-            if (tailMatch == null) {
+            skipWs()
+            if (j >= html.length || html[j] != ',') {
                 searchIdx = i
                 continue
             }
+            j++
+            val radix = readIntToken()
+            skipWs()
+            if (radix == null || j >= html.length || html[j] != ',') {
+                searchIdx = i
+                continue
+            }
+            j++
+            val count = readIntToken()
+            skipWs()
+            if (count == null || j >= html.length || html[j] != ',') {
+                searchIdx = i
+                continue
+            }
+            j++
+            skipWs()
+            val symQuote = html.getOrNull(j)
+            if (symQuote != '\'' && symQuote != '"') {
+                searchIdx = i
+                continue
+            }
+            j++
+            val symBuilder = StringBuilder()
+            while (j < html.length) {
+                val ch = html[j]
+                if (ch == '\\' && j + 1 < html.length) {
+                    symBuilder.append(html[j + 1])
+                    j += 2
+                    continue
+                }
+                if (ch == symQuote) {
+                    j++
+                    break
+                }
+                symBuilder.append(ch)
+                j++
+            }
+            skipWs()
+            if (!html.startsWith(".split(", j)) {
+                searchIdx = j
+                continue
+            }
 
-            val radix = tailMatch.groupValues[1].toIntOrNull() ?: 36
-            val count = tailMatch.groupValues[2].toIntOrNull() ?: 0
-            val symtab = tailMatch.groupValues[4].split('|')
+            val symtab = symBuilder.toString().split('|')
             val payload = payloadBuilder.toString()
 
             val unpacked = Regex("""\b\w+\b""").replace(payload) { wordMatch ->
@@ -452,7 +500,7 @@ class UniversalExtractor(
                 }
             }
             sb.append(unpacked).append('\n')
-            searchIdx = i + tailMatch.range.last + 1
+            searchIdx = j + 7
         }
 
         return sb.toString()
@@ -514,8 +562,11 @@ class UniversalExtractor(
             rx.findAll(normalized).forEach { addCandidate(it.groupValues[1]) }
         }
 
-        // 2. Direct media regex scan
+        // 2. Direct media regex scan (including extensionless /hls/... streams from vcdnlare/vcdnx)
         Regex("""https?://[^\s"'<>\\`]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^\s"'<>\\`]*)?""", RegexOption.IGNORE_CASE)
+            .findAll(normalized)
+            .forEach { addCandidate(it.value) }
+        Regex("""https?://[^\s"'<>\\`]+/hls/[a-zA-Z0-9_=\-!+/]{8,}[^\s"'<>\\`]*""", RegexOption.IGNORE_CASE)
             .findAll(normalized)
             .forEach { addCandidate(it.value) }
 
@@ -532,10 +583,12 @@ class UniversalExtractor(
         val rankedCandidates = candidates.sortedByDescending { url ->
             val lower = url.lowercase()
             var score = when {
-                lower.contains(".m3u8") -> 300
+                lower.contains(".m3u8") || lower.contains("/hls/") -> 300
                 lower.contains(".mpd") -> 200
                 else -> 100
             }
+            if (lower.contains("vcdnx.com")) score += 80
+            if (lower.contains("dramiyos-cdn.com")) score -= 60
             if (lower.contains("master.m3u8") || lower.contains("playlist.m3u8")) score += 50
             if (lower.contains("1080") || lower.contains("fhd")) score += 20
             if (lower.contains("240p") || lower.contains("360p") || lower.contains("480p") ||
@@ -549,7 +602,7 @@ class UniversalExtractor(
         return rankedCandidates.mapIndexed { idx, url ->
             val lower = url.lowercase()
             val extLabel = when {
-                lower.contains(".m3u8") -> "HLS HD"
+                lower.contains(".m3u8") || lower.contains("/hls/") -> "HLS HD"
                 lower.contains(".mpd") -> "DASH HD"
                 lower.contains(".webm") -> "WEBM HD"
                 lower.contains(".mkv") -> "MKV HD"
@@ -668,7 +721,7 @@ class UniversalExtractor(
     }
 
     /**
-     * Fast 2.5s HEAD / Range=0-1 probe to measure mirror reachability and latency.
+     * Fast 2.5s Range probe to measure mirror reachability and real CDN latency.
      */
     private fun probeStreamLatencyMs(source: StreamSource): Long {
         val start = System.nanoTime()
@@ -676,7 +729,7 @@ class UniversalExtractor(
             val reqBuilder = Request.Builder()
                 .url(source.url)
                 .header("User-Agent", DESKTOP_USER_AGENT)
-                .header("Range", "bytes=0-1")
+                .header("Range", "bytes=0-32767")
                 .get()
             source.requestHeaders["Referer"]?.takeIf { it.isNotBlank() }?.let {
                 reqBuilder.header("Referer", it)
@@ -686,6 +739,11 @@ class UniversalExtractor(
             }
             probeClient.newCall(reqBuilder.build()).execute().use { resp ->
                 if (resp.code in 200..399) {
+                    // Read a small sample so slow/throttled hosts accurately show higher latency
+                    resp.body?.byteStream()?.use { stream ->
+                        val buf = ByteArray(8192)
+                        stream.read(buf)
+                    }
                     ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
                 } else {
                     Long.MAX_VALUE
@@ -711,7 +769,13 @@ class UniversalExtractor(
         val rankedDirect = directList.sortedWith(
             compareBy<StreamSource> { TAMILGUN_PORTAL_PATTERN.containsMatchIn(it.url) }
                 .thenBy { (latencies[it.url] ?: Long.MAX_VALUE) == Long.MAX_VALUE }
-                .thenBy { latencies[it.url] ?: Long.MAX_VALUE }
+                .thenBy {
+                    val raw = latencies[it.url] ?: Long.MAX_VALUE
+                    // Deprioritize chronically throttled dramiyos-cdn when a faster mirror (e.g. vcdnx) responded
+                    if (raw < Long.MAX_VALUE && it.url.contains("dramiyos-cdn.com", ignoreCase = true)) {
+                        raw + 1_500L
+                    } else raw
+                }
         ).mapIndexed { idx, src ->
             val role = when (idx) {
                 0 -> PlayerEngineRole.PRIMARY_JW
@@ -1070,11 +1134,14 @@ class UniversalExtractor(
             }
         }
 
-        // Vimeo domain-privacy-aware extraction (TamilDhool cloaked wrappers like wellhabitatlas.com)
+        // Vimeo domain-privacy-aware extraction (TamilDhool & Arivumani; preserves ?h=... privacy hash!)
         if (lower.contains("vimeo.com")) {
             val vimeoId = Regex("""(?:player\.vimeo\.com/video/|vimeo\.com/(?:video/)?)(\d{6,12})""", RegexOption.IGNORE_CASE)
                 .find(embedUrl)?.groupValues?.get(1)
-            val playerUrl = if (!vimeoId.isNullOrBlank()) "https://player.vimeo.com/video/$vimeoId" else embedUrl
+            val privacyHash = Regex("""[?&]h=([a-zA-Z0-9]+)""", RegexOption.IGNORE_CASE)
+                .find(embedUrl)?.groupValues?.get(1)
+            val hashQuery = if (!privacyHash.isNullOrBlank()) "?h=$privacyHash" else ""
+            val playerUrl = if (!vimeoId.isNullOrBlank()) "https://player.vimeo.com/video/$vimeoId$hashQuery" else embedUrl
             val wrapperRef = referer.takeIf { it.startsWith("http") } ?: "https://www.tamildhool.tech/"
             val vimeoHtml = fetchText(playerUrl, referer = wrapperRef, origin = getOriginSafe(wrapperRef))
                 ?: fetchText(playerUrl, referer = "https://www.tamildhool.tech/", origin = "https://www.tamildhool.tech")
@@ -1105,11 +1172,16 @@ class UniversalExtractor(
                     }
             }
             if (found.isEmpty() && !vimeoId.isNullOrBlank()) {
-                // Domain-locked Vimeo video -> play cleanly in WebView with wrapper Referer header
+                // Domain-locked Vimeo video -> play cleanly in WebView with preserved ?h= privacy hash & Referer header
+                val embedPlayUrl = if (!privacyHash.isNullOrBlank()) {
+                    "https://player.vimeo.com/video/$vimeoId?h=$privacyHash&autoplay=1&dnt=1"
+                } else {
+                    "https://player.vimeo.com/video/$vimeoId?autoplay=1&dnt=1"
+                }
                 found.add(
                     StreamSource(
-                        label = "TamilDhool HD Player (Vimeo)",
-                        url = "https://player.vimeo.com/video/$vimeoId?autoplay=1&dnt=1",
+                        label = "Vimeo HD Player",
+                        url = embedPlayUrl,
                         quality = "1080p",
                         isDirectVideo = false,
                         requestHeaders = mapOf(
@@ -1125,8 +1197,9 @@ class UniversalExtractor(
             return UniversalStreamResult(found, "stage-2-embed-host")
         }
 
-        // Fetch embed HTML with host-matched Referer + desktop User-Agent
+        // Fetch embed HTML with host-matched Referer + desktop User-Agent (fallback to parent referer if needed)
         val embedHtml = fetchText(embedUrl, referer = effectiveReferer, origin = hostOrigin)
+            ?: fetchText(embedUrl, referer = referer, origin = getOriginSafe(referer))
             ?: return UniversalStreamResult(found, "stage-2-embed-host")
 
         // Pure-Kotlin Dean Edwards P.A.C.K.E.R. unpacking (handles luplaylu.com, lulustream, streamwish, filemoon, vidhide)
