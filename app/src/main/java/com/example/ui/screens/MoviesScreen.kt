@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -34,10 +34,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import com.example.R
 import com.example.model.MovieCategory
 import com.example.model.Show
 import com.example.ui.components.MoviePosterCard
+import com.example.ui.components.tvFocusGlow
 import com.example.viewmodel.RasagullaViewModel
 
 @Composable
@@ -51,6 +59,13 @@ fun MoviesScreen(
     val isLoading by viewModel.isLoadingMovies.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
     val savedIds = watchlist.map { it.id }.toSet()
+
+    val firstFilterFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60L)
+        runCatching { firstFilterFocusRequester.requestFocus() }
+    }
 
     Column(
         modifier = modifier
@@ -82,6 +97,7 @@ fun MoviesScreen(
                 onClick = { viewModel.loadMovies(selectedCategory, forceRefresh = true) },
                 modifier = Modifier
                     .size(48.dp)
+                    .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
                     .testTag("movies_refresh_button")
             ) {
                 Icon(
@@ -93,9 +109,9 @@ fun MoviesScreen(
         }
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 12.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 10.dp)
         ) {
             items(MovieCategory.entries) { category ->
                 val isSelected = category == selectedCategory
@@ -114,7 +130,11 @@ fun MoviesScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    modifier = Modifier.testTag("movie_filter_${category.name.lowercase()}")
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .then(if (isSelected) Modifier.focusRequester(firstFilterFocusRequester) else Modifier)
+                        .tvFocusGlow(shape = RoundedCornerShape(10.dp), focusedScale = 1.06f)
+                        .testTag("movie_filter_${category.name.lowercase()}")
                 )
             }
         }
@@ -140,7 +160,7 @@ fun MoviesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(movies, key = { it.id }) { movie ->
+                    itemsIndexed(movies, key = { idx, movie -> "${movie.id}#$idx" }) { _, movie ->
                         MoviePosterCard(
                             movie = movie,
                             isSaved = savedIds.contains(movie.id),

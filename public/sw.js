@@ -1,11 +1,11 @@
 // Rasagulla Minimal Network-First PWA Service Worker
-const CACHE_NAME = "rasagulla-shell-v13";
+const CACHE_NAME = "rasagulla-shell-v14";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
-  "/styles.css?v=13",
-  "/rasagulla-core.js?v=13",
-  "/app.js?v=13",
+  "/styles.css?v=14",
+  "/rasagulla-core.js?v=14",
+  "/app.js?v=14",
   "/favicon.ico",
 ];
 

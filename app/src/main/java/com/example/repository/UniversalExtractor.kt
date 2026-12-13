@@ -104,6 +104,17 @@ class UniversalExtractor(
             "vijay tv", "zee tamil", "sun tv", "sony vizha", "colors tamil",
             "tamil tv", "tamil tv shows"
         )
+
+        private val RX_PACKER_WORD = Regex("""\b\w+\b""")
+        private val RX_NON_MEDIA_EXT = Regex("""\.(?:jpg|jpeg|png|webp|gif|svg|css|js|vtt|srt|ico|woff2?|ttf)(?:$|[?#])""")
+        private val RX_STRUCTURED_STREAM_PATTERNS = listOf(
+            Regex("""["']?(?:file|src|source|hls|streamUrl|hlsManifestUrl|manifestUrl|video_url|url)["']?\s*[:=]\s*["'](https?://[^"'\s<>\\]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^"'\s<>\\]*)?)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<source[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<video[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE)
+        )
+        private val RX_DIRECT_MEDIA_SCAN = Regex("""https?://[^\s"'<>\\`]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^\s"'<>\\`]*)?""", RegexOption.IGNORE_CASE)
+        private val RX_HLS_PATH_SCAN = Regex("""https?://[^\s"'<>\\`]+/hls/[a-zA-Z0-9_=\-!+/]{8,}[^\s"'<>\\`]*""", RegexOption.IGNORE_CASE)
+        private val RX_ATOB_CALL = Regex("""atob\(\s*["']([A-Za-z0-9+/=]{16,})["']\s*\)""")
     }
 
     data class UniversalStreamResult(
@@ -490,7 +501,7 @@ class UniversalExtractor(
             val symtab = symBuilder.toString().split('|')
             val payload = payloadBuilder.toString()
 
-            val unpacked = Regex("""\b\w+\b""").replace(payload) { wordMatch ->
+            val unpacked = RX_PACKER_WORD.replace(payload) { wordMatch ->
                 val token = wordMatch.value
                 val idx = decodePackerBase(token, radix)
                 if (idx in 0 until count && idx < symtab.size && symtab[idx].isNotEmpty()) {
@@ -545,7 +556,7 @@ class UniversalExtractor(
             val clean = rawUrl.trim().trimEnd(',', ';', ')', ']', '"', '\'')
             if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
             val lower = clean.lowercase()
-            if (Regex("""\.(?:jpg|jpeg|png|webp|gif|svg|css|js|vtt|srt|ico|woff2?|ttf)(?:$|[?#])""").containsMatchIn(lower)) {
+            if (RX_NON_MEDIA_EXT.containsMatchIn(lower)) {
                 return
             }
             if (lower.contains("thumb") && !isDirectMediaUrl(lower)) return
@@ -553,25 +564,20 @@ class UniversalExtractor(
         }
 
         // 1. Structured player configs: file:"...", src:"...", hlsManifestUrl:"..."
-        val structuredPatterns = listOf(
-            Regex("""["']?(?:file|src|source|hls|streamUrl|hlsManifestUrl|manifestUrl|video_url|url)["']?\s*[:=]\s*["'](https?://[^"'\s<>\\]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^"'\s<>\\]*)?)["']""", RegexOption.IGNORE_CASE),
-            Regex("""<source[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""<video[^>]+src=["'](https?://[^"'\s<>]+)["']""", RegexOption.IGNORE_CASE)
-        )
-        for (rx in structuredPatterns) {
+        for (rx in RX_STRUCTURED_STREAM_PATTERNS) {
             rx.findAll(normalized).forEach { addCandidate(it.groupValues[1]) }
         }
 
         // 2. Direct media regex scan (including extensionless /hls/... streams from vcdnlare/vcdnx)
-        Regex("""https?://[^\s"'<>\\`]+\.(?:m3u8|mpd|mp4|webm|mkv)(?:\?[^\s"'<>\\`]*)?""", RegexOption.IGNORE_CASE)
+        RX_DIRECT_MEDIA_SCAN
             .findAll(normalized)
             .forEach { addCandidate(it.value) }
-        Regex("""https?://[^\s"'<>\\`]+/hls/[a-zA-Z0-9_=\-!+/]{8,}[^\s"'<>\\`]*""", RegexOption.IGNORE_CASE)
+        RX_HLS_PATH_SCAN
             .findAll(normalized)
             .forEach { addCandidate(it.value) }
 
         // 3. Safe base64 atob("...") decoding
-        Regex("""atob\(\s*["']([A-Za-z0-9+/=]{16,})["']\s*\)""").findAll(normalized).forEach { match ->
+        RX_ATOB_CALL.findAll(normalized).forEach { match ->
             runCatching {
                 val decoded = String(Base64.decode(match.groupValues[1], Base64.DEFAULT), Charsets.UTF_8)
                 if (decoded.startsWith("http://") || decoded.startsWith("https://")) {

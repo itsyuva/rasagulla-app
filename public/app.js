@@ -103,55 +103,6 @@ function filterPlayableStreamSources(sources) {
     .map((x) => x.src);
 }
 
-/**
- * Generates an instant inline 16:9 SVG Data-URI poster if any image ever fails to load.
- * Ensures zero broken browser image icons or raw alt text anywhere in the UI.
- */
-function buildSvgPosterDataUri(title = "Rasagulla HD", subtitle = "1080P STREAM") {
-  const safeTitle = String(title || "Rasagulla HD")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .slice(0, 42);
-  const safeSub = String(subtitle || "1080P HD")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .slice(0, 28);
-
-  let hash = 0;
-  for (let i = 0; i < safeTitle.length; i++) {
-    hash = (hash * 31 + safeTitle.charCodeAt(i)) >>> 0;
-  }
-  const palettes = [
-    ["#1a0912", "#3b0a1e", "#ff2a54"],
-    ["#071426", "#0d2847", "#00e5ff"],
-    ["#1c1108", "#3d220a", "#ff9e00"],
-    ["#0c1a14", "#113628", "#00e676"],
-    ["#140c24", "#28154a", "#b388ff"],
-  ];
-  const [c1, c2, accent] = palettes[hash % palettes.length];
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
-    <defs>
-      <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="${c1}"/>
-        <stop offset="60%" stop-color="${c2}"/>
-        <stop offset="100%" stop-color="#05060a"/>
-      </linearGradient>
-    </defs>
-    <rect width="640" height="360" fill="url(#g)"/>
-    <circle cx="520" cy="80" r="160" fill="${accent}" fill-opacity="0.14"/>
-    <rect x="28" y="26" width="136" height="28" rx="14" fill="rgba(0,0,0,0.55)" stroke="${accent}" stroke-width="1.5"/>
-    <text x="96" y="45" text-anchor="middle" fill="${accent}" font-family="system-ui,sans-serif" font-size="11" font-weight="800" letter-spacing="1">${safeSub}</text>
-    <circle cx="320" cy="155" r="34" fill="rgba(229,9,20,0.9)" stroke="#ffffff" stroke-width="2"/>
-    <polygon points="312,141 312,169 336,155" fill="#ffffff"/>
-    <text x="32" y="292" fill="#ffffff" font-family="system-ui,sans-serif" font-size="23" font-weight="800">${safeTitle}</text>
-    <text x="32" y="322" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing="1.2">RASAGULLA • 1080P SMART STREAM</text>
-  </svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
 
 // ============================================================================
 // 3-TIER THUMBNAIL WATERFALL (TMDB v3 + 7-DAY CACHE + APPLE TV EDITORIAL FALLBACK)
@@ -1716,20 +1667,6 @@ function resolveDirectScrapedImageUrl(rawUrl) {
   return normalized;
 }
 
-function resolveSafeImageUrl(rawUrl, showOrMovieTitle = "Rasagulla HD") {
-  const direct = resolveDirectScrapedImageUrl(rawUrl);
-  if (direct) return direct;
-  const cached = getCachedTmdbArtwork(showOrMovieTitle);
-  if (cached?.found && (cached.backdropUrl || cached.posterUrl)) {
-    return cached.backdropUrl || cached.posterUrl;
-  }
-  const meta = SHOW_METADATA[showOrMovieTitle];
-  if (meta?.poster && !meta.poster.startsWith("/sprites/")) {
-    return resolveDirectScrapedImageUrl(meta.poster);
-  }
-  return "";
-}
-
 function isInMyList(id) {
   return state.myList.some((item) => item.id === id);
 }
@@ -1876,6 +1813,18 @@ function formatTime(sec) {
 }
 
 const STREAM_FAILURE_DIAGNOSTICS = new Map();
+const MAX_STREAM_PREFETCH_ENTRIES = 30;
+const MAX_STREAM_DIAG_ENTRIES = 40;
+
+function setBoundedClientMap(map, key, value, maxSize) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 function resolveStreamWithCache(targetUrl, _title = "", bypassCache = false) {
   if (!targetUrl) return Promise.resolve([]);
@@ -1930,13 +1879,23 @@ function resolveStreamWithCache(targetUrl, _title = "", bypassCache = false) {
     }
 
     if (failedHosts.length > 0) {
-      STREAM_FAILURE_DIAGNOSTICS.set(targetUrl, Array.from(new Set(failedHosts)).slice(0, 6));
+      setBoundedClientMap(
+        STREAM_FAILURE_DIAGNOSTICS,
+        targetUrl,
+        Array.from(new Set(failedHosts)).slice(0, 6),
+        MAX_STREAM_DIAG_ENTRIES
+      );
     } else {
       STREAM_FAILURE_DIAGNOSTICS.delete(targetUrl);
     }
 
     if (sources.length > 0) {
-      STREAM_PREFETCH_CACHE.set(targetUrl, { ts: Date.now(), sources });
+      setBoundedClientMap(
+        STREAM_PREFETCH_CACHE,
+        targetUrl,
+        { ts: Date.now(), sources },
+        MAX_STREAM_PREFETCH_ENTRIES
+      );
     }
     return sources;
   })()
@@ -9344,10 +9303,12 @@ window.__submitAddShowLinks = async function () {
       // Seed in-memory stream prefetch cache for instant 0ms playback right after adding
       const firstEp = extracted.episodes?.[0];
       if (firstEp?.resolvedSources?.length > 0) {
-        STREAM_PREFETCH_CACHE.set(firstEp.episodePageUrl || targetUrl, {
-          ts: Date.now(),
-          sources: firstEp.resolvedSources,
-        });
+        setBoundedClientMap(
+          STREAM_PREFETCH_CACHE,
+          firstEp.episodePageUrl || targetUrl,
+          { ts: Date.now(), sources: firstEp.resolvedSources },
+          MAX_STREAM_PREFETCH_ENTRIES
+        );
       }
       state.extractionStatuses[i] = {
         url: targetUrl,
@@ -9613,14 +9574,6 @@ function shouldShowUpdateBanner() {
   if (!relVer) return false;
   if (String(state.ota.dismissedVersion || "") === relVer) return false;
   return true;
-}
-
-function formatOneLineReleaseNotes(notes) {
-  const cleaned = String(notes || "")
-    .replace(/[#*_`>~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return cleaned || "New playback improvements, bug fixes & performance updates.";
 }
 
 function formatReleasePublishedAt(isoString) {

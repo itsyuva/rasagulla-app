@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,20 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,7 +36,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +46,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -102,6 +99,12 @@ fun SettingsDialog(
     var repoText by remember(otaState.repo) { mutableStateOf(otaState.repo) }
     var manualUrlText by remember(otaState.manualUrl) { mutableStateOf(otaState.manualUrl) }
     var tmdbText by remember(tmdbCredential) { mutableStateOf(tmdbCredential) }
+    val closeFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80L)
+        runCatching { closeFocusRequester.requestFocus() }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -121,6 +124,12 @@ fun SettingsDialog(
                     .fillMaxWidth(if (isTwoColumn) 0.90f else 0.94f)
                     .widthIn(max = 980.dp)
                     .heightIn(max = if (isTwoColumn) 600.dp else 700.dp)
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                            onDismiss()
+                            true
+                        } else false
+                    }
                     .testTag("settings_dialog")
             ) {
                 Column(
@@ -159,7 +168,8 @@ fun SettingsDialog(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .size(48.dp)
-                                .tvFocusGlow(shape = RoundedCornerShape(999.dp))
+                                .focusRequester(closeFocusRequester)
+                                .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
                                 .testTag("settings_close_button")
                         ) {
                             Icon(
@@ -332,7 +342,7 @@ private fun OtaUpdatesSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            imageVector = Icons.Rounded.SystemUpdate,
+            imageVector = RasagullaIcons.SystemUpdate,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.size(20.dp)
@@ -359,6 +369,7 @@ private fun OtaUpdatesSection(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusGlow(shape = RoundedCornerShape(8.dp), focusedScale = 1.01f, includeChildFocus = true)
             .testTag("settings_ota_repo_input")
     )
 
@@ -390,7 +401,7 @@ private fun OtaUpdatesSection(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Checking…")
             } else {
-                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(RasagullaIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Check for Updates")
             }
@@ -406,7 +417,7 @@ private fun OtaUpdatesSection(
                 .testTag("settings_reset_ota_button")
         ) {
             Icon(
-                Icons.Rounded.RestartAlt,
+                RasagullaIcons.RestartAlt,
                 contentDescription = "Reset to Default Source",
                 tint = Color.White,
                 modifier = Modifier.size(18.dp)
@@ -477,7 +488,7 @@ private fun OtaUpdatesSection(
                             .tvFocusGlow(shape = RoundedCornerShape(12.dp))
                             .testTag("settings_install_update_button")
                     ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(RasagullaIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             if (otaState.downloading) {
@@ -499,7 +510,7 @@ private fun OtaUpdatesSection(
             .tvFocusGlow(shape = RoundedCornerShape(12.dp))
             .testTag("settings_manual_url_toggle")
     ) {
-        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(RasagullaIcons.Link, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(if (showManualInput) "Hide Manual Update URL" else "Manual Update URL (Direct .apk)")
     }
@@ -522,6 +533,7 @@ private fun OtaUpdatesSection(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvFocusGlow(shape = RoundedCornerShape(8.dp), focusedScale = 1.01f, includeChildFocus = true)
                     .testTag("settings_manual_url_input")
             )
 
@@ -537,7 +549,7 @@ private fun OtaUpdatesSection(
                     .testTag("settings_install_manual_button")
             ) {
                 Icon(
-                    Icons.Rounded.CloudDownload,
+                    RasagullaIcons.CloudDownload,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(18.dp)
@@ -573,7 +585,7 @@ private fun PlaybackPreferencesSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            imageVector = Icons.Rounded.Tune,
+            imageVector = RasagullaIcons.Tune,
             contentDescription = null,
             tint = Color(0xFF38BDF8),
             modifier = Modifier.size(20.dp)
@@ -601,7 +613,6 @@ private fun PlaybackPreferencesSection(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
-                    .focusable()
                     .clickable(onClick = onCycleDefaultAspect)
                     .padding(horizontal = 6.dp, vertical = 6.dp)
                     .testTag("settings_aspect_ratio_button"),
@@ -614,7 +625,7 @@ private fun PlaybackPreferencesSection(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AspectRatio,
+                        imageVector = RasagullaIcons.AspectRatio,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
@@ -643,7 +654,6 @@ private fun PlaybackPreferencesSection(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
-                    .focusable()
                     .clickable(onClick = onToggleAutoNext)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
                     .testTag("settings_autonext_toggle"),
@@ -656,7 +666,7 @@ private fun PlaybackPreferencesSection(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayCircleOutline,
+                        imageVector = RasagullaIcons.PlayCircleOutline,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
@@ -677,6 +687,7 @@ private fun PlaybackPreferencesSection(
                 Switch(
                     checked = autoNextEnabled,
                     onCheckedChange = { onToggleAutoNext() },
+                    modifier = Modifier.focusProperties { canFocus = false },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = LiveEmerald
@@ -692,7 +703,6 @@ private fun PlaybackPreferencesSection(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
-                    .focusable()
                     .clickable(onClick = onToggleShowStreamStats)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
                     .testTag("settings_stream_stats_toggle"),
@@ -705,7 +715,7 @@ private fun PlaybackPreferencesSection(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Speed,
+                        imageVector = RasagullaIcons.Speed,
                         contentDescription = null,
                         tint = Color(0xFF38BDF8),
                         modifier = Modifier.size(20.dp)
@@ -726,6 +736,7 @@ private fun PlaybackPreferencesSection(
                 Switch(
                     checked = showStreamStats,
                     onCheckedChange = { onToggleShowStreamStats() },
+                    modifier = Modifier.focusProperties { canFocus = false },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = LiveEmerald
@@ -745,16 +756,21 @@ private fun PlaybackPreferencesSection(
                     singleLine = true,
                     visualTransformation = if (showTmdbValue) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
-                        IconButton(onClick = { showTmdbValue = !showTmdbValue }) {
+                        IconButton(
+                            onClick = { showTmdbValue = !showTmdbValue },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
+                        ) {
                             Icon(
-                                imageVector = if (showTmdbValue) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                imageVector = if (showTmdbValue) RasagullaIcons.VisibilityOff else RasagullaIcons.Visibility,
                                 contentDescription = if (showTmdbValue) "Hide token" else "Show token",
                                 tint = Color.White.copy(alpha = 0.72f)
                             )
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF38BDF8),
+                        focusedBorderColor = Color.White,
                         unfocusedBorderColor = JuicyGlassBorder,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
@@ -763,6 +779,7 @@ private fun PlaybackPreferencesSection(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvFocusGlow(shape = RoundedCornerShape(8.dp), focusedScale = 1.01f, includeChildFocus = true)
                         .testTag("settings_tmdb_key_input")
                 )
                 Row(
@@ -845,7 +862,7 @@ private fun LibraryCacheUtilitiesSection(
                 .tvFocusGlow(shape = RoundedCornerShape(14.dp))
                 .testTag("settings_sync_custom_button")
         ) {
-            Icon(Icons.Rounded.Sync, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(RasagullaIcons.Sync, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = if (isSyncingCustom) "Syncing…" else "Sync Library",
@@ -865,7 +882,7 @@ private fun LibraryCacheUtilitiesSection(
                 .testTag("settings_clear_cache_button")
         ) {
             Icon(
-                Icons.Rounded.CleaningServices,
+                RasagullaIcons.CleaningServices,
                 contentDescription = null,
                 tint = Color(0xFF38BDF8),
                 modifier = Modifier.size(18.dp)
@@ -894,7 +911,7 @@ private fun LibraryCacheUtilitiesSection(
                 .testTag("settings_export_backup_button")
         ) {
             Icon(
-                Icons.Rounded.CloudDownload,
+                RasagullaIcons.CloudDownload,
                 contentDescription = null,
                 tint = LiveEmerald,
                 modifier = Modifier.size(18.dp)
@@ -918,7 +935,7 @@ private fun LibraryCacheUtilitiesSection(
                 .testTag("settings_import_backup_button")
         ) {
             Icon(
-                Icons.Rounded.UploadFile,
+                RasagullaIcons.UploadFile,
                 contentDescription = null,
                 tint = Color(0xFF38BDF8),
                 modifier = Modifier.size(18.dp)

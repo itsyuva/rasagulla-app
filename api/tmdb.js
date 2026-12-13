@@ -9,7 +9,18 @@ const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const TTL_MS = TTL_SECONDS * 1000;
 const TMDB_BACKDROP_BASE = "https://image.tmdb.org/t/p/w1280";
 const TMDB_POSTER_BASE = "https://image.tmdb.org/t/p/w500";
+const MAX_MEMORY_CACHE = 250;
 const memoryCache = new Map();
+
+function setMemoryCache(key, value) {
+  if (memoryCache.has(key)) memoryCache.delete(key);
+  memoryCache.set(key, value);
+  while (memoryCache.size > MAX_MEMORY_CACHE) {
+    const oldest = memoryCache.keys().next().value;
+    if (oldest === undefined) break;
+    memoryCache.delete(oldest);
+  }
+}
 
 function getUpstashConfig() {
   const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "";
@@ -229,7 +240,7 @@ module.exports = async function tmdbHandler(req, res) {
     if (typeof remoteRaw === "string" && remoteRaw.startsWith("{")) {
       try {
         const parsed = JSON.parse(remoteRaw);
-        memoryCache.set(cacheKey, { cachedAt: Date.now(), payload: parsed });
+        setMemoryCache(cacheKey, { cachedAt: Date.now(), payload: parsed });
         return res.status(200).json({ ...parsed, cached: "upstash" });
       } catch (_) {}
     }
@@ -295,7 +306,7 @@ module.exports = async function tmdbHandler(req, res) {
     };
 
     // Persist both positive AND negative results for 7 days
-    memoryCache.set(cacheKey, { cachedAt: Date.now(), payload });
+    setMemoryCache(cacheKey, { cachedAt: Date.now(), payload });
     await upstashCommand(["SET", cacheKey, JSON.stringify(payload), "EX", String(TTL_SECONDS)]);
 
     return res.status(200).json({ ...payload, cached: "live" });

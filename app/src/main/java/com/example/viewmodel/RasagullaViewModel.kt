@@ -226,8 +226,9 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
     val tmdbCredential: StateFlow<String> = libraryStore.tmdbCredential
     val tmdbArtworkByShow: StateFlow<Map<String, TmdbArtwork>> = libraryStore.tmdbCache
 
+    private data class PrefetchedEntry(val streams: List<StreamSource>, val savedAtMs: Long)
     private val inFlightTmdbKeys = ConcurrentHashMap.newKeySet<String>()
-    private val prefetchedStreams = ConcurrentHashMap<String, List<StreamSource>>()
+    private val prefetchedStreams = ConcurrentHashMap<String, PrefetchedEntry>()
     private val inFlightPrefetchUrls = ConcurrentHashMap.newKeySet<String>()
 
     private val _freshEpisodeShowIds = MutableStateFlow<Set<String>>(emptySet())
@@ -419,48 +420,6 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         val nextPos = ((safePos + if (delta > 0) 1 else -1) % visualEnsembleOrder.size + visualEnsembleOrder.size) % visualEnsembleOrder.size
         _focusedClusterIndex.value = visualEnsembleOrder[nextPos]
         return true
-    }
-
-    /**
-     * True 2D D-pad mapping for the staggered 2-row ensemble stage:
-     * - Left/Right moves within the current row (wrapping 0..4).
-     * - Up/Down jumps cleanly between Back Row (0) and Front Row (1) at the same column.
-     * - Returns false when pressing Down on Front Row (so focus drops to Open Show -> Continue Watching)
-     *   or Up on Back Row (so focus returns to header).
-     */
-    fun moveClusterFocus2D(dx: Int, dy: Int): Boolean {
-        val current = clusterNodes[_focusedClusterIndex.value]
-        val row = current.stageRow
-        val col = current.stageCol
-        if (dx != 0) {
-            val nextCol = ((col + dx) % 5 + 5) % 5
-            val target = clusterNodes.firstOrNull { it.stageRow == row && it.stageCol == nextCol }
-            if (target != null) {
-                _focusedClusterIndex.value = target.index
-                return true
-            }
-        }
-        if (dy < 0) {
-            if (row == 1) {
-                val target = clusterNodes.firstOrNull { it.stageRow == 0 && it.stageCol == col }
-                if (target != null) {
-                    _focusedClusterIndex.value = target.index
-                    return true
-                }
-            }
-            return false
-        }
-        if (dy > 0) {
-            if (row == 0) {
-                val target = clusterNodes.firstOrNull { it.stageRow == 1 && it.stageCol == col }
-                if (target != null) {
-                    _focusedClusterIndex.value = target.index
-                    return true
-                }
-            }
-            return false
-        }
-        return false
     }
 
     fun updateTmdbCredential(value: String) {
@@ -662,6 +621,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     onResult?.invoke(false, "No episode match found on ${provider.shortLabel}")
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 onResult?.invoke(false, e.message ?: "Unable to switch to ${provider.shortLabel}")
             }
@@ -765,6 +726,8 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
     companion object {
         private const val OTA_CHECK_THROTTLE_MS = 30L * 60L * 1000L
+        private const val PREFETCH_TTL_MS = 10 * 60 * 1000L
+        private const val MAX_PREFETCH_ENTRIES = 24
     }
 
     fun downloadAndInstallApk(context: Context, apkUrl: String) {
@@ -1365,7 +1328,9 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun prefetchNextEpisodeStreams(episode: Episode) {
         val url = episode.url.trim()
-        if (url.isBlank() || prefetchedStreams.containsKey(url)) return
+        val now = System.currentTimeMillis()
+        val existing = prefetchedStreams[url]
+        if (url.isBlank() || (existing != null && now - existing.savedAtMs < PREFETCH_TTL_MS)) return
         if (!inFlightPrefetchUrls.add(url)) return
         viewModelScope.launch {
             try {
@@ -1375,7 +1340,14 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
                     presetStreams = episode.directStreams
                 )
                 if (streams.isNotEmpty()) {
-                    prefetchedStreams[url] = streams
+                    // Evict expired or oldest entries before inserting so memory stays bounded.
+                    val ts = System.currentTimeMillis()
+                    prefetchedStreams.entries.removeIf { ts - it.value.savedAtMs >= PREFETCH_TTL_MS }
+                    while (prefetchedStreams.size >= MAX_PREFETCH_ENTRIES) {
+                        val oldestKey = prefetchedStreams.entries.minByOrNull { it.value.savedAtMs }?.key ?: break
+                        prefetchedStreams.remove(oldestKey)
+                    }
+                    prefetchedStreams[url] = PrefetchedEntry(streams, ts)
                 }
             } catch (_: Exception) {
             } finally {
@@ -1393,8 +1365,11 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         extractionWatchdogJob?.cancel()
         _extractionStalled.value = false
 
-        // Zero-wait Up Next launch if silently pre-fetched during final 2 minutes
-        val cached = prefetchedStreams.remove(pageUrl.trim())
+        // Zero-wait Up Next launch if silently pre-fetched during final 2 minutes (and not expired)
+        val cachedEntry = prefetchedStreams.remove(pageUrl.trim())
+        val cached = cachedEntry?.takeIf {
+            System.currentTimeMillis() - it.savedAtMs < PREFETCH_TTL_MS
+        }?.streams
         if (!cached.isNullOrEmpty()) {
             _extractionStage.value = StreamExtractionStage.RESOLVING_PRIMARY
             _streamResolveState.value = StreamResolveState.Ready(cached)

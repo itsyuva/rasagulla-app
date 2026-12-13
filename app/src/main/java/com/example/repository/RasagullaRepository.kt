@@ -15,6 +15,9 @@ import com.example.model.StreamSource
 import com.example.model.TmdbArtwork
 import com.example.model.TvSourceProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,6 +39,41 @@ class RasagullaRepository {
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
         private const val CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val MAX_HTML_CACHE_ENTRIES = 64
+
+        private val RX_PAGE_NUM = Regex("""/page/(\d+)/?""")
+        private val RX_SEASON_SLUG = Regex("""^s\d+$""", RegexOption.IGNORE_CASE)
+        private val RX_MOVIE_YEAR = Regex("""(202[0-9]|201[0-9])""")
+        private val RX_ALT_QUERY_NOISE = Regex("""\b(Watch Online|Full Episode|Tamil Show|HD|Free)\b""", RegexOption.IGNORE_CASE)
+        private val RX_TAMILDHOOL_TECH = Regex("""https?://(?:www\.)?tamildhool\.tech""", RegexOption.IGNORE_CASE)
+        private val RX_TAMILDHOOL_ONLINE = Regex("""https?://(?:www\.)?tamildhool\.online""", RegexOption.IGNORE_CASE)
+        private val RX_WHITESPACE = Regex("""\s+""")
+        private val RX_WATCH_ONLINE = Regex("""Watch Online.*$""", RegexOption.IGNORE_CASE)
+        private val RX_MOVIE_YEAR_SUFFIX = Regex("""\s*\(\d{4}\).*$""")
+        private val RX_FULL_MOVIE = Regex("""Full Movie.*$""", RegexOption.IGNORE_CASE)
+        private val RX_DATE_IN_TITLE = Regex("""\b(\d{1,2}[-/ ]\w{3,9}[-/ ]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b""")
+        private val RX_HOST_NAME = Regex("""https?://(?:www\.)?([^/]+)""")
+        private val RX_TMDB_CHANNEL_SUFFIX = Regex("""[—–\-|].*(24/7|Live TV|Vijay TV|Zee Tamil|Sony Vizha|Sun TV|Colors Tamil).*$""", RegexOption.IGNORE_CASE)
+        private val RX_TMDB_SEASON = Regex("""\b(Season|S)\s*\d+\b""", RegexOption.IGNORE_CASE)
+        private val RX_TMDB_NOISE = Regex("""\b(Vijay TV|Star Vijay|Zee Tamil|Sony Vizha|Sun TV|Colors Tamil|TamilDhool|1TamilCrow|Watch Online|Full Episode|HD|Live TV|24/7)\b""", RegexOption.IGNORE_CASE)
+        private val RX_TMDB_NUMERIC_DATE = Regex("""\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b""")
+        private val RX_TMDB_TEXT_DATE = Regex("""\b\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4}\b""", RegexOption.IGNORE_CASE)
+
+        private val TMDB_ALIAS_MAP = mapOf(
+            "saregamapa seniors" to "Sa Re Ga Ma Pa",
+            "sa re ga ma pa seniors" to "Sa Re Ga Ma Pa",
+            "saregamapa" to "Sa Re Ga Ma Pa",
+            "super singer season 12" to "Super Singer",
+            "super singer" to "Super Singer",
+            "tamizha tamizha s3" to "Tamizha Tamizha",
+            "tamizha tamizha" to "Tamizha Tamizha",
+            "bigg boss tamil" to "Bigg Boss Tamil",
+            "cooku with comali" to "Cooku with Comali",
+            "neeya naana" to "Neeya Naana",
+            "tamil idol" to "Tamil Idol"
+        )
+        private val MONTHS_SHORT = arrayOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+        private val MONTHS_FULL = arrayOf("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
     }
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -50,514 +88,8 @@ class RasagullaRepository {
     private data class CachedPage(val html: String, val timestamp: Long)
     private val htmlCache = ConcurrentHashMap<String, CachedPage>()
 
-    fun getCatalogShows(): List<Show> = listOf(
-        Show(
-            id = "bigg_boss_live_247",
-            title = "Bigg Boss 10 — 24/7 Live TV",
-            subtitle = "Uninterrupted 24/7 house cameras & HD live feeds",
-            channel = "Vijay TV • Live",
-            posterUrl = "https://www.1tamilcrow.net/wp-content/uploads/2026/09/bigg-boss-season-10-live-2026-768x432-1-420x237.jpg",
-            categoryUrl = "https://www.1tamilcrow.net/watch-live-stream-bigg-boss-tamil-season-10/",
-            badge = "24/7 LIVE",
-            isLive = true,
-            directStreams = listOf(
-                StreamSource(
-                    label = "Live HLS Cam 1 (Primary HD)",
-                    url = "https://newcdn.tamils.click/live1channel/index.m3u8",
-                    quality = "LIVE HD",
-                    isDirectVideo = true,
-                    role = PlayerEngineRole.PRIMARY_JW,
-                    engineLabel = "JW Primary",
-                    requestHeaders = mapOf(
-                        "Referer" to "https://www.1tamilcrow.net/",
-                        "User-Agent" to USER_AGENT
-                    )
-                ),
-                StreamSource(
-                    label = "Live HLS Cam 2 (Backup HD)",
-                    url = "https://newcdn.tamils.click/live2channel/index.m3u8",
-                    quality = "LIVE HD",
-                    isDirectVideo = true,
-                    role = PlayerEngineRole.BACKUP_PLYR,
-                    engineLabel = "Plyr Backup",
-                    requestHeaders = mapOf(
-                        "Referer" to "https://www.1tamilcrow.net/",
-                        "User-Agent" to USER_AGENT
-                    )
-                ),
-                StreamSource(
-                    label = "Live Web Player 1 (NamTamil)",
-                    url = "https://player4.namtamil.com/videos/abbd4fae-f28d-41c6-8ff0-1942faf3aec2",
-                    quality = "WEB",
-                    isDirectVideo = false,
-                    role = PlayerEngineRole.MIRROR
-                ),
-                StreamSource(
-                    label = "Live Web Player 2 (Mirror)",
-                    url = "https://player4.spirituallifewell.com/videos/97e0c6a0-7edf-4050-81cc-d5b22203687a",
-                    quality = "WEB",
-                    isDirectVideo = false,
-                    role = PlayerEngineRole.MIRROR
-                )
-            )
-        ),
-        Show(
-            id = "bigg_boss_tamil",
-            title = "Bigg Boss Tamil",
-            subtitle = "Daily full episodes, weekend evictions & Vijay Sethupathi specials",
-            channel = "Vijay TV",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2026/09/bigg-boss-live--230x150.jpg",
-            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-            badge = "SEASON 10",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                "backup" to "https://arivumani.net/category/bigg-boss-tamil-season-10/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "bb_s10",
-                    label = "Season 10",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "https://arivumani.net/category/bigg-boss-tamil-season-10/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "backup" to "https://arivumani.net/category/bigg-boss-tamil-season-10/"
-                    )
-                ),
-                ShowSeason(
-                    id = "bb_s9",
-                    label = "Season 9",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-9/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=bigg+boss+tamil+season+9",
-                        "https://arivumani.net/categories/bigg-boss-tamil-season-9/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-9/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=bigg+boss+tamil+season+9",
-                        "backup" to "https://arivumani.net/categories/bigg-boss-tamil-season-9/"
-                    )
-                ),
-                ShowSeason(
-                    id = "bb_common",
-                    label = "Common Man Specials",
-                    url = "https://arivumani.net/categories/bigg-boss-the-common-man/",
-                    sourceLabel = "Backup",
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "backup" to "https://arivumani.net/categories/bigg-boss-the-common-man/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "super_singer_s12",
-            title = "Super Singer Season 12",
-            subtitle = "Tamil Nadu's flagship singing reality show on Vijay TV",
-            channel = "Vijay TV",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2026/11/sss12.jpg-230x150.webp",
-            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
-            badge = "SEASON 12",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                "backup" to "https://arivumani.net/categories/super-singer-s12/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "ss_s12",
-                    label = "Season 12",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://arivumani.net/categories/super-singer-s12/",
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                        "backup" to "https://arivumani.net/categories/super-singer-s12/"
-                    )
-                ),
-                ShowSeason(
-                    id = "ss_j11",
-                    label = "Junior S11",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                        "https://arivumani.net/categories/super-singer-junior-11/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                        "backup" to "https://arivumani.net/categories/super-singer-junior-11/"
-                    )
-                ),
-                ShowSeason(
-                    id = "ss_s11",
-                    label = "Season 11",
-                    url = "https://arivumani.net/categories/super-singer-s11/",
-                    sourceLabel = "Backup",
-                    mirrorUrls = listOf(
-                        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
-                        "backup" to "https://arivumani.net/categories/super-singer-s11/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "second_love",
-            title = "Second Love",
-            subtitle = "Heartfelt Vijay TV romance & relationship reality show",
-            channel = "Vijay TV",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2026/07/2nd-love-230x150.jpg",
-            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
-            badge = "VIJAY TV",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
-                "backup" to "https://arivumani.net/categories/second-love/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "sl_s1",
-                    label = "Latest Episodes",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
-                        "https://arivumani.net/categories/second-love/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
-                        "backup" to "https://arivumani.net/categories/second-love/"
-                    )
-                ),
-                ShowSeason(
-                    id = "sl_s2",
-                    label = "Older Episodes",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/page/2/",
-                        "https://arivumani.net/categories/second-love/page/2/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/page/2/",
-                        "backup" to "https://arivumani.net/categories/second-love/page/2/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "saregamapa_seniors",
-            title = "SaReGaMaPa Seniors",
-            subtitle = "Soulful live Tamil musical battles on Zee Tamil",
-            channel = "Zee Tamil",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2026/10/images-3-230x150.jpeg",
-            categoryUrl = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
-            badge = "ZEE TAMIL",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
-                "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa",
-                "backup" to "https://arivumani.net/categories/saregamapa-seniors-s6/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "srgmp_s6",
-                    label = "Season 6 (Latest)",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=saregamapa",
-                        "https://arivumani.net/categories/saregamapa-seniors-s6/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa",
-                        "backup" to "https://arivumani.net/categories/saregamapa-seniors-s6/"
-                    )
-                ),
-                ShowSeason(
-                    id = "srgmp_s5",
-                    label = "Season 5",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors-s5/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=saregamapa+seniors",
-                        "https://arivumani.net/categories/saregamapa-seniors-s5/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors-s5/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa+seniors",
-                        "backup" to "https://arivumani.net/categories/saregamapa-seniors-s5/"
-                    )
-                ),
-                ShowSeason(
-                    id = "srgmp_lc5",
-                    label = "Little Champs S5",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-little-champs-s5/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=saregamapa+little+champs",
-                        "https://arivumani.net/categories/saregamapa-little-champs-s5/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-little-champs-s5/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa+little+champs",
-                        "backup" to "https://arivumani.net/categories/saregamapa-little-champs-s5/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "tamizha_tamizha_s3",
-            title = "Tamizha Tamizha S3",
-            subtitle = "Thought-provoking Tamil debates & stories on Zee Tamil",
-            channel = "Zee Tamil",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2025/10/Tamizha-Tamizha-S3-12-10-2025-230x150.webp",
-            categoryUrl = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-            badge = "SEASON 3",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-                "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-                "backup" to "https://arivumani.net/categories/tamizha-tamizha-s3/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "tt_s3",
-                    label = "Season 3",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-                        "https://arivumani.net/categories/tamizha-tamizha-s3/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-                        "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/tamizha-tamizha-s3/",
-                        "backup" to "https://arivumani.net/categories/tamizha-tamizha-s3/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "dance_jodi_dance",
-            title = "Dance Jodi Dance",
-            subtitle = "High-energy celebrity & contestant dance show on Zee Tamil",
-            channel = "Zee Tamil",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2026/08/djd-230x150.webp",
-            categoryUrl = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-            badge = "ZEE TAMIL",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                "backup" to "https://arivumani.net/categories/dance-jodi-dance/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "djd_latest",
-                    label = "Latest Season",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                        "https://arivumani.net/categories/dance-jodi-dance/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                        "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/",
-                        "backup" to "https://arivumani.net/categories/dance-jodi-dance/"
-                    )
-                ),
-                ShowSeason(
-                    id = "djd_p2",
-                    label = "Page 2",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-                        "https://arivumani.net/categories/dance-jodi-dance/page/2/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-                        "tamilsiragu" to "https://tamilsiragu.com/zee-tamil/zee-tamil-show/dance-jodi-dance/page/2/",
-                        "backup" to "https://arivumani.net/categories/dance-jodi-dance/page/2/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "tamil_idol",
-            title = "Tamil Idol",
-            subtitle = "Next-generation Tamil music competition on Sony Vizha",
-            channel = "Sony Vizha",
-            posterUrl = "https://i.ytimg.com/vi/YRAmpYpc6_U/hqdefault.jpg",
-            categoryUrl = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
-            badge = "SONY VIZHA",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
-                "tamilsiragu" to "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
-                "backup" to "https://arivumani.net/?s=tamil+idol"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "ti_latest",
-                    label = "Latest Episodes",
-                    url = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
-                        "https://arivumani.net/?s=tamil+idol"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
-                        "tamilsiragu" to "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
-                        "backup" to "https://arivumani.net/?s=tamil+idol"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "cooku_with_comali",
-            title = "Cooku with Comali",
-            subtitle = "Comedy cooking madness with your favorite Comalis",
-            channel = "Vijay TV",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2026/04/COOKU-WITH-COMALI-230x150.webp",
-            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-            badge = "SEASON 7",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                "backup" to "https://arivumani.net/categories/cooku-with-comali-season-7/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "cwc_s7",
-                    label = "Season 7",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                        "https://arivumani.net/categories/cooku-with-comali-season-7/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                        "backup" to "https://arivumani.net/categories/cooku-with-comali-season-7/"
-                    )
-                ),
-                ShowSeason(
-                    id = "cwc_archive",
-                    label = "Earlier Seasons",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                        "https://arivumani.net/categories/cooku-with-comali/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                        "backup" to "https://arivumani.net/categories/cooku-with-comali/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "neeya_naana",
-            title = "Neeya Naana",
-            subtitle = "Iconic weekly Tamil debate show on Vijay TV",
-            channel = "Vijay TV",
-            posterUrl = "https://arivumani.net/wp-content/uploads/2025/11/neeja-nana-230x150.webp",
-            categoryUrl = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
-            badge = "TALK SHOW",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/",
-                "backup" to "https://arivumani.net/categories/neeya-naana/"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "nn_latest",
-                    label = "Latest Episodes",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/",
-                        "https://arivumani.net/categories/neeya-naana/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/",
-                        "backup" to "https://arivumani.net/categories/neeya-naana/"
-                    )
-                ),
-                ShowSeason(
-                    id = "nn_archive",
-                    label = "Classic Archive",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
-                        "https://arivumani.net/categories/neeya-naana/page/2/"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/neeya-naana/page/2/",
-                        "backup" to "https://arivumani.net/categories/neeya-naana/page/2/"
-                    )
-                )
-            )
-        ),
-        Show(
-            id = "celebrity_masterchef",
-            title = "Celebrity MasterChef Tamil",
-            subtitle = "High-stakes culinary battles with Tamil stars",
-            channel = "Sony Vizha",
-            posterUrl = "https://i.ytimg.com/vi/gHXYs5Tjnxs/hqdefault.jpg",
-            categoryUrl = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-            badge = "SONY VIZHA",
-            sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-                "tamilsiragu" to "https://tamilsiragu.com/?s=masterchef+tamil",
-                "backup" to "https://arivumani.net/?s=masterchef+tamil"
-            ),
-            seasons = listOf(
-                ShowSeason(
-                    id = "cmc_s1",
-                    label = "Season 1",
-                    url = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=masterchef+tamil",
-                        "https://arivumani.net/?s=masterchef+tamil"
-                    ),
-                    sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=masterchef+tamil",
-                        "backup" to "https://arivumani.net/?s=masterchef+tamil"
-                    )
-                )
-            )
-        )
-    )
+    fun getCatalogShows(): List<Show> = CatalogSeedData.builtInShows(USER_AGENT)
+
 
     fun getShowById(id: String): Show? = getCatalogShows().firstOrNull { it.id == id }
 
@@ -885,7 +417,7 @@ class RasagullaRepository {
             ?.takeIf { it.startsWith("http") && it != currentUrl }
         if (!nextLink.isNullOrBlank()) return nextLink
 
-        val currentPageNum = Regex("""/page/(\d+)/?""").find(currentUrl)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        val currentPageNum = RX_PAGE_NUM.find(currentUrl)?.groupValues?.get(1)?.toIntOrNull() ?: 1
         val targetNextNum = currentPageNum + 1
         return doc.select("a[href*=/page/]").firstOrNull { a ->
             val href = a.absUrl("href")
@@ -905,56 +437,6 @@ class RasagullaRepository {
         }
     }
 
-    private fun extractReliableShowTitle(doc: Document, cleanUrl: String): String {
-        val genericSiteTitles = setOf(
-            "tamildhool", "tamil dhool", "1tamilcrow", "tamilcrow", "5movierulz",
-            "movierulz", "tamilgun", "arivumani", "home", "tamil tv", "tamil tv shows",
-            "watch tamil tv shows", "vijay tv", "zee tamil", "sun tv", "sony vizha", "colors tamil"
-        )
-
-        fun normalizeHeading(raw: String): String {
-            return raw
-                .replace(Regex("""\s*[-|–:]\s*(TamilDhool|1TamilCrow|5MovieRulz|TamilGun|Watch Online).*$""", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("""^(Category|Tag|Archives?|Show)\s*:\s*""", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("""\s+"""), " ")
-                .trim()
-        }
-
-        fun isValidShowHeading(candidate: String): Boolean {
-            if (candidate.length < 3 || candidate.length > 90) return false
-            val lower = candidate.lowercase()
-            if (lower in genericSiteTitles) return false
-            if (Regex("""^(tamildhool|1tamilcrow|5movierulz)\b""").containsMatchIn(lower) && candidate.split(" ").size <= 2) {
-                return false
-            }
-            return true
-        }
-
-        val specificSelectors = listOf(
-            "h1.page-title",
-            "h1.entry-title",
-            "h1.archive-title",
-            "h1.td-page-title",
-            "h1.jeg_cat_title",
-            ".page-header h1",
-            "main h1",
-            "article h1"
-        )
-        for (selector in specificSelectors) {
-            val text = doc.selectFirst(selector)?.text()?.let(::normalizeHeading).orEmpty()
-            if (isValidShowHeading(text)) return text
-        }
-
-        // Scan remaining h1 tags while skipping site logo/brand headers
-        for (h1 in doc.select("h1")) {
-            val text = normalizeHeading(h1.text())
-            if (isValidShowHeading(text)) return text
-        }
-
-        // Fallback cleanly to URL slug rather than generic <title>
-        return deriveTitleFromUrl(cleanUrl)
-    }
-
     private fun deriveTitleFromUrl(url: String): String {
         val pathParts = runCatching { URI(url).path }.getOrNull()
             .orEmpty()
@@ -965,7 +447,7 @@ class RasagullaRepository {
         return slug.split('-', '_')
             .filter { it.isNotBlank() }
             .joinToString(" ") { part ->
-                if (Regex("""^s\d+$""", RegexOption.IGNORE_CASE).matches(part)) {
+                if (RX_SEASON_SLUG.matches(part)) {
                     "Season ${part.drop(1)}"
                 } else {
                     part.replaceFirstChar { it.uppercase() }
@@ -1007,7 +489,7 @@ class RasagullaRepository {
 
                 val cleanName = cleanMovieTitle(rawTitle)
                 val quality = extractQualityBadge(rawTitle)
-                val year = Regex("""(202[0-9]|201[0-9])""").find(rawTitle)?.value ?: "Tamil"
+                val year = RX_MOVIE_YEAR.find(rawTitle)?.value ?: "Tamil"
 
                 movies.add(
                     Show(
@@ -1027,52 +509,7 @@ class RasagullaRepository {
             if (movies.isEmpty()) fallbackMovies() else movies
         }
 
-    private fun fallbackMovies(): List<Show> = listOf(
-        Show(
-            id = "movie_maaya_oviyan",
-            title = "Maaya Oviyan",
-            subtitle = "2026 • Tamil Cinema",
-            channel = "5MovieRulz",
-            posterUrl = "https://www.5movierulz.green/uploads/Maaya-Oviyan-Tamil.jpg",
-            categoryUrl = "https://www.5movierulz.green/maaya-oviyan-2026-tamil-movie-watch-online-free/",
-            badge = "HDRip",
-            isMovie = true,
-            qualityTag = "HDRip"
-        ),
-        Show(
-            id = "movie_ranabaali",
-            title = "Ranabaali",
-            subtitle = "2026 • Tamil Cinema",
-            channel = "5MovieRulz",
-            posterUrl = "https://www.5movierulz.green/uploads/Ranabaali-Tamil.jpg",
-            categoryUrl = "https://www.5movierulz.green/ranabaali-2026-tamil-movie-watch-online-free/",
-            badge = "1080p",
-            isMovie = true,
-            qualityTag = "1080p"
-        ),
-        Show(
-            id = "movie_sandakari",
-            title = "Sandakari",
-            subtitle = "2026 • Tamil Cinema",
-            channel = "5MovieRulz",
-            posterUrl = "https://www.5movierulz.green/uploads/Sandakari-Tamil.jpg",
-            categoryUrl = "https://www.5movierulz.green/sandakari-2026-tamil-movie-watch-online-free/",
-            badge = "HDRip",
-            isMovie = true,
-            qualityTag = "HDRip"
-        ),
-        Show(
-            id = "movie_adaikalam",
-            title = "Adaikalam",
-            subtitle = "2026 • Tamil Cinema",
-            channel = "5MovieRulz",
-            posterUrl = "https://www.5movierulz.green/uploads/Adaikalam-Tamil.jpg",
-            categoryUrl = "https://www.5movierulz.green/adaikalam-2026-tamil-movie-watch-online-free/",
-            badge = "HD",
-            isMovie = true,
-            qualityTag = "HD"
-        )
-    )
+    private fun fallbackMovies(): List<Show> = CatalogSeedData.fallbackMovies
 
     suspend fun resolveStreams(
         pageUrl: String,
@@ -1110,12 +547,12 @@ class RasagullaRepository {
         )
     }
 
-    private suspend fun probeAlternatePortals(episodeTitle: String): List<StreamSource> {
+    private suspend fun probeAlternatePortals(episodeTitle: String): List<StreamSource> = coroutineScope {
         val query = episodeTitle
-            .replace(Regex("""\b(Watch Online|Full Episode|Tamil Show|HD|Free)\b""", RegexOption.IGNORE_CASE), "")
+            .replace(RX_ALT_QUERY_NOISE, "")
             .trim()
             .take(45)
-        if (query.length < 5) return emptyList()
+        if (query.length < 5) return@coroutineScope emptyList()
 
         val encoded = URLEncoder.encode(query, "UTF-8")
         val portals = listOf(
@@ -1124,20 +561,39 @@ class RasagullaRepository {
             "https://arivumani.net/?s=$encoded"
         )
 
-        for (searchUrl in portals) {
-            val searchHtml = fetchHtml(searchUrl) ?: continue
-            val doc = Jsoup.parse(searchHtml, searchUrl)
-            val firstPostUrl = doc.selectFirst("article h2 a, article h3 a, .entry-title a, .post-title a")
-                ?.absUrl("href")
-                ?.takeIf { it.startsWith("http") } ?: continue
+        // Probe all 3 backup portals in parallel (~3x faster failover when primary misses)
+        val results = portals.map { searchUrl ->
+            async(Dispatchers.IO) {
+                val searchHtml = fetchHtml(searchUrl) ?: return@async emptyList<StreamSource>()
+                val doc = Jsoup.parse(searchHtml, searchUrl)
+                val firstPostUrl = doc.selectFirst("article h2 a, article h3 a, .entry-title a, .post-title a")
+                    ?.absUrl("href")
+                    ?.takeIf { it.startsWith("http") } ?: return@async emptyList<StreamSource>()
 
-            val subResult = universalExtractor.resolveUniversalStreams(firstPostUrl)
-            val direct = subResult.sources.filter { it.isDirectVideo }
-            if (direct.isNotEmpty()) {
-                return direct.map { it.copy(label = "${it.label} (${hostName(firstPostUrl)})") }
+                val subResult = universalExtractor.resolveUniversalStreams(firstPostUrl)
+                val direct = subResult.sources.filter { it.isDirectVideo }
+                if (direct.isNotEmpty()) {
+                    val host = hostName(firstPostUrl)
+                    direct.map { it.copy(label = "${it.label} ($host)") }
+                } else {
+                    emptyList()
+                }
+            }
+        }.awaitAll()
+
+        results.firstOrNull { it.isNotEmpty() }.orEmpty()
+    }
+
+    private fun putHtmlCache(key: String, html: String) {
+        val now = System.currentTimeMillis()
+        if (htmlCache.size >= MAX_HTML_CACHE_ENTRIES) {
+            htmlCache.entries.removeIf { now - it.value.timestamp >= CACHE_TTL_MS }
+            while (htmlCache.size >= MAX_HTML_CACHE_ENTRIES) {
+                val oldestKey = htmlCache.entries.minByOrNull { it.value.timestamp }?.key ?: break
+                htmlCache.remove(oldestKey)
             }
         }
-        return emptyList()
+        htmlCache[key] = CachedPage(html, now)
     }
 
     private fun fetchHtml(url: String, referer: String? = null, forceRefresh: Boolean = false): String? {
@@ -1169,7 +625,7 @@ class RasagullaRepository {
                 if (!response.isSuccessful) return@use null
                 val body = response.body?.string()
                 if (body.isNullOrBlank() || body.contains("Just a moment...", ignoreCase = true)) return@use null
-                htmlCache[url] = CachedPage(body, System.currentTimeMillis())
+                putHtmlCache(url, body)
                 body
             }
         }.getOrNull()
@@ -1180,9 +636,9 @@ class RasagullaRepository {
         // Transparent TamilDhool .tech <-> .online Cloudflare resilience fallback
         val alternate = when {
             url.contains("tamildhool.tech", ignoreCase = true) ->
-                url.replace(Regex("""https?://(?:www\.)?tamildhool\.tech""", RegexOption.IGNORE_CASE), "https://tamildhool.online")
+                url.replace(RX_TAMILDHOOL_TECH, "https://tamildhool.online")
             url.contains("tamildhool.online", ignoreCase = true) ->
-                url.replace(Regex("""https?://(?:www\.)?tamildhool\.online""", RegexOption.IGNORE_CASE), "https://www.tamildhool.tech")
+                url.replace(RX_TAMILDHOOL_ONLINE, "https://www.tamildhool.tech")
             else -> null
         }
         return if (!alternate.isNullOrBlank()) fetchSingle(alternate) else null
@@ -1190,17 +646,17 @@ class RasagullaRepository {
 
     private fun cleanTitle(raw: String): String {
         return raw
-            .replace(Regex("""\s+"""), " ")
-            .replace(Regex("""Watch Online.*$""", RegexOption.IGNORE_CASE), "")
+            .replace(RX_WHITESPACE, " ")
+            .replace(RX_WATCH_ONLINE, "")
             .trim()
             .ifBlank { raw.trim() }
     }
 
     private fun cleanMovieTitle(raw: String): String {
         return raw
-            .replace(Regex("""\s*\(\d{4}\).*$"""), "")
-            .replace(Regex("""Full Movie.*$""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""Watch Online.*$""", RegexOption.IGNORE_CASE), "")
+            .replace(RX_MOVIE_YEAR_SUFFIX, "")
+            .replace(RX_FULL_MOVIE, "")
+            .replace(RX_WATCH_ONLINE, "")
             .trim()
             .ifBlank { raw.trim() }
     }
@@ -1217,12 +673,12 @@ class RasagullaRepository {
     }
 
     private fun extractDateFromTitle(title: String): String {
-        val match = Regex("""\b(\d{1,2}[-/ ]\w{3,9}[-/ ]\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b""").find(title)
+        val match = RX_DATE_IN_TITLE.find(title)
         return match?.value ?: ""
     }
 
     private fun hostName(url: String): String {
-        return Regex("""https?://(?:www\.)?([^/]+)""").find(url)?.groupValues?.get(1) ?: "Web"
+        return RX_HOST_NAME.find(url)?.groupValues?.get(1) ?: "Web"
     }
 
     /**
@@ -1266,7 +722,7 @@ class RasagullaRepository {
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .mapNotNull { entry ->
-                val parts = entry.split(Regex("""\s+"""))
+                val parts = entry.split(RX_WHITESPACE)
                 val url = parts.firstOrNull().orEmpty()
                 if (url.isBlank()) return@mapNotNull null
                 val descriptor = parts.getOrNull(1).orEmpty().lowercase()
@@ -1485,12 +941,12 @@ class RasagullaRepository {
 
     fun normalizeTmdbShowName(raw: String): String {
         return raw
-            .replace(Regex("""[—–\-|].*(24/7|Live TV|Vijay TV|Zee Tamil|Sony Vizha|Sun TV|Colors Tamil).*$""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\b(Season|S)\s*\d+\b""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\b(Vijay TV|Star Vijay|Zee Tamil|Sony Vizha|Sun TV|Colors Tamil|TamilDhool|1TamilCrow|Watch Online|Full Episode|HD|Live TV|24/7)\b""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b"""), "")
-            .replace(Regex("""\b\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4}\b""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s+"""), " ")
+            .replace(RX_TMDB_CHANNEL_SUFFIX, "")
+            .replace(RX_TMDB_SEASON, "")
+            .replace(RX_TMDB_NOISE, "")
+            .replace(RX_TMDB_NUMERIC_DATE, "")
+            .replace(RX_TMDB_TEXT_DATE, "")
+            .replace(RX_WHITESPACE, " ")
             .trim()
             .ifBlank { raw.trim() }
     }
@@ -1506,22 +962,9 @@ class RasagullaRepository {
         val rawLower = showTitle.trim().lowercase()
         val normalized = normalizeTmdbShowName(showTitle)
         val normLower = normalized.lowercase()
-        val aliasMap = mapOf(
-            "saregamapa seniors" to "Sa Re Ga Ma Pa",
-            "sa re ga ma pa seniors" to "Sa Re Ga Ma Pa",
-            "saregamapa" to "Sa Re Ga Ma Pa",
-            "super singer season 12" to "Super Singer",
-            "super singer" to "Super Singer",
-            "tamizha tamizha s3" to "Tamizha Tamizha",
-            "tamizha tamizha" to "Tamizha Tamizha",
-            "bigg boss tamil" to "Bigg Boss Tamil",
-            "cooku with comali" to "Cooku with Comali",
-            "neeya naana" to "Neeya Naana",
-            "tamil idol" to "Tamil Idol"
-        )
-        return aliasMap[rawLower]
-            ?: aliasMap[normLower]
-            ?: aliasMap.entries.firstOrNull { (k, _) -> rawLower.contains(k) || normLower.contains(k) }?.value
+        return TMDB_ALIAS_MAP[rawLower]
+            ?: TMDB_ALIAS_MAP[normLower]
+            ?: TMDB_ALIAS_MAP.entries.firstOrNull { (k, _) -> rawLower.contains(k) || normLower.contains(k) }?.value
             ?: normalized
     }
 
@@ -1703,8 +1146,8 @@ class RasagullaRepository {
         val year = cal.get(java.util.Calendar.YEAR)
         val dd = day.toString().padStart(2, '0')
         val mm = month.toString().padStart(2, '0')
-        val monthShort = arrayOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")[month - 1]
-        val monthFull = arrayOf("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")[month - 1]
+        val monthShort = MONTHS_SHORT[month - 1]
+        val monthFull = MONTHS_FULL[month - 1]
 
         val patterns = listOf(
             "$dd-$mm-$year",

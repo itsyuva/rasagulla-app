@@ -281,8 +281,6 @@ class LocalLibraryStore(context: Context) {
         return !exists
     }
 
-    fun isInWatchlist(id: String): Boolean = _watchlist.value.any { it.id == id }
-
     fun getSavedPosition(episodeUrl: String): Long {
         val existing = _watchHistory.value.firstOrNull { it.episodeUrl == episodeUrl } ?: return 0L
         return if (existing.isCompleted) 0L else existing.positionMs

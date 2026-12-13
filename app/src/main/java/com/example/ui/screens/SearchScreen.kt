@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -30,12 +30,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +75,14 @@ fun SearchScreen(
     val episodeResults by viewModel.searchEpisodeResults.collectAsStateWithLifecycle()
     val allShows by viewModel.shows.collectAsStateWithLifecycle()
     val tmdbArtworkMap by viewModel.tmdbArtworkByShow.collectAsStateWithLifecycle()
+
+    val searchInputFocusRequester = remember { FocusRequester() }
+    val firstResultFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60L)
+        runCatching { searchInputFocusRequester.requestFocus() }
+    }
 
     Column(
         modifier = modifier
@@ -99,7 +119,10 @@ fun SearchScreen(
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { viewModel.updateSearchQuery("") },
-                        modifier = Modifier.testTag("search_clear_button")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
+                            .testTag("search_clear_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -112,7 +135,7 @@ fun SearchScreen(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                focusedBorderColor = Color.White,
                 unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -122,6 +145,14 @@ fun SearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
+                .focusRequester(searchInputFocusRequester)
+                .focusProperties { down = firstResultFocusRequester }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                        runCatching { firstResultFocusRequester.requestFocus() }.isSuccess
+                    } else false
+                }
+                .tvFocusGlow(shape = RoundedCornerShape(14.dp), focusedScale = 1.01f, includeChildFocus = true)
                 .testTag("search_input")
         )
 
@@ -140,14 +171,15 @@ fun SearchScreen(
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
-                items(allShows, key = { it.id }) { show ->
+                itemsIndexed(allShows, key = { idx, show -> "${show.id}#$idx" }) { idx, show ->
                     val tmdbKey = viewModel.tmdbCacheKey(show.title)
                     val tmdbUrl = tmdbArtworkMap[tmdbKey]?.let { it.backdropUrl ?: it.posterUrl }.orEmpty()
                     SearchResultRow(
                         item = show,
                         tmdbArtworkUrl = tmdbUrl,
                         onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
-                        onClick = { onOpenShow(show) }
+                        onClick = { onOpenShow(show) },
+                        modifier = if (idx == 0) Modifier.focusRequester(firstResultFocusRequester) else Modifier
                     )
                 }
             }
@@ -189,7 +221,7 @@ fun SearchScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    items(results, key = { it.id }) { item ->
+                    itemsIndexed(results, key = { idx, item -> "${item.id}#$idx" }) { idx, item ->
                         val tmdbKey = viewModel.tmdbCacheKey(item.title)
                         val tmdbUrl = tmdbArtworkMap[tmdbKey]?.let { it.backdropUrl ?: it.posterUrl }.orEmpty()
                         SearchResultRow(
@@ -198,7 +230,8 @@ fun SearchScreen(
                             onRequestTmdb = { viewModel.requestTmdbArtworkForShow(item.title) },
                             onClick = {
                                 if (item.isMovie) onPlayMovie(item) else onOpenShow(item)
-                            }
+                            },
+                            modifier = if (idx == 0) Modifier.focusRequester(firstResultFocusRequester) else Modifier
                         )
                     }
                 }
@@ -211,7 +244,7 @@ fun SearchScreen(
                             modifier = Modifier.padding(top = 8.dp)
                         )
                     }
-                    items(episodeResults, key = { it.url }) { ep ->
+                    itemsIndexed(episodeResults, key = { idx, ep -> "${ep.url}#$idx" }) { idx, ep ->
                         val showName = ep.showTitle.ifBlank { ep.title }
                         val tmdbKey = viewModel.tmdbCacheKey(showName)
                         val tmdbUrl = tmdbArtworkMap[tmdbKey]?.let { it.backdropUrl ?: it.posterUrl }.orEmpty()
@@ -219,7 +252,8 @@ fun SearchScreen(
                             episode = ep,
                             tmdbArtworkUrl = tmdbUrl,
                             onRequestTmdb = { viewModel.requestTmdbArtworkForShow(showName) },
-                            onClick = { onPlayEpisode(ep) }
+                            onClick = { onPlayEpisode(ep) },
+                            modifier = if (results.isEmpty() && idx == 0) Modifier.focusRequester(firstResultFocusRequester) else Modifier
                         )
                     }
                 }
@@ -233,10 +267,11 @@ private fun SearchResultRow(
     item: Show,
     tmdbArtworkUrl: String,
     onRequestTmdb: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("search_result_${item.id}")
             .tvFocusGlow(shape = MaterialTheme.shapes.medium, focusedScale = 1.015f)
@@ -297,10 +332,11 @@ private fun SearchEpisodeRow(
     episode: Episode,
     tmdbArtworkUrl: String,
     onRequestTmdb: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("search_episode_${episode.id}")
             .tvFocusGlow(shape = MaterialTheme.shapes.medium, focusedScale = 1.015f)

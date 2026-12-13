@@ -14,11 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -32,14 +29,26 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +59,7 @@ import com.example.model.ExtractionStatusItem
 import com.example.ui.theme.FailoverAmber
 import com.example.ui.theme.JuicyGlassBorder
 import com.example.ui.theme.LiveEmerald
+import com.example.ui.theme.RasagullaIcons
 
 @Composable
 fun AddShowLinksDialog(
@@ -66,6 +76,12 @@ fun AddShowLinksDialog(
 
     val readyItems = statuses.filter { it.phase == ExtractionPhase.READY && it.extractedShow != null }
     val hasPendingSave = readyItems.isNotEmpty()
+    val inputFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80L)
+        runCatching { inputFocusRequester.requestFocus() }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -74,14 +90,23 @@ fun AddShowLinksDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
+                .heightIn(max = 640.dp)
                 .padding(12.dp)
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                        onDismiss()
+                        true
+                    } else false
+                }
                 .testTag("add_show_links_dialog"),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xF00B0B12),
             border = BorderStroke(1.dp, JuicyGlassBorder)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -94,7 +119,7 @@ fun AddShowLinksDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AddLink,
+                            imageVector = RasagullaIcons.AddLink,
                             contentDescription = null,
                             tint = Color(0xFF38BDF8),
                             modifier = Modifier.size(24.dp)
@@ -117,6 +142,7 @@ fun AddShowLinksDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .size(48.dp)
+                            .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
                             .testTag("add_links_close_button")
                     ) {
                         Icon(
@@ -156,6 +182,8 @@ fun AddShowLinksDialog(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(inputFocusRequester)
+                        .tvFocusGlow(shape = RoundedCornerShape(14.dp), focusedScale = 1.01f, includeChildFocus = true)
                         .testTag("add_links_input")
                 )
 
@@ -213,13 +241,11 @@ fun AddShowLinksDialog(
                 }
 
                 if (statuses.isNotEmpty()) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp),
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(statuses, key = { it.url }) { status ->
+                        statuses.forEach { status ->
                             val (label, badgeColor) = when (status.phase) {
                                 ExtractionPhase.FETCHING -> "Extracting..." to Color(0xFF38BDF8)
                                 ExtractionPhase.PARSING -> "Parsing..." to FailoverAmber
@@ -314,7 +340,10 @@ fun AddShowLinksDialog(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, JuicyGlassBorder),
-                        modifier = Modifier.testTag("add_links_cancel_button")
+                        modifier = Modifier
+                            .height(48.dp)
+                            .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                            .testTag("add_links_cancel_button")
                     ) {
                         Text("Close", color = Color.White)
                     }
@@ -328,7 +357,10 @@ fun AddShowLinksDialog(
                                 containerColor = LiveEmerald,
                                 contentColor = Color(0xFF03140D)
                             ),
-                            modifier = Modifier.testTag("add_links_save_button")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("add_links_save_button")
                         ) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -349,7 +381,10 @@ fun AddShowLinksDialog(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.testTag("add_links_submit_button")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                .testTag("add_links_submit_button")
                         ) {
                             if (isExtracting) {
                                 CircularProgressIndicator(
@@ -383,7 +418,8 @@ private fun BatchModeChip(
             if (selected) Color(0xFF38BDF8) else JuicyGlassBorder
         ),
         modifier = modifier
-            .height(38.dp)
+            .height(44.dp)
+            .tvFocusGlow(shape = RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {

@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { isPrivateOrReservedIp, validatePublicTargetUrl } from "../api/fetch";
-import { rewriteHlsManifest, validatePublicStreamUrl } from "../api/stream";
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { isPrivateOrReservedIp, validatePublicTargetUrl } from "../api/fetch.ts";
+import { rewriteHlsManifest, validatePublicStreamUrl } from "../api/stream.ts";
+
+const require = createRequire(import.meta.url);
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const catalogHandler = require("../api/catalog.js");
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const devServer = require("../dev-server.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -38,7 +42,7 @@ test("validatePublicTargetUrl & validatePublicStreamUrl reject localhost, metada
   }
 });
 
-test("rewriteHlsManifest rewrites relative/absolute segments and EXT-X-KEY/MAP URIs through /api/stream", () => {
+test("rewriteHlsManifest proxies keys/maps while streaming standard segments directly by default, and proxies segments when proxySegments=true", () => {
   const manifest = [
     "#EXTM3U",
     "#EXT-X-VERSION:3",
@@ -50,17 +54,31 @@ test("rewriteHlsManifest rewrites relative/absolute segments and EXT-X-KEY/MAP U
     "https://cdn.example.com/hls/seg-002.ts?token=abc",
   ].join("\n");
 
-  const rewritten = rewriteHlsManifest(
+  // Default zero-hop mode: keys/maps stay proxied, normal .ts segments load directly from CDN
+  const directMode = rewriteHlsManifest(
     manifest,
     "https://cdn.example.com/hls/index.m3u8",
     "https://player.example.com/",
-    "https://player.example.com"
+    "https://player.example.com",
+    false
   );
 
-  assert.match(rewritten, /URI="\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Fkeys%2Fenc\.key/);
-  assert.match(rewritten, /URI="\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Finit\.mp4/);
-  assert.match(rewritten, /\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Fseg-001\.ts&referer=/);
-  assert.match(rewritten, /\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Fseg-002\.ts%3Ftoken%3Dabc/);
+  assert.match(directMode, /URI="\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Fkeys%2Fenc\.key/);
+  assert.match(directMode, /URI="\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Finit\.mp4/);
+  assert.match(directMode, /\nhttps:\/\/cdn\.example\.com\/hls\/seg-001\.ts\n/);
+  assert.match(directMode, /\nhttps:\/\/cdn\.example\.com\/hls\/seg-002\.ts\?token=abc$/);
+
+  // Explicit proxySegments=true fallback mode: all segments route through /api/stream
+  const proxiedMode = rewriteHlsManifest(
+    manifest,
+    "https://cdn.example.com/hls/index.m3u8",
+    "https://player.example.com/",
+    "https://player.example.com",
+    true
+  );
+
+  assert.match(proxiedMode, /\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Fseg-001\.ts&referer=/);
+  assert.match(proxiedMode, /\/api\/stream\?url=https%3A%2F%2Fcdn\.example\.com%2Fhls%2Fseg-002\.ts%3Ftoken%3Dabc/);
 });
 
 test("parseTamilDhoolEpisodeTitle preserves Second Love episode numbers and dates bare Super Singer titles", () => {
@@ -220,9 +238,9 @@ test("app.js, styles.css, sw.js, stream.ts, and index.html pass v13 production Q
   assert.match(appJs, /state\.catalogSynced/);
   assert.match(appJs, /prevStageTop/);
 
-  // Real ABR Auto level (-1), 1.5Mbps initial estimate, offline guard, dynamic resolution badge
+  // Real ABR Auto level (-1), 5Mbps initial estimate, offline guard, dynamic resolution badge
   assert.match(appJs, /if\s*\(\s*quality\s*===\s*"Auto"\s*\)\s*\{\s*hls\.currentLevel\s*=\s*-1;\s*hls\.nextLevel\s*=\s*-1;/);
-  assert.match(appJs, /abrEwmaDefaultEstimate:\s*1500000/);
+  assert.match(appJs, /abrEwmaDefaultEstimate:\s*5000000/);
   assert.match(appJs, /navigator\.onLine\s*===\s*false/);
   assert.match(appJs, /player-quality-readonly/);
   assert.match(appJs, /formatResolutionLabel/);
@@ -245,12 +263,12 @@ test("app.js, styles.css, sw.js, stream.ts, and index.html pass v13 production Q
   assert.match(appJs, /type:\s*"SKIP_WAITING"/);
   assert.match(appJs, /AndroidBridge/);
   assert.match(swJs, /SKIP_WAITING/);
-  assert.match(swJs, /rasagulla-shell-v13/);
+  assert.match(swJs, /rasagulla-shell-v14/);
 
   // Part 3: Adaptive resolution step-down, VOD HLS buffer tuning, zero-buffer segment pipeTo + 1h cache
   assert.match(appJs, /autoLevelCapping\s*=\s*lowerTier\.idx/);
-  assert.match(appJs, /maxBufferLength:\s*p\.isLive\s*\?\s*30\s*:\s*60/);
-  assert.match(appJs, /maxMaxBufferLength:\s*p\.isLive\s*\?\s*60\s*:\s*120/);
+  assert.match(appJs, /maxBufferLength:\s*30/);
+  assert.match(appJs, /maxMaxBufferLength:\s*60/);
   assert.match(appJs, /fragLoadingMaxRetry:\s*4/);
   assert.match(appJs, /Switch to Backup Mirror/);
   assert.match(streamTs, /public,\s*max-age=3600/);
@@ -270,11 +288,11 @@ test("app.js, styles.css, sw.js, stream.ts, and index.html pass v13 production Q
   assert.match(stylesCss, /#38bdf8/);
   assert.match(stylesCss, /\.update-toast-banner\s*\{[\s\S]*?z-index:\s*160;/);
 
-  // Viewport zoom unlocked & cache-busted v=13 static assets
+  // Viewport zoom unlocked & cache-busted v=14 static assets
   assert.doesNotMatch(indexHtml, /user-scalable=no|maximum-scale=1\.0/);
-  assert.match(indexHtml, /\/styles\.css\?v=13/);
-  assert.match(indexHtml, /\/rasagulla-core\.js\?v=13/);
-  assert.match(indexHtml, /\/app\.js\?v=13/);
+  assert.match(indexHtml, /\/styles\.css\?v=14/);
+  assert.match(indexHtml, /\/rasagulla-core\.js\?v=14/);
+  assert.match(indexHtml, /\/app\.js\?v=14/);
 });
 
 test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only routes, static PWA files, and zero 500 crashes", async () => {
@@ -288,7 +306,7 @@ test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only ro
     assert.equal(idxRes.status, 200);
     const idxHtml = await idxRes.text();
     assert.match(idxHtml, /Rasagulla/);
-    assert.match(idxHtml, /\?v=13/);
+    assert.match(idxHtml, /\?v=14/);
 
     const favRes = await fetch(`${base}/favicon.ico`);
     assert.equal(favRes.status, 200);
@@ -300,7 +318,7 @@ test("Live HTTP server endpoints return structured JSON, 405 on GET POST-only ro
 
     const swRes = await fetch(`${base}/sw.js`);
     assert.equal(swRes.status, 200);
-    assert.match(await swRes.text(), /rasagulla-shell-v13/);
+    assert.match(await swRes.text(), /rasagulla-shell-v14/);
 
     // 2. GET on POST-only routes (/api/fetch, /api/proxy) returns 405 structured JSON (never 500)
     for (const route of ["/api/fetch", "/api/proxy"]) {

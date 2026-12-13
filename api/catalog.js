@@ -18,8 +18,19 @@ const POSTERS = {
 
 const CATALOG_CACHE = new Map();
 const LAST_GOOD_SNAPSHOT = new Map();
+const MAX_CACHE_ENTRIES = 80;
 const CACHE_FRESH_MS = 180 * 1000;
 const CACHE_STALE_MS = 15 * 60 * 1000;
+
+function setBoundedMap(map, key, value, limit = MAX_CACHE_ENTRIES) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
 
 const CATALOG_SHOWS = [
   {
@@ -1794,7 +1805,7 @@ function mergeWithLastGoodSnapshot(cacheKey, nextPayload) {
     const hasRichEps = Array.isArray(nextPayload?.episodes) && nextPayload.episodes.length > 0;
     const hasRichMovies = Array.isArray(nextPayload?.movies) && nextPayload.movies.length > 2;
     if (hasRichEps || hasRichMovies) {
-      LAST_GOOD_SNAPSHOT.set(cacheKey, nextPayload);
+      setBoundedMap(LAST_GOOD_SNAPSHOT, cacheKey, nextPayload);
     }
     return nextPayload;
   }
@@ -1840,7 +1851,7 @@ function mergeWithLastGoodSnapshot(cacheKey, nextPayload) {
     (Array.isArray(merged.episodes) && merged.episodes.length >= Math.max(1, prevEps.length * 0.6)) ||
     (Array.isArray(merged.movies) && merged.movies.length >= Math.max(3, prevMovies.length * 0.6));
   if (mergedHasRich) {
-    LAST_GOOD_SNAPSHOT.set(cacheKey, merged);
+    setBoundedMap(LAST_GOOD_SNAPSHOT, cacheKey, merged);
   }
   return merged;
 }
@@ -1881,7 +1892,7 @@ async function handler(req, res) {
         buildCatalogPayload(rawUrlParam, reqType, mirrorList)
           .then((payload) => {
             const safePayload = mergeWithLastGoodSnapshot(cacheKey, payload);
-            CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload: safePayload });
+            setBoundedMap(CATALOG_CACHE, cacheKey, { ts: Date.now(), payload: safePayload });
           })
           .catch(() => {})
           .finally(() => {
@@ -1896,7 +1907,7 @@ async function handler(req, res) {
   try {
     const rawPayload = await buildCatalogPayload(rawUrlParam, reqType, mirrorList);
     const payload = mergeWithLastGoodSnapshot(cacheKey, rawPayload);
-    CATALOG_CACHE.set(cacheKey, { ts: Date.now(), payload });
+    setBoundedMap(CATALOG_CACHE, cacheKey, { ts: Date.now(), payload });
     res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=900");
     res.setHeader("X-Cache", "MISS");
     return res.status(200).json(payload);

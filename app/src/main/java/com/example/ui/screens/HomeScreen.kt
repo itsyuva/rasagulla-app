@@ -32,20 +32,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddLink
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -317,7 +313,6 @@ fun HomeScreen(
                                     .focusRequester(topBarFocusRequester)
                                     .focusProperties { down = ensembleFocusRequester }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                    .focusable()
                                     .clickable { /* Already on Home */ }
                                     .testTag("nav_home")
                             ) {
@@ -347,7 +342,6 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .focusProperties { down = ensembleFocusRequester }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                    .focusable()
                                     .clickable(onClick = onOpenMovies)
                                     .testTag("nav_movies")
                             ) {
@@ -357,7 +351,7 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Movie,
+                                        imageVector = RasagullaIcons.Movie,
                                         contentDescription = stringResource(R.string.tab_movies),
                                         tint = Color.White,
                                         modifier = Modifier.size(16.dp)
@@ -377,7 +371,6 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .focusProperties { down = ensembleFocusRequester }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                    .focusable()
                                     .clickable(onClick = onOpenSearch)
                                     .testTag("home_search_button")
                             ) {
@@ -407,7 +400,6 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .focusProperties { down = ensembleFocusRequester }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                    .focusable()
                                     .clickable(onClick = onOpenLibrary)
                                     .testTag("nav_library")
                             ) {
@@ -417,7 +409,7 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Bookmark,
+                                        imageVector = RasagullaIcons.Bookmark,
                                         contentDescription = stringResource(R.string.tab_library),
                                         tint = Color.White,
                                         modifier = Modifier.size(16.dp)
@@ -439,7 +431,6 @@ fun HomeScreen(
                                 .then(if (!isTvWide) Modifier.focusRequester(topBarFocusRequester) else Modifier)
                                 .focusProperties { down = ensembleFocusRequester }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                .focusable()
                                 .clickable(onClick = { viewModel.openAddLinksDialog() })
                                 .testTag("home_add_links_button")
                         ) {
@@ -449,7 +440,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AddLink,
+                                    imageVector = RasagullaIcons.AddLink,
                                     contentDescription = stringResource(R.string.add_show_links),
                                     tint = Color(0xFF38BDF8),
                                     modifier = Modifier.size(16.dp)
@@ -535,12 +526,12 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = safeHorizontal),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(watchHistory, key = { it.episodeUrl }) { item ->
+                        itemsIndexed(watchHistory, key = { idx, item -> "${item.episodeUrl}#$idx" }) { idx, item ->
                             val showName = item.showTitle.ifBlank { item.title }
                             val tmdbKey = viewModel.tmdbCacheKey(showName)
                             val tmdbArt = tmdbArtworkMap[tmdbKey]
                             val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
-                            val isFirst = item.episodeUrl == watchHistory.firstOrNull()?.episodeUrl
+                            val isFirst = idx == 0
                             ContinueWatchingCard(
                                 item = item,
                                 onResume = { onResumeHistory(item) },
@@ -570,11 +561,11 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = safeHorizontal),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(regularShows, key = { it.id }) { show ->
+                            itemsIndexed(regularShows, key = { idx, show -> "${show.id}#$idx" }) { idx, show ->
                                 val tmdbKey = viewModel.tmdbCacheKey(show.title)
                                 val tmdbArt = tmdbArtworkMap[tmdbKey]
                                 val tmdbUrl = tmdbArt?.backdropUrl ?: tmdbArt?.posterUrl ?: ""
-                                val isFirst = show.id == regularShows.firstOrNull()?.id
+                                val isFirst = idx == 0
                                 val cardRequester = showCardFocusRequesters[show.id]
                                 Box(
                                     modifier = Modifier
@@ -612,6 +603,7 @@ fun HomeScreen(
                                         },
                                         tmdbArtworkUrl = tmdbUrl,
                                         onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
+                                        enableOwnFocusAndClick = false,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -644,6 +636,7 @@ fun HomeScreen(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .then(if (isFirst) Modifier.focusRequester(allShowsFocusRequester) else Modifier)
+                                                    .tvFocusGlow(shape = RoundedCornerShape(16.dp))
                                                     .focusable()
                                                     .holdQuickPlayGesture(
                                                         controller = holdController,
@@ -670,6 +663,7 @@ fun HomeScreen(
                                                     },
                                                     tmdbArtworkUrl = tmdbUrl,
                                                     onRequestTmdb = { viewModel.requestTmdbArtworkForShow(show.title) },
+                                                    enableOwnFocusAndClick = false,
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
                                             }
@@ -702,7 +696,7 @@ fun HomeScreen(
                         ) {
                             Text(text = "See All", style = MaterialTheme.typography.labelLarge)
                             Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
+                                imageVector = RasagullaIcons.ChevronRight,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -723,8 +717,8 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = safeHorizontal),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(featuredMovies.take(10), key = { it.id }) { movie ->
-                                val isFirstMovie = movie.id == featuredMovies.firstOrNull()?.id
+                            itemsIndexed(featuredMovies.take(10), key = { idx, movie -> "${movie.id}#$idx" }) { idx, movie ->
+                                val isFirstMovie = idx == 0
                                 MoviePosterCard(
                                     movie = movie,
                                     isSaved = savedIds.contains(movie.id),
@@ -1001,8 +995,12 @@ private fun StaggeredTwoRowEnsembleStage(
                         Key.DirectionDown -> {
                             runCatching { openShowFocusRequester.requestFocus() }.isSuccess
                         }
-                        Key.DirectionCenter, Key.Enter -> {
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                             onOpenNode(activeNode)
+                            true
+                        }
+                        Key.MediaPlay, Key.MediaPlayPause -> {
+                            onQuickPlayNode(activeNode)
                             true
                         }
                         else -> false
@@ -1412,7 +1410,6 @@ private fun HeroActionPills(
                         }
                     }
                     .tvFocusGlow(shape = RoundedCornerShape(14.dp))
-                    .focusable()
                     .clickable(onClick = onWatchLive)
                     .testTag("watch_live_now_button")
             ) {
@@ -1422,7 +1419,7 @@ private fun HeroActionPills(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LiveTv,
+                        imageVector = RasagullaIcons.LiveTv,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)

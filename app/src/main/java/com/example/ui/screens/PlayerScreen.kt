@@ -1,23 +1,13 @@
 package com.example.ui.screens
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
-import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import java.io.ByteArrayInputStream
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -57,17 +47,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.ScreenRotation
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.SwapHoriz
+import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -116,27 +99,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
-import java.util.concurrent.TimeUnit
 import com.example.R
 import com.example.model.ClusterNode
 import com.example.model.Episode
@@ -221,6 +186,8 @@ fun PlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val scrubberFocusRequester = remember { FocusRequester() }
     val topBarPrimaryFocusRequester = remember { FocusRequester() }
+    val backButtonFocusRequester = remember { FocusRequester() }
+    val playerSourceRowFocusRequester = remember { FocusRequester() }
     var isScrubberFocused by remember { mutableStateOf(false) }
     var isTopBarFocused by remember { mutableStateOf(false) }
 
@@ -232,6 +199,7 @@ fun PlayerScreen(
         episodeUrl.contains("movierulz", ignoreCase = true) ||
             showTitle.contains("Tamil Cinema", ignoreCase = true)
     }
+    val hasQuickSwitchRow = !effectiveIsLive && ((isMovieStream && streams.size > 1) || !isMovieStream)
 
     // Auto-Next Binge Engine + Silent 2-Minute Pre-Fetch state
     val nextEpisode = remember(episodeUrl, showTitle, effectiveIsLive) {
@@ -271,30 +239,40 @@ fun PlayerScreen(
     fun seekRelative(deltaMs: Long) {
         val player = activeExoPlayer ?: return
         if (effectiveIsLive) return
-        val dur = player.duration.coerceAtLeast(0L)
-        val raw = (player.currentPosition + deltaMs).coerceAtLeast(0L)
-        val target = if (dur > 0L) raw.coerceAtMost(dur) else raw
-        player.seekTo(target)
-        currentPosMs = target
-        gestureFeedbackText = if (deltaMs < 0L) "⏪ -10s" else "⏩ +10s"
+        runCatching {
+            val dur = player.duration.coerceAtLeast(0L)
+            val raw = (player.currentPosition + deltaMs).coerceAtLeast(0L)
+            val target = if (dur > 0L) raw.coerceAtMost(dur) else raw
+            player.seekTo(target)
+            currentPosMs = target
+            gestureFeedbackText = if (deltaMs < 0L) "⏪ -10s" else "⏩ +10s"
+        }
     }
 
     fun togglePlayPause() {
         val player = activeExoPlayer ?: return
-        if (player.isPlaying) {
-            player.pause()
-            gestureFeedbackText = "❚❚ Paused"
-            bumpHudActivity(reveal = true)
-        } else {
-            player.play()
-            gestureFeedbackText = "▶ Playing"
-            bumpHudActivity(reveal = true)
+        runCatching {
+            if (player.isPlaying) {
+                player.pause()
+                gestureFeedbackText = "❚❚ Paused"
+                bumpHudActivity(reveal = true)
+            } else {
+                player.play()
+                gestureFeedbackText = "▶ Playing"
+                bumpHudActivity(reveal = true)
+            }
         }
     }
 
-    // Hardware/TV Back button: hides HUD first if visible during active playback; otherwise exits player cleanly
-    BackHandler(enabled = !showServerSheet) {
-        if (isPausedBurnInDimmed) {
+    // Hardware/TV Back & Escape handler: dismisses Up Next -> hides HUD -> exits player cleanly
+    fun handleBackOrEscape() {
+        if (showServerSheet) {
+            showServerSheet = false
+            bumpHudActivity(reveal = true)
+        } else if (showUpNextCard) {
+            upNextDismissed = true
+            bumpHudActivity(reveal = true)
+        } else if (isPausedBurnInDimmed) {
             isPausedBurnInDimmed = false
             bumpHudActivity(reveal = true)
         } else if (hudVisible && isActivelyPlaying && playbackError == null && currentSource?.isDirectVideo == true) {
@@ -303,6 +281,10 @@ fun PlayerScreen(
         } else {
             onBack()
         }
+    }
+
+    BackHandler(enabled = !showServerSheet) {
+        handleBackOrEscape()
     }
 
     // Smart Wake-Lock & 10-Minute Pause Burn-In Guard:
@@ -384,8 +366,8 @@ fun PlayerScreen(
 
     // 10-second radial countdown for Auto-Next Binge Engine
     LaunchedEffect(showUpNextCard, nextEpisode?.url) {
-        val targetNext = nextEpisode
-        if (showUpNextCard && targetNext != null) {
+        if (showUpNextCard) {
+            val targetNext = nextEpisode ?: return@LaunchedEffect
             upNextCountdown = 10
             while (upNextCountdown > 0) {
                 delay(1000L)
@@ -413,12 +395,14 @@ fun PlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            activity?.window?.let { win ->
-                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                val lp = win.attributes
-                lp.screenBrightness = -1f // restore system brightness
-                win.attributes = lp
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+            runCatching {
+                activity?.window?.let { win ->
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    val lp = win.attributes
+                    lp.screenBrightness = -1f // restore system brightness
+                    win.attributes = lp
+                }
             }
             viewModel.clearStreamState()
         }
@@ -452,6 +436,60 @@ fun PlayerScreen(
                     hudInteractionTick += 1
                 }
 
+                // Global Hardware TV Remote Media Keys & Escape (work regardless of HUD visibility)
+                when (keyEvent.key) {
+                    Key.Escape -> {
+                        handleBackOrEscape()
+                        return@onPreviewKeyEvent true
+                    }
+                    Key.MediaPlayPause -> {
+                        if (activeExoPlayer != null) {
+                            togglePlayPause()
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    Key.MediaPlay -> {
+                        val player = activeExoPlayer
+                        if (player != null) {
+                            runCatching { player.play() }
+                            gestureFeedbackText = "▶ Playing"
+                            bumpHudActivity(reveal = true)
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    Key.MediaPause -> {
+                        val player = activeExoPlayer
+                        if (player != null) {
+                            runCatching { player.pause() }
+                            gestureFeedbackText = "❚❚ Paused"
+                            bumpHudActivity(reveal = true)
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    Key.MediaFastForward, Key.MediaSkipForward -> {
+                        if (activeExoPlayer != null && !effectiveIsLive) {
+                            seekRelative(10_000L)
+                            bumpHudActivity(reveal = true)
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    Key.MediaRewind, Key.MediaSkipBackward -> {
+                        if (activeExoPlayer != null && !effectiveIsLive) {
+                            seekRelative(-10_000L)
+                            bumpHudActivity(reveal = true)
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    Key.MediaNext -> {
+                        val next = nextEpisode
+                        if (next != null && !effectiveIsLive) {
+                            onPlayNextEpisode(next)
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    else -> Unit
+                }
+
                 // When HUD is HIDDEN: handle remote seek, play/pause + reveal, and Up/Down reveal directly
                 if (!hudVisible) {
                     return@onPreviewKeyEvent when (keyEvent.key) {
@@ -469,7 +507,7 @@ fun PlayerScreen(
                             bumpHudActivity(reveal = true)
                             true
                         }
-                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
                             if (activeExoPlayer != null && !showUpNextCard) {
                                 togglePlayPause()
                                 true
@@ -550,7 +588,7 @@ fun PlayerScreen(
                                 .tvFocusGlow(shape = RoundedCornerShape(12.dp))
                                 .testTag("player_browser_fallback_button")
                         ) {
-                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(RasagullaIcons.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(stringResource(R.string.open_in_browser))
                         }
@@ -795,26 +833,30 @@ fun PlayerScreen(
                                             if (isLeftSide) {
                                                 val nextBright = (currentBrightness + delta * 1.4f).coerceIn(0.05f, 1.0f)
                                                 currentBrightness = nextBright
-                                                activity?.window?.let { win ->
-                                                    val lp = win.attributes
-                                                    lp.screenBrightness = nextBright
-                                                    win.attributes = lp
+                                                runCatching {
+                                                    activity?.window?.let { win ->
+                                                        val lp = win.attributes
+                                                        lp.screenBrightness = nextBright
+                                                        win.attributes = lp
+                                                    }
                                                 }
                                                 gestureFeedbackText = "☀ Brightness ${(nextBright * 100f).roundToInt()}%"
                                             } else if (audioManager != null) {
-                                                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                                val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                                volumeAccum += delta * maxVol * 1.35f
-                                                val step = volumeAccum.toInt()
-                                                if (step != 0) {
-                                                    volumeAccum -= step
-                                                    val nextVol = (curVol + step).coerceIn(0, maxVol)
-                                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
-                                                    val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
-                                                    gestureFeedbackText = "🔊 Volume $pct%"
-                                                } else {
-                                                    val pct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
-                                                    gestureFeedbackText = "🔊 Volume $pct%"
+                                                runCatching {
+                                                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                    val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                    volumeAccum += delta * maxVol * 1.35f
+                                                    val step = volumeAccum.toInt()
+                                                    if (step != 0) {
+                                                        volumeAccum -= step
+                                                        val nextVol = (curVol + step).coerceIn(0, maxVol)
+                                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                                        val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                                                        gestureFeedbackText = "🔊 Volume $pct%"
+                                                    } else {
+                                                        val pct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                                                        gestureFeedbackText = "🔊 Volume $pct%"
+                                                    }
                                                 }
                                             }
                                         }
@@ -835,6 +877,11 @@ fun PlayerScreen(
                 }
 
                 if (playbackError != null) {
+                    val switchServerErrorFocus = remember { FocusRequester() }
+                    LaunchedEffect(playbackError) {
+                        delay(60L)
+                        runCatching { switchServerErrorFocus.requestFocus() }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -861,13 +908,20 @@ fun PlayerScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { showServerSheet = true },
-                                    modifier = Modifier.testTag("player_error_switch_server")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .focusRequester(switchServerErrorFocus)
+                                        .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                        .testTag("player_error_switch_server")
                                 ) {
                                     Text(stringResource(R.string.player_switch_server))
                                 }
                                 OutlinedButton(
                                     onClick = { openExternal(episodeUrl) },
-                                    modifier = Modifier.testTag("player_error_open_browser")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .tvFocusGlow(shape = RoundedCornerShape(12.dp))
+                                        .testTag("player_error_open_browser")
                                 ) {
                                     Text(stringResource(R.string.open_in_browser))
                                 }
@@ -885,6 +939,16 @@ fun PlayerScreen(
             exit = fadeOut(tween(220)),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
+            val row1DownTarget = when {
+                hasQuickSwitchRow -> playerSourceRowFocusRequester
+                currentSource?.isDirectVideo == true -> scrubberFocusRequester
+                else -> null
+            }
+            val row2UpTarget = if (currentSource?.isDirectVideo == true) {
+                topBarPrimaryFocusRequester
+            } else {
+                backButtonFocusRequester
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -895,14 +959,7 @@ fun PlayerScreen(
                         )
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .onFocusChanged { isTopBarFocused = it.hasFocus }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        if (keyEvent.key == Key.DirectionDown && currentSource?.isDirectVideo == true) {
-                            bumpHudActivity(reveal = true)
-                            runCatching { scrubberFocusRequester.requestFocus() }.isSuccess
-                        } else false
-                    },
+                    .onFocusChanged { isTopBarFocused = it.hasFocus },
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -914,8 +971,9 @@ fun PlayerScreen(
                     onClick = onBack,
                     modifier = Modifier
                         .size(48.dp)
+                        .focusRequester(backButtonFocusRequester)
                         .focusProperties {
-                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                            if (row1DownTarget != null) down = row1DownTarget
                         }
                         .tvFocusGlow(shape = CircleShape)
                         .testTag("player_back_button")
@@ -963,12 +1021,15 @@ fun PlayerScreen(
                         modifier = Modifier
                             .height(38.dp)
                             .focusRequester(topBarPrimaryFocusRequester)
-                            .focusProperties { down = scrubberFocusRequester }
+                            .focusProperties {
+                                if (row1DownTarget != null) down = row1DownTarget
+                            }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                            .focusable()
                             .clickable {
-                                activeExoPlayer?.seekToDefaultPosition()
-                                activeExoPlayer?.play()
+                                runCatching {
+                                    activeExoPlayer?.seekToDefaultPosition()
+                                    activeExoPlayer?.play()
+                                }
                                 gestureFeedbackText = "● Jumped to Live"
                                 bumpHudActivity(reveal = true)
                             }
@@ -1004,9 +1065,10 @@ fun PlayerScreen(
                         modifier = Modifier
                             .height(38.dp)
                             .focusRequester(topBarPrimaryFocusRequester)
-                            .focusProperties { down = scrubberFocusRequester }
+                            .focusProperties {
+                                if (row1DownTarget != null) down = row1DownTarget
+                            }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                            .focusable()
                             .clickable {
                                 playbackSpeed = when (playbackSpeed) {
                                     1f -> 1.25f
@@ -1029,7 +1091,7 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Speed,
+                                imageVector = RasagullaIcons.Speed,
                                 contentDescription = "Cycle Playback Speed",
                                 tint = Color.White,
                                 modifier = Modifier.size(15.dp)
@@ -1060,9 +1122,10 @@ fun PlayerScreen(
                         ),
                         modifier = Modifier
                             .height(38.dp)
-                            .focusProperties { down = scrubberFocusRequester }
+                            .focusProperties {
+                                if (row1DownTarget != null) down = row1DownTarget
+                            }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                            .focusable()
                             .clickable {
                                 val nextMode = if (effectiveIsLive && sleepTimerMode == SleepTimerMode.MIN_60) {
                                     SleepTimerMode.OFF
@@ -1086,7 +1149,7 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Bedtime,
+                                imageVector = RasagullaIcons.Bedtime,
                                 contentDescription = "Cycle Sleep Timer",
                                 tint = if (sleepActive) LiveEmerald else Color.White,
                                 modifier = Modifier.size(15.dp)
@@ -1108,9 +1171,10 @@ fun PlayerScreen(
                         border = BorderStroke(1.dp, JuicyGlassBorder),
                         modifier = Modifier
                             .height(38.dp)
-                            .focusProperties { down = scrubberFocusRequester }
+                            .focusProperties {
+                                if (row1DownTarget != null) down = row1DownTarget
+                            }
                             .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                            .focusable()
                             .clickable {
                                 aspectMode = aspectMode.next()
                                 gestureFeedbackText = "Aspect: ${aspectMode.label}"
@@ -1124,7 +1188,7 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AspectRatio,
+                                imageVector = RasagullaIcons.AspectRatio,
                                 contentDescription = "Cycle Aspect Ratio",
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
@@ -1141,24 +1205,26 @@ fun PlayerScreen(
                 IconButton(
                     onClick = {
                         isLandscape = !isLandscape
-                        activity?.requestedOrientation = if (isLandscape) {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        } else {
-                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        runCatching {
+                            activity?.requestedOrientation = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            }
                         }
                         bumpHudActivity(reveal = true)
                     },
                     modifier = Modifier
                         .size(48.dp)
                         .focusProperties {
-                            if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                            if (row1DownTarget != null) down = row1DownTarget
                         }
                         .tvFocusGlow(shape = CircleShape)
                         .testTag("player_rotate_button")
                 ) {
                     Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.14f)) {
                         Icon(
-                            imageVector = Icons.Rounded.ScreenRotation,
+                            imageVector = RasagullaIcons.ScreenRotation,
                             contentDescription = "Toggle orientation",
                             tint = Color.White,
                             modifier = Modifier.padding(8.dp)
@@ -1175,14 +1241,14 @@ fun PlayerScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .focusProperties {
-                                if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
+                                if (row1DownTarget != null) down = row1DownTarget
                             }
                             .tvFocusGlow(shape = CircleShape)
                             .testTag("player_servers_button")
                     ) {
                         Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.14f)) {
                             Icon(
-                                imageVector = Icons.Rounded.Dns,
+                                imageVector = RasagullaIcons.Dns,
                                 contentDescription = stringResource(R.string.player_switch_server),
                                 tint = Color.White,
                                 modifier = Modifier.padding(8.dp)
@@ -1193,7 +1259,7 @@ fun PlayerScreen(
                 }
 
                 // Inline Quick-Switch Pill Row: Manual Movie Mirror Switcher OR TV Multi-Source Switcher
-                if (!effectiveIsLive) {
+                if (hasQuickSwitchRow) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1202,6 +1268,7 @@ fun PlayerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isMovieStream && streams.size > 1) {
+                            val clampedSelected = selectedIndex.coerceIn(0, (streams.size.coerceAtMost(4) - 1).coerceAtLeast(0))
                             streams.take(4).forEachIndexed { idx, _ ->
                                 val isActive = idx == selectedIndex
                                 Surface(
@@ -1213,11 +1280,15 @@ fun PlayerScreen(
                                     ),
                                     modifier = Modifier
                                         .height(34.dp)
+                                        .then(
+                                            if (idx == clampedSelected) Modifier.focusRequester(playerSourceRowFocusRequester)
+                                            else Modifier
+                                        )
                                         .focusProperties {
+                                            up = row2UpTarget
                                             if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
                                         }
                                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                        .focusable()
                                         .clickable {
                                             if (idx != selectedIndex) {
                                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
@@ -1254,11 +1325,15 @@ fun PlayerScreen(
                                     ),
                                     modifier = Modifier
                                         .height(34.dp)
+                                        .then(
+                                            if (isActive) Modifier.focusRequester(playerSourceRowFocusRequester)
+                                            else Modifier
+                                        )
                                         .focusProperties {
+                                            up = row2UpTarget
                                             if (currentSource?.isDirectVideo == true) down = scrubberFocusRequester
                                         }
                                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                        .focusable()
                                         .clickable(enabled = !isSwitchingProvider) {
                                             if (provider != selectedTvSource) {
                                                 preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
@@ -1334,7 +1409,7 @@ fun PlayerScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (isActivelyPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                imageVector = if (isActivelyPlaying) RasagullaIcons.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isActivelyPlaying) "Pause" else "Play",
                                 tint = if (isScrubberFocused) Color.Black else Color.White,
                                 modifier = Modifier.size(22.dp)
@@ -1361,7 +1436,7 @@ fun PlayerScreen(
                                             bumpHudActivity(reveal = true)
                                             runCatching { topBarPrimaryFocusRequester.requestFocus() }.isSuccess
                                         }
-                                        Key.DirectionCenter, Key.Enter -> {
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                             togglePlayPause()
                                             true
                                         }
@@ -1409,7 +1484,9 @@ fun PlayerScreen(
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .focusRequester(scrubberFocusRequester)
-                                .focusProperties { up = topBarPrimaryFocusRequester }
+                                .focusProperties {
+                                    up = if (hasQuickSwitchRow) playerSourceRowFocusRequester else topBarPrimaryFocusRequester
+                                }
                                 .onFocusChanged { isScrubberFocused = it.isFocused }
                                 .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.015f)
                                 .focusable()
@@ -1428,9 +1505,10 @@ fun PlayerScreen(
                                         }
                                         Key.DirectionUp -> {
                                             bumpHudActivity(reveal = true)
-                                            runCatching { topBarPrimaryFocusRequester.requestFocus() }.isSuccess
+                                            val targetUp = if (hasQuickSwitchRow) playerSourceRowFocusRequester else topBarPrimaryFocusRequester
+                                            runCatching { targetUp.requestFocus() }.isSuccess
                                         }
-                                        Key.DirectionCenter, Key.Enter -> {
+                                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                             togglePlayPause()
                                             true
                                         }
@@ -1703,6 +1781,11 @@ fun PlayerScreen(
     }
 
     if (showServerSheet && streams.isNotEmpty()) {
+        val activeServerRowFocus = remember(selectedIndex) { FocusRequester() }
+        LaunchedEffect(showServerSheet) {
+            delay(80L)
+            runCatching { activeServerRowFocus.requestFocus() }
+        }
         ModalBottomSheet(
             onDismissRequest = {
                 showServerSheet = false
@@ -1715,6 +1798,13 @@ fun PlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                            showServerSheet = false
+                            bumpHudActivity(reveal = true)
+                            true
+                        } else false
+                    }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1727,7 +1817,7 @@ fun PlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    itemsIndexed(streams) { index, source ->
+                    itemsIndexed(streams, key = { idx, src -> "${src.url}#$idx" }) { index, source ->
                         StreamSourceRow(
                             source = source,
                             isSelected = index == selectedIndex,
@@ -1739,7 +1829,9 @@ fun PlayerScreen(
                                 failoverState = FailoverTelemetryState.SWITCHING
                                 selectedIndex = index
                             },
-                            modifier = Modifier.testTag("stream_option_$index")
+                            modifier = Modifier
+                                .then(if (index == selectedIndex) Modifier.focusRequester(activeServerRowFocus) else Modifier)
+                                .testTag("stream_option_$index")
                         )
                     }
                 }
@@ -1859,7 +1951,7 @@ private fun StagedExtractionHud(
                             .tvFocusGlow(shape = RoundedCornerShape(12.dp))
                             .testTag("player_try_backup_source_button")
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(RasagullaIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Try Backup Source", style = MaterialTheme.typography.labelLarge)
                     }
@@ -1873,7 +1965,7 @@ private fun StagedExtractionHud(
                             .tvFocusGlow(shape = RoundedCornerShape(12.dp))
                             .testTag("player_stalled_browser_button")
                     ) {
-                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(RasagullaIcons.OpenInBrowser, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -1892,6 +1984,12 @@ private fun UpNextBingeCard(
     val primaryGlow = Color(cameoNode.primaryGlowHex)
     val secondaryGlow = Color(cameoNode.secondaryGlowHex)
     val sweepFraction = (countdownSeconds / 10f).coerceIn(0f, 1f)
+    val playNowFocusRequester = remember(nextEpisode.url) { FocusRequester() }
+
+    LaunchedEffect(nextEpisode.url) {
+        delay(80L)
+        runCatching { playNowFocusRequester.requestFocus() }
+    }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -1982,7 +2080,8 @@ private fun UpNextBingeCard(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(44.dp)
+                            .focusRequester(playNowFocusRequester)
                             .tvFocusGlow(shape = RoundedCornerShape(10.dp))
                             .testTag("up_next_play_now_button")
                     ) {
@@ -1999,7 +2098,7 @@ private fun UpNextBingeCard(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, JuicyGlassBorder),
                         modifier = Modifier
-                            .height(40.dp)
+                            .height(44.dp)
                             .tvFocusGlow(shape = RoundedCornerShape(10.dp))
                             .testTag("up_next_dismiss_button")
                     ) {
@@ -2089,359 +2188,4 @@ private fun formatPlayerTime(ms: Long): String {
     } else {
         "${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
     }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun DirectExoPlayerSurface(
-    source: StreamSource,
-    aspectMode: VideoAspectMode,
-    playbackSpeed: Float,
-    resumePositionMs: Long,
-    httpClient: okhttp3.OkHttpClient,
-    onPlayerReady: (ExoPlayer?) -> Unit,
-    onPlayingChanged: (Boolean) -> Unit,
-    onLiveDetected: (Boolean) -> Unit,
-    onResolutionDetected: (String) -> Unit,
-    onPositionTick: (positionMs: Long, durationMs: Long, bufferedMs: Long) -> Unit,
-    onProgressSnapshot: (positionMs: Long, durationMs: Long) -> Unit,
-    onPlaybackEnded: (durationMs: Long) -> Unit,
-    onPlaybackLocked: () -> Unit,
-    onBufferingStall: (immediateFailover: Boolean) -> Unit,
-    onPlaybackError: (String) -> Unit
-) {
-    val context = LocalContext.current
-
-    val resizeMode = when (aspectMode) {
-        VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-        VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-        VideoAspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-    }
-
-    var isCurrentlyBuffering by remember(source.url) { mutableStateOf(true) }
-    var hasStartedPlaybackState by remember(source.url) { mutableStateOf(false) }
-    var lastSeekTimestampMs by remember(source.url) { mutableLongStateOf(0L) }
-
-    val exoPlayer = remember(source.url) {
-        val headers = mutableMapOf("User-Agent" to RasagullaRepository.USER_AGENT)
-        headers.putAll(source.requestHeaders)
-
-        val streamingClient = httpClient.newBuilder()
-            .retryOnConnectionFailure(true)
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
-
-        val okHttpFactory = OkHttpDataSource.Factory(streamingClient)
-            .setDefaultRequestProperties(headers)
-        val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
-        val errorPolicy = DefaultLoadErrorHandlingPolicy(4)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
-            .setLoadErrorHandlingPolicy(errorPolicy)
-
-        // Adaptive Bitrate (ABR) track selection: starts fast and adapts smoothly instead of stalling on a locked max variant
-        val trackSelector = DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
-                    .setAllowVideoNonSeamlessAdaptiveness(true)
-                    .clearVideoSizeConstraints()
-            )
-        }
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                30_000, // minBufferMs (deep smooth buffer)
-                90_000, // maxBufferMs
-                2_500,  // bufferForPlaybackMs (fast start)
-                5_000   // bufferForPlaybackAfterRebufferMs (avoids rapid stutter loop)
-            )
-            .setBackBuffer(20_000, true)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-        val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
-            .setInitialBitrateEstimate(5_000_000L)
-            .build()
-
-        val isHlsSource = source.url.contains(".m3u8", ignoreCase = true) ||
-            source.url.contains("/hls/", ignoreCase = true) ||
-            source.quality.contains("HLS", ignoreCase = true)
-
-        val mediaItemBuilder = MediaItem.Builder().setUri(source.url)
-        if (isHlsSource) {
-            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-        }
-        val mediaItem = mediaItemBuilder.build()
-
-        ExoPlayer.Builder(context)
-            .setTrackSelector(trackSelector)
-            .setLoadControl(loadControl)
-            .setBandwidthMeter(bandwidthMeter)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .build()
-            .apply {
-                if (isHlsSource) {
-                    val hlsSource = HlsMediaSource.Factory(dataSourceFactory)
-                        .setAllowChunklessPreparation(true)
-                        .setLoadErrorHandlingPolicy(errorPolicy)
-                        .createMediaSource(mediaItem)
-                    setMediaSource(hlsSource)
-                } else {
-                    setMediaItem(mediaItem)
-                }
-                if (resumePositionMs > 0L) {
-                    seekTo(resumePositionMs)
-                }
-                setPlaybackSpeed(playbackSpeed)
-                playWhenReady = true
-                prepare()
-            }
-    }
-
-    LaunchedEffect(exoPlayer, playbackSpeed) {
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
-    }
-
-    // Real continuous-buffering watchdog: fires if playback stays frozen in STATE_BUFFERING
-    // for >= 6.5s (or initial load >= 9.5s), even when ExoPlayer never leaves STATE_BUFFERING!
-    LaunchedEffect(exoPlayer, isCurrentlyBuffering, hasStartedPlaybackState) {
-        if (!isCurrentlyBuffering) return@LaunchedEffect
-        val thresholdMs = if (hasStartedPlaybackState) 6_500L else 9_500L
-        delay(thresholdMs)
-        val now = System.currentTimeMillis()
-        if (
-            isCurrentlyBuffering &&
-            exoPlayer.playWhenReady &&
-            exoPlayer.playbackState == Player.STATE_BUFFERING &&
-            now - lastSeekTimestampMs > 2_500L
-        ) {
-            onBufferingStall(true)
-        }
-    }
-
-    // Periodic 500ms ticker for smooth progress scrubber + Live detection + Up Next + 10s persistence
-    LaunchedEffect(exoPlayer) {
-        onPlayerReady(exoPlayer)
-        var halfSecTicks = 0
-        while (true) {
-            delay(500L)
-            val isMediaLive = exoPlayer.isCurrentMediaItemLive ||
-                (exoPlayer.isPlaying && exoPlayer.duration == C.TIME_UNSET)
-            if (isMediaLive) onLiveDetected(true)
-            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val dur = exoPlayer.duration.coerceAtLeast(0L)
-            val buffered = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-            onPositionTick(pos, dur, buffered)
-            halfSecTicks += 1
-            if (halfSecTicks >= 20 && exoPlayer.isPlaying && !isMediaLive) {
-                halfSecTicks = 0
-                onProgressSnapshot(pos, dur)
-            }
-        }
-    }
-
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.height > 0) {
-                    val label = when {
-                        videoSize.height >= 2100 -> "4K UHD"
-                        videoSize.height >= 1000 -> "1080p HD"
-                        videoSize.height >= 700 -> "720p HD"
-                        else -> "${videoSize.height}p"
-                    }
-                    onResolutionDetected(label)
-                }
-            }
-
-            override fun onPositionDiscontinuity(
-                oldPosition: Player.PositionInfo,
-                newPosition: Player.PositionInfo,
-                reason: Int
-            ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-                    lastSeekTimestampMs = System.currentTimeMillis()
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                isCurrentlyBuffering = false
-                onPlayingChanged(false)
-                onPlaybackError(error.message ?: "Playback error")
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    isCurrentlyBuffering = false
-                    hasStartedPlaybackState = true
-                    if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
-                    if (exoPlayer.playWhenReady) onPlaybackLocked()
-                } else if (playbackState == Player.STATE_BUFFERING) {
-                    isCurrentlyBuffering = true
-                    val now = System.currentTimeMillis()
-                    if (hasStartedPlaybackState && exoPlayer.playWhenReady && now - lastSeekTimestampMs > 2_000L) {
-                        onBufferingStall(false)
-                    }
-                } else if (playbackState == Player.STATE_ENDED) {
-                    isCurrentlyBuffering = false
-                    onPlayingChanged(false)
-                    onPlaybackEnded(exoPlayer.duration.coerceAtLeast(0L))
-                }
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                onPlayingChanged(isPlaying)
-                if (isPlaying) {
-                    isCurrentlyBuffering = false
-                    hasStartedPlaybackState = true
-                    if (exoPlayer.isCurrentMediaItemLive) onLiveDetected(true)
-                    onPlaybackLocked()
-                } else {
-                    onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
-                }
-            }
-        }
-        exoPlayer.addListener(listener)
-
-        onDispose {
-            onPlayerReady(null)
-            onPlayingChanged(false)
-            onProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
-    }
-
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                // Custom high-contrast Compose TV HUD & focusable progress bar replaces XML controller
-                useController = false
-                keepScreenOn = false
-                this.resizeMode = resizeMode
-                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                player = exoPlayer
-            }
-        },
-        update = { view ->
-            if (view.player !== exoPlayer) {
-                view.player = exoPlayer
-            }
-            if (view.resizeMode != resizeMode) {
-                view.resizeMode = resizeMode
-            }
-        },
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("exoplayer_view")
-    )
-}
-
-/**
- * Stage 5: In-app ad-blocked & popup-blocked full-screen Sandboxed Embed WebView.
- * Blocks popups (setSupportMultipleWindows(false)), off-origin ad redirects, and ad network hosts.
- */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun SandboxedEmbedWebView(
-    embedUrl: String,
-    referer: String? = null,
-    modifier: Modifier = Modifier
-) {
-    val allowedHost = remember(embedUrl) {
-        runCatching { Uri.parse(embedUrl).host.orEmpty().lowercase() }.getOrDefault("")
-    }
-    val adHostKeywords = remember {
-        listOf(
-            "doubleclick", "googlesyndication", "adservice", "popads", "popcash",
-            "propellerads", "exoclick", "juicyads", "clickadu", "adsterra",
-            "hilltopads", "trafficjunky", "monetag", "adnxs", "taboola", "outbrain",
-            "mgid", "revcontent", "tsyndicate", "acscdn", "onclickalgo"
-        )
-    }
-
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    mediaPlaybackRequiresUserGesture = false
-                    javaScriptCanOpenWindowsAutomatically = false
-                    setSupportMultipleWindows(false)
-                    loadWithOverviewMode = true
-                    useWideViewPort = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    userAgentString = com.example.repository.UniversalExtractor.DESKTOP_USER_AGENT
-                }
-                webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): Boolean {
-                        val target = request?.url ?: return true
-                        val scheme = target.scheme?.lowercase().orEmpty()
-                        if (scheme != "http" && scheme != "https") return true
-                        val targetHost = target.host?.lowercase().orEmpty()
-                        if (adHostKeywords.any { targetHost.contains(it) }) return true
-                        val trustedPlayerHost = targetHost.contains("playallu.xyz") ||
-                            targetHost.contains("vnstream.net") ||
-                            targetHost.contains("abyssplayer.com") ||
-                            targetHost.contains("abysscdn.com") ||
-                            targetHost.contains("vimeo.com") ||
-                            targetHost.contains("vimeocdn.com")
-                        // Block pop-under top-frame redirects away from the embed origin
-                        if (request.isForMainFrame && allowedHost.isNotBlank() && !trustedPlayerHost &&
-                            !targetHost.endsWith(allowedHost) && !allowedHost.endsWith(targetHost)
-                        ) {
-                            return true
-                        }
-                        return false
-                    }
-
-                    override fun shouldInterceptRequest(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): WebResourceResponse? {
-                        val host = request?.url?.host?.lowercase().orEmpty()
-                        if (adHostKeywords.any { host.contains(it) }) {
-                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                        }
-                        return super.shouldInterceptRequest(view, request)
-                    }
-                }
-                if (!referer.isNullOrBlank()) {
-                    loadUrl(embedUrl, mapOf("Referer" to referer))
-                } else {
-                    loadUrl(embedUrl)
-                }
-            }
-        },
-        update = { webView ->
-            if (webView.url != embedUrl && embedUrl.startsWith("http")) {
-                if (!referer.isNullOrBlank()) {
-                    webView.loadUrl(embedUrl, mapOf("Referer" to referer))
-                } else {
-                    webView.loadUrl(embedUrl)
-                }
-            }
-        },
-        onRelease = { webView ->
-            webView.stopLoading()
-            webView.loadUrl("about:blank")
-            webView.destroy()
-        },
-        modifier = modifier
-    )
 }

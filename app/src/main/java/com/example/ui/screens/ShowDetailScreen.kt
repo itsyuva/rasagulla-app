@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,16 +21,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,6 +56,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +150,12 @@ fun ShowDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                    onBack()
+                    true
+                } else false
+            }
             .testTag("show_detail_screen")
     ) {
         val isTvOrLandscape = maxWidth >= 700.dp || maxWidth > maxHeight
@@ -244,8 +252,10 @@ private fun NetflixTvShowDetailLayout(
     onRequestTmdb: () -> Unit
 ) {
     val playFocusRequester = remember { FocusRequester() }
+    val sourceSwitcherFocusRequester = remember { FocusRequester() }
     val episodeRailFocusRequester = remember { FocusRequester() }
     val seasonListFocusRequester = remember { FocusRequester() }
+    val showSourceSwitcher = !currentShow.isCustom && !currentShow.isLive && !currentShow.isMovie
     val visibleSeasons = remember(currentShow.seasons, currentShow.isCustom) {
         if (!currentShow.isCustom && currentShow.seasons.isNotEmpty()) currentShow.seasons else emptyList()
     }
@@ -341,7 +351,6 @@ private fun NetflixTvShowDetailLayout(
                                 .height(36.dp)
                                 .focusProperties { down = playFocusRequester }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                .focusable()
                                 .clickable(onClick = onBack)
                                 .testTag("detail_back_button")
                         ) {
@@ -420,7 +429,7 @@ private fun NetflixTvShowDetailLayout(
                                 .height(46.dp)
                                 .focusRequester(playFocusRequester)
                                 .focusProperties {
-                                    down = episodeRailFocusRequester
+                                    down = if (showSourceSwitcher) sourceSwitcherFocusRequester else episodeRailFocusRequester
                                 }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                 .testTag("detail_play_latest_button")
@@ -447,10 +456,9 @@ private fun NetflixTvShowDetailLayout(
                             modifier = Modifier
                                 .height(46.dp)
                                 .focusProperties {
-                                    down = episodeRailFocusRequester
+                                    down = if (showSourceSwitcher) sourceSwitcherFocusRequester else episodeRailFocusRequester
                                 }
                                 .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                .focusable()
                                 .clickable(onClick = onToggleWatchlist)
                                 .testTag("detail_watchlist_button")
                         ) {
@@ -460,7 +468,7 @@ private fun NetflixTvShowDetailLayout(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    imageVector = if (isSaved) RasagullaIcons.Bookmark else RasagullaIcons.BookmarkBorder,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
@@ -480,11 +488,10 @@ private fun NetflixTvShowDetailLayout(
                             modifier = Modifier
                                 .size(46.dp)
                                 .focusProperties {
-                                    down = episodeRailFocusRequester
+                                    down = if (showSourceSwitcher) sourceSwitcherFocusRequester else episodeRailFocusRequester
                                     if (visibleSeasons.isNotEmpty()) right = seasonListFocusRequester
                                 }
                                 .tvFocusGlow(shape = CircleShape)
-                                .focusable()
                                 .clickable(onClick = onRefresh)
                                 .testTag("detail_refresh_button")
                         ) {
@@ -500,10 +507,12 @@ private fun NetflixTvShowDetailLayout(
                     }
 
                     // D-pad Focusable Multi-Source Switcher Pill (TamilDhool Primary | TamilSiragu | Backup)
-                    if (!currentShow.isCustom && !currentShow.isLive && !currentShow.isMovie) {
+                    if (showSourceSwitcher) {
                         TvSourceSwitcherPillBar(
                             selectedProvider = selectedTvSource,
                             onSelectProvider = onSelectTvSource,
+                            focusRequester = sourceSwitcherFocusRequester,
+                            upFocusRequester = playFocusRequester,
                             downFocusRequester = episodeRailFocusRequester
                         )
                     }
@@ -517,7 +526,7 @@ private fun NetflixTvShowDetailLayout(
                         contentPadding = PaddingValues(top = 18.dp, bottom = 8.dp),
                         modifier = Modifier.width(190.dp)
                     ) {
-                        itemsIndexed(visibleSeasons, key = { _, s -> s.id }) { idx, season ->
+                        itemsIndexed(visibleSeasons, key = { idx, s -> "${s.id}#$idx" }) { idx, season ->
                             val isSelected = season.id == selectedSeason?.id
                             val isEmptySeason = emptySeasonIds.contains(season.id)
                             val isLast = idx == visibleSeasons.lastIndex
@@ -535,9 +544,7 @@ private fun NetflixTvShowDetailLayout(
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .then(
                                         if (!isEmptySeason) {
-                                            Modifier
-                                                .focusable()
-                                                .clickable { onSelectSeason(season) }
+                                            Modifier.clickable { onSelectSeason(season) }
                                         } else {
                                             Modifier
                                         }
@@ -635,7 +642,9 @@ private fun NetflixTvShowDetailLayout(
                                 onClick = onRefresh,
                                 modifier = Modifier
                                     .focusRequester(episodeRailFocusRequester)
-                                    .focusProperties { up = playFocusRequester }
+                                    .focusProperties {
+                                        up = if (showSourceSwitcher) sourceSwitcherFocusRequester else playFocusRequester
+                                    }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
                                     .testTag("detail_retry_button")
                             ) {
@@ -664,7 +673,7 @@ private fun NetflixTvShowDetailLayout(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(vertical = 6.dp)
                         ) {
-                            itemsIndexed(episodes, key = { _, ep -> ep.url }) { idx, episode ->
+                            itemsIndexed(episodes, key = { idx, ep -> "${ep.url}#$idx" }) { idx, episode ->
                                 TvEpisodeRailCard(
                                     episode = episode,
                                     showChannel = currentShow.channel,
@@ -676,7 +685,9 @@ private fun NetflixTvShowDetailLayout(
                                     onClick = { onPlayEpisode(episode) },
                                     modifier = Modifier
                                         .then(if (idx == 0) Modifier.focusRequester(episodeRailFocusRequester) else Modifier)
-                                        .focusProperties { up = playFocusRequester }
+                                        .focusProperties {
+                                            up = if (showSourceSwitcher) sourceSwitcherFocusRequester else playFocusRequester
+                                        }
                                 )
                             }
 
@@ -689,9 +700,10 @@ private fun NetflixTvShowDetailLayout(
                                         modifier = Modifier
                                             .width(172.dp)
                                             .height(182.dp)
-                                            .focusProperties { up = playFocusRequester }
+                                            .focusProperties {
+                                                up = if (showSourceSwitcher) sourceSwitcherFocusRequester else playFocusRequester
+                                            }
                                             .tvFocusGlow(shape = RoundedCornerShape(14.dp))
-                                            .focusable()
                                             .clickable(enabled = !isLoadingOlder, onClick = onLoadOlder)
                                             .testTag("load_older_episodes_button")
                                     ) {
@@ -751,7 +763,6 @@ private fun TvEpisodeRailCard(
             .width(232.dp)
             .testTag("episode_row_${episode.id}")
             .tvFocusGlow(shape = RoundedCornerShape(14.dp), focusedScale = 1.05f)
-            .focusable()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = JuicyGlassSurface),
@@ -1053,7 +1064,7 @@ private fun MobilePortraitShowDetailLayout(
                         .testTag("detail_watchlist_button")
                 ) {
                     Icon(
-                        imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        imageVector = if (isSaved) RasagullaIcons.Bookmark else RasagullaIcons.BookmarkBorder,
                         contentDescription = null,
                         tint = if (isSaved) MaterialTheme.colorScheme.secondary else Color.White,
                         modifier = Modifier.size(18.dp)
@@ -1085,7 +1096,7 @@ private fun MobilePortraitShowDetailLayout(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(currentShow.seasons, key = { it.id }) { season ->
+                    itemsIndexed(currentShow.seasons, key = { idx, s -> "${s.id}#$idx" }) { _, season ->
                         val selected = season.id == selectedSeason?.id
                         val isEmptySeason = emptySeasonIds.contains(season.id)
                         FilterChip(
@@ -1182,7 +1193,7 @@ private fun MobilePortraitShowDetailLayout(
                 }
             }
         } else {
-            items(episodes, key = { it.url }) { episode ->
+            itemsIndexed(episodes, key = { idx, ep -> "${ep.url}#$idx" }) { _, episode ->
                 EpisodeListRow(
                     episode = episode,
                     showChannel = currentShow.channel,
@@ -1248,7 +1259,6 @@ private fun EpisodeListRow(
             .fillMaxWidth()
             .testTag("episode_row_${episode.id}")
             .tvFocusGlow(shape = MaterialTheme.shapes.medium, focusedScale = 1.02f)
-            .focusable()
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = JuicyGlassSurface),
@@ -1355,6 +1365,8 @@ private fun EpisodeListRow(
 private fun TvSourceSwitcherPillBar(
     selectedProvider: TvSourceProvider,
     onSelectProvider: (TvSourceProvider) -> Unit,
+    focusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1381,14 +1393,17 @@ private fun TvSourceSwitcherPillBar(
                     modifier = Modifier
                         .height(36.dp)
                         .then(
-                            if (downFocusRequester != null) {
-                                Modifier.focusProperties { down = downFocusRequester }
+                            if (isSelected && focusRequester != null) {
+                                Modifier.focusRequester(focusRequester)
                             } else {
                                 Modifier
                             }
                         )
+                        .focusProperties {
+                            if (upFocusRequester != null) up = upFocusRequester
+                            if (downFocusRequester != null) down = downFocusRequester
+                        }
                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                        .focusable()
                         .clickable { onSelectProvider(provider) }
                         .testTag("detail_source_${provider.id}")
                 ) {

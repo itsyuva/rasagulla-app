@@ -14,8 +14,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -34,13 +35,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddLink
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -67,6 +65,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -85,7 +88,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.Coil
 import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.model.AppMeta
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import com.example.model.Episode
 import com.example.repository.RasagullaRepository
 import com.example.ui.components.AddShowLinksDialog
@@ -113,54 +120,92 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private val coilInitialized = AtomicBoolean(false)
+        internal val RELEASE_NOTE_MARKDOWN_REGEX = Regex("""[#*_`>~]+""")
+        internal val RELEASE_NOTE_NEWLINES_REGEX = Regex("""\n{3,}""")
+
+        private fun ensureCoilInitialized(appContext: android.content.Context) {
+            if (!coilInitialized.compareAndSet(false, true)) return
+            val coilClient = OkHttpClient.Builder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(18, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .addInterceptor { chain ->
+                    val original = chain.request()
+                    val host = original.url.host.lowercase()
+                    val isTmdbHost = host.contains("tmdb.org") || host.contains("themoviedb.org")
+                    val builder = original.newBuilder()
+                        .header("User-Agent", RasagullaRepository.USER_AGENT)
+                        .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                    if (!isTmdbHost) {
+                        val referer = when {
+                            host.contains("tamildhool") -> "https://www.tamildhool.tech/"
+                            host.contains("tamilsiragu") -> "https://tamilsiragu.com/"
+                            host.contains("1tamilcrow") || host.contains("tamilcrow") -> "https://www.1tamilcrow.net/"
+                            host.contains("movierulz") -> "https://www.5movierulz.mortgage/"
+                            host.contains("arivumani") -> "https://arivumani.net/"
+                            host.contains("tamilgun") -> "https://tamilgun.now/"
+                            else -> "${original.url.scheme}://${original.url.host}/"
+                        }
+                        builder.header("Referer", referer)
+                    }
+                    chain.proceed(builder.build())
+                }
+                .build()
+
+            val am = appContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memPercent = if (am?.isLowRamDevice == true || Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L) {
+                0.10
+            } else {
+                0.14
+            }
+
+            Coil.setImageLoader(
+                ImageLoader.Builder(appContext)
+                    .okHttpClient(coilClient)
+                    .memoryCache {
+                        MemoryCache.Builder(appContext)
+                            .maxSizePercent(memPercent)
+                            .build()
+                    }
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(File(appContext.cacheDir, "image_cache"))
+                            .maxSizeBytes(48L * 1024L * 1024L)
+                            .build()
+                    }
+                    .respectCacheHeaders(false)
+                    .crossfade(180)
+                    .build()
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-
-        // Configure global Coil ImageLoader with User-Agent & dynamic Referer headers
-        // so TamilDhool / 1TamilCrow / 5MovieRulz thumbnails never fail with HTTP 403 hotlink blocks
-        val coilClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .addInterceptor { chain ->
-                val original = chain.request()
-                val host = original.url.host.lowercase()
-                val isTmdbHost = host.contains("tmdb.org") || host.contains("themoviedb.org")
-                val builder = original.newBuilder()
-                    .header("User-Agent", RasagullaRepository.USER_AGENT)
-                    .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-                if (!isTmdbHost) {
-                    val referer = when {
-                        host.contains("tamildhool") -> "https://www.tamildhool.tech/"
-                        host.contains("tamilsiragu") -> "https://tamilsiragu.com/"
-                        host.contains("1tamilcrow") || host.contains("tamilcrow") -> "https://www.1tamilcrow.net/"
-                        host.contains("movierulz") -> "https://www.5movierulz.green/"
-                        host.contains("arivumani") -> "https://www.arivumani.net/"
-                        host.contains("tamilgun") -> "https://tamilgun.now/"
-                        else -> "${original.url.scheme}://${original.url.host}/"
-                    }
-                    builder.header("Referer", referer)
-                }
-                chain.proceed(builder.build())
-            }
-            .build()
-
-        Coil.setImageLoader(
-            ImageLoader.Builder(applicationContext)
-                .okHttpClient(coilClient)
-                .crossfade(true)
-                .build()
-        )
+        ensureCoilInitialized(applicationContext)
 
         setContent {
             RasagullaTheme {
                 RasagullaApp()
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            runCatching { Coil.imageLoader(applicationContext).memoryCache?.clear() }
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            SpriteSheetCache.clearCache()
         }
     }
 }
@@ -174,9 +219,9 @@ private data class TopLevelTab(
 
 private val topLevelTabs = listOf(
     TopLevelTab(HomeRoute, R.string.tab_home, Icons.Rounded.Home, "nav_home"),
-    TopLevelTab(MoviesRoute, R.string.tab_movies, Icons.Rounded.Movie, "nav_movies"),
+    TopLevelTab(MoviesRoute, R.string.tab_movies, RasagullaIcons.Movie, "nav_movies"),
     TopLevelTab(SearchRoute, R.string.tab_search, Icons.Rounded.Search, "nav_search"),
-    TopLevelTab(LibraryRoute, R.string.tab_library, Icons.Rounded.Bookmark, "nav_library")
+    TopLevelTab(LibraryRoute, R.string.tab_library, RasagullaIcons.Bookmark, "nav_library")
 )
 
 @Composable
@@ -269,7 +314,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
         )
         if (replaceCurrentPlayer) {
             navController.navigate(target) {
-                popUpTo(PlayerRoute::class) { inclusive = true }
+                popUpTo<PlayerRoute> { inclusive = true }
             }
         } else {
             navController.navigate(target)
@@ -340,6 +385,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
+                                .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.03f)
                                 .clickable(onClick = { viewModel.onBrandLogoTap() })
                                 .testTag("rasagulla_brand_logo")
                         ) {
@@ -387,7 +433,6 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                             }
                                         }
                                         .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                        .focusable()
                                         .clickable { navigateTopLevel(tab.route) }
                                         .testTag(tab.tag)
                                 ) {
@@ -422,7 +467,6 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                         }
                                     }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                    .focusable()
                                     .clickable { viewModel.openAddLinksDialog() }
                                     .testTag("tv_top_add_links")
                             ) {
@@ -432,7 +476,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.AddLink,
+                                        imageVector = RasagullaIcons.AddLink,
                                         contentDescription = stringResource(R.string.add_show_links),
                                         tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
                                         modifier = Modifier.size(16.dp)
@@ -456,7 +500,6 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                         }
                                     }
                                     .tvFocusGlow(shape = RoundedCornerShape(999.dp))
-                                    .focusable()
                                     .clickable { viewModel.openSettingsDialog() }
                                     .testTag("tv_top_settings")
                             ) {
@@ -499,7 +542,9 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
-                                    modifier = Modifier.testTag(tab.tag)
+                                    modifier = Modifier
+                                        .tvFocusGlow(shape = RoundedCornerShape(14.dp), focusedScale = 1.04f)
+                                        .testTag(tab.tag)
                                 )
                             }
                         }
@@ -692,16 +737,18 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
             !showAddLinksDialog &&
             !isPlayerDest
 
-        if (showUpdateModal && pendingRelease != null && !pendingApkUrl.isNullOrBlank()) {
+        if (showUpdateModal) {
             val updateNowFocusRequester = remember(pendingRelease.version) { FocusRequester() }
             val cleanNewVer = pendingRelease.version.removePrefix("v").removePrefix("V")
             val cleanCurrentVer = AppMeta.APP_VERSION.removePrefix("v").removePrefix("V")
-            val conciseNotes = pendingRelease.releaseNotes
-                .replace(Regex("""[#*_`>~]+"""), "")
-                .replace(Regex("""\n{3,}"""), "\n\n")
-                .trim()
-                .take(360)
-                .ifBlank { "Improved streaming speed, TamilDhool & TamilSiragu playback, and Android TV stability." }
+            val conciseNotes = remember(pendingRelease.releaseNotes) {
+                pendingRelease.releaseNotes
+                    .replace(MainActivity.RELEASE_NOTE_MARKDOWN_REGEX, "")
+                    .replace(MainActivity.RELEASE_NOTE_NEWLINES_REGEX, "\n\n")
+                    .trim()
+                    .take(360)
+                    .ifBlank { "Improved streaming speed, TamilDhool & TamilSiragu playback, and Android TV stability." }
+            }
 
             LaunchedEffect(pendingRelease.version) {
                 kotlinx.coroutines.delay(80L)
@@ -725,6 +772,15 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
                         .widthIn(max = 500.dp)
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                                viewModel.dismissOtaBanner()
+                                if (isTvWide && isHomeDest) {
+                                    runCatching { homeEnsembleFocusRequester.requestFocus() }
+                                }
+                                true
+                            } else false
+                        }
                         .testTag("ota_update_modal")
                 ) {
                     Column(
@@ -840,7 +896,7 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                                     .testTag("ota_banner_update_now_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
+                                    imageVector = RasagullaIcons.CloudDownload,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -864,7 +920,12 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
             AddShowLinksDialog(
                 statuses = extractionStatuses,
                 isExtracting = isExtractingLinks,
-                onDismiss = { viewModel.closeAddLinksDialog() },
+                onDismiss = {
+                    viewModel.closeAddLinksDialog()
+                    if (isTvWide && isHomeDest) {
+                        runCatching { homeEnsembleFocusRequester.requestFocus() }
+                    }
+                },
                 onExtract = { rawText -> viewModel.extractCustomShowUrls(rawText) },
                 onUpdateItemTitle = { url, title -> viewModel.updateExtractionItemTitle(url, title) },
                 onCommitLinks = { group, title -> viewModel.commitExtractedLinks(group, title) }
@@ -882,7 +943,12 @@ fun RasagullaApp(viewModel: RasagullaViewModel = viewModel()) {
                 tmdbCredential = tmdbCredential,
                 isTestingTmdb = isTestingTmdb,
                 tmdbTestResult = tmdbTestResult,
-                onDismiss = { viewModel.closeSettingsDialog() },
+                onDismiss = {
+                    viewModel.closeSettingsDialog()
+                    if (isTvWide && isHomeDest) {
+                        runCatching { homeEnsembleFocusRequester.requestFocus() }
+                    }
+                },
                 onRepoChange = { viewModel.updateOtaRepo(it) },
                 onManualUrlChange = { viewModel.updateOtaManualUrl(it) },
                 onCheckUpdates = { viewModel.checkForOtaUpdates(silent = false, force = true) },

@@ -15,7 +15,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.ui.theme.RasagullaIcons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +49,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -105,33 +107,56 @@ fun performRasagullaHaptic(context: Context, durationMs: Long) {
 }
 
 /**
- * Netflix / Apple TV-style unmistakable D-pad white-glow focus ring & smooth 1.05x lift
- * for 10-foot Android TV navigation.
+ * Netflix / Apple TV-style unmistakable D-pad white-glow focus ring, smooth lift,
+ * and automatic BringIntoView scrolling so focused elements are never clipped on TV.
  */
+@OptIn(ExperimentalFoundationApi::class)
 fun Modifier.tvFocusGlow(
     shape: Shape = RoundedCornerShape(16.dp),
-    focusedScale: Float = 1.05f
+    focusedScale: Float = 1.05f,
+    includeChildFocus: Boolean = false
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val coroutineScope = rememberCoroutineScope()
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
         animationSpec = tween(durationMillis = 150),
         label = "tv_focus_scale"
     )
     this
+        .bringIntoViewRequester(bringIntoViewRequester)
         .zIndex(if (focused) 20f else 0f)
-        .scale(scale)
-        .onFocusChanged { focused = it.isFocused }
+        .graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
+        .onFocusChanged { focusState ->
+            val nowFocused = if (includeChildFocus) focusState.hasFocus else focusState.isFocused
+            focused = nowFocused
+            if (nowFocused) {
+                coroutineScope.launch {
+                    try {
+                        bringIntoViewRequester.bringIntoView()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Ignore detached-node bringIntoView calls
+                    }
+                }
+            }
+        }
         .then(
             if (focused) {
                 Modifier
                     .shadow(
-                        elevation = 14.dp,
+                        elevation = 16.dp,
                         shape = shape,
-                        ambientColor = Color.White.copy(alpha = 0.28f),
-                        spotColor = Color.White.copy(alpha = 0.32f)
+                        ambientColor = Color.White.copy(alpha = 0.34f),
+                        spotColor = Color.White.copy(alpha = 0.40f)
                     )
-                    .border(2.dp, Color.White.copy(alpha = 0.94f), shape)
+                    .border(2.5.dp, Color.White.copy(alpha = 0.96f), shape)
             } else {
                 Modifier
             }
@@ -541,13 +566,21 @@ fun ShowCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tmdbArtworkUrl: String = "",
-    onRequestTmdb: (() -> Unit)? = null
+    onRequestTmdb: (() -> Unit)? = null,
+    enableOwnFocusAndClick: Boolean = true
 ) {
     Card(
         modifier = modifier
             .testTag("show_card_${show.id}")
-            .tvFocusGlow(shape = MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick),
+            .then(
+                if (enableOwnFocusAndClick) {
+                    Modifier
+                        .tvFocusGlow(shape = MaterialTheme.shapes.medium)
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            ),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = Color(0xFF0A0B12)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -642,7 +675,6 @@ fun MoviePosterCard(
         modifier = modifier
             .testTag("movie_card_${movie.id}")
             .tvFocusGlow(shape = MaterialTheme.shapes.medium)
-            .focusable()
             .clickable(onClick = onPlayClick),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -690,6 +722,7 @@ fun MoviePosterCard(
                         .align(Alignment.TopEnd)
                         .padding(2.dp)
                         .size(48.dp)
+                        .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
                         .testTag("movie_save_${movie.id}")
                 ) {
                     Surface(
@@ -697,7 +730,7 @@ fun MoviePosterCard(
                         color = Color.Black.copy(alpha = 0.55f)
                     ) {
                         Icon(
-                            imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            imageVector = if (isSaved) RasagullaIcons.Bookmark else RasagullaIcons.BookmarkBorder,
                             contentDescription = if (isSaved) "Remove from watchlist" else "Save to watchlist",
                             tint = if (isSaved) MaterialTheme.colorScheme.secondary else Color.White,
                             modifier = Modifier
@@ -759,7 +792,6 @@ fun ContinueWatchingCard(
             .width(230.dp)
             .testTag("continue_card_${item.id}")
             .tvFocusGlow(shape = MaterialTheme.shapes.medium)
-            .focusable()
             .clickable(onClick = onResume),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -805,6 +837,7 @@ fun ContinueWatchingCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .size(48.dp)
+                        .tvFocusGlow(shape = CircleShape, focusedScale = 1.08f)
                         .testTag("remove_history_${item.id}")
                 ) {
                     Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.6f)) {
@@ -905,7 +938,7 @@ fun StreamSourceRow(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (source.isDirectVideo) Icons.Rounded.LiveTv else Icons.Rounded.OpenInBrowser,
+                        imageVector = if (source.isDirectVideo) RasagullaIcons.LiveTv else RasagullaIcons.OpenInBrowser,
                         contentDescription = null,
                         tint = if (source.isDirectVideo) {
                             MaterialTheme.colorScheme.primary
