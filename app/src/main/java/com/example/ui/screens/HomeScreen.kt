@@ -324,6 +324,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
+                            .tvFocusGlow(shape = RoundedCornerShape(12.dp), focusedScale = 1.03f)
                             .clickable(onClick = { viewModel.onBrandLogoTap() })
                             .testTag("rasagulla_brand_logo")
                     ) {

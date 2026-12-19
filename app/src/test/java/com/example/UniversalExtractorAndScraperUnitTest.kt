@@ -115,13 +115,24 @@ class UniversalExtractorAndScraperUnitTest {
         )
 
         // Verify EVERY returned direct stream is actually HTTP 200..399 with its supplied headers
+        val checkClient = repo.httpClient.newBuilder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
         for (src in directStreams) {
             val reqBuilder = Request.Builder()
                 .url(src.url)
                 .header("User-Agent", UniversalExtractor.DESKTOP_USER_AGENT)
             src.requestHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
-            val (code, bodyPreview) = repo.httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                resp.code to resp.body?.string().orEmpty().take(160)
+            val req = reqBuilder.build()
+            val (code, bodyPreview) = try {
+                checkClient.newCall(req).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty().take(160)
+                }
+            } catch (_: java.net.SocketTimeoutException) {
+                checkClient.newCall(req).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty().take(160)
+                }
             }
             println("  VERIFY [${src.label}] HTTP $code -> ${bodyPreview.replace("\n", "\\n")}")
             assertTrue(

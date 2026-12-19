@@ -94,6 +94,8 @@ class FullCatalogAuditTest {
             val ok = proc.exitValue() == 0 && frameMatch > 10 && timeMatch.isNotBlank() && timeMatch != "00:00:00.00"
             if (ok) {
                 DecodeProbe(true, elapsed, frameMatch, timeMatch, res, "frames=$frameMatch time=$timeMatch res=$res")
+            } else if (output.contains("Video: png", ignoreCase = true) || output.contains(".png", ignoreCase = true)) {
+                verifyDisguisedMpegTsSegment(source, t0)
             } else {
                 val errLine = output.lines().lastOrNull {
                     it.contains("Error", ignoreCase = true) ||
@@ -110,13 +112,74 @@ class FullCatalogAuditTest {
         }
     }
 
+    private fun verifyDisguisedMpegTsSegment(source: StreamSource, t0: Long): DecodeProbe {
+        return runCatching {
+            val ua = source.requestHeaders["User-Agent"] ?: UniversalExtractor.DESKTOP_USER_AGENT
+            fun fetchText(url: String): String {
+                val req = okhttp3.Request.Builder().url(url).header("User-Agent", ua).apply {
+                    source.requestHeaders["Referer"]?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
+                    source.requestHeaders["Origin"]?.takeIf { it.isNotBlank() }?.let { header("Origin", it) }
+                }.build()
+                return repo.httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                }
+            }
+            val master = fetchText(source.url)
+            val variantRel = master.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+            val variantUrl = if (!variantRel.isNullOrBlank()) java.net.URI(source.url).resolve(variantRel).toString() else source.url
+            val variantBody = if (variantUrl != source.url) fetchText(variantUrl) else master
+            val segRel = variantBody.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                ?: return DecodeProbe(false, System.currentTimeMillis() - t0, 0, "00:00:00.00", "-", "No disguised segment found")
+            val segUrl = java.net.URI(variantUrl).resolve(segRel).toString()
+            val segReq = okhttp3.Request.Builder().url(segUrl).header("User-Agent", ua).apply {
+                source.requestHeaders["Referer"]?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
+                source.requestHeaders["Origin"]?.takeIf { it.isNotBlank() }?.let { header("Origin", it) }
+            }.build()
+            val tmpFile = File.createTempFile("rasagulla_live_seg_", ".ts")
+            try {
+                repo.httpClient.newCall(segReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return DecodeProbe(false, System.currentTimeMillis() - t0, 0, "00:00:00.00", "-", "Segment HTTP ${resp.code}")
+                    resp.body?.byteStream()?.use { input ->
+                        tmpFile.outputStream().use { out -> input.copyTo(out) }
+                    }
+                }
+                val proc = ProcessBuilder(
+                    "/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "info",
+                    "-f", "mpegts", "-i", tmpFile.absolutePath, "-t", "1.5", "-f", "null", "-"
+                ).redirectErrorStream(true).start()
+                val outBuf = StringBuilder()
+                val reader = Thread { proc.inputStream.bufferedReader().useLines { it.forEach(outBuf::appendLine) } }
+                reader.start()
+                val done = proc.waitFor(10, TimeUnit.SECONDS)
+                if (!done) {
+                    proc.destroyForcibly()
+                    reader.join(1000)
+                    return DecodeProbe(false, System.currentTimeMillis() - t0, 0, "00:00:00.00", "-", "Disguised TS ffmpeg timeout")
+                }
+                reader.join(1000)
+                val elapsed = System.currentTimeMillis() - t0
+                val output = outBuf.toString()
+                val videoLine = output.lines().firstOrNull { it.contains("Video:") }?.trim().orEmpty()
+                val frameMatch = Regex("""frame=\s*(\d+)""").findAll(output).lastOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val timeMatch = Regex("""time=(\d{2}:\d{2}:\d{2}\.\d{2})""").findAll(output).lastOrNull()?.groupValues?.get(1).orEmpty()
+                val res = Regex("""(\d{3,4}x\d{3,4})""").find(videoLine)?.groupValues?.get(1) ?: "video"
+                val ok = proc.exitValue() == 0 && frameMatch > 10 && timeMatch.isNotBlank() && timeMatch != "00:00:00.00"
+                DecodeProbe(ok, elapsed, frameMatch, timeMatch.ifBlank { "00:00:00.00" }, res, "frames=$frameMatch time=$timeMatch res=$res (disguised-ts)")
+            } finally {
+                tmpFile.delete()
+            }
+        }.getOrElse { e ->
+            DecodeProbe(false, System.currentTimeMillis() - t0, 0, "00:00:00.00", "-", "DISGUISED-TS ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
     private suspend fun auditEpisodeWithFailover(
         showLabel: String,
         showTitleForProvider: String,
-        episode: Episode
+        episode: Episode,
+        isLive: Boolean = false
     ): AuditRow {
-        val failedKeys = mutableSetOf<String>()
-        val failedHosts = mutableSetOf<String>()
+        val failedRegistry = com.example.repository.FailedSourceRegistry()
         val notes = mutableListOf<String>()
 
         // Step 1: Primary resolveStreams (matches PlayerScreen initial load)
@@ -127,9 +190,8 @@ class FullCatalogAuditTest {
         )
         val directInitial = initialStreams.filter { it.isDirectVideo }
         for (src in directInitial.take(3)) {
-            val key = UniversalExtractor.canonicalStreamKey(src.url)
+            if (failedRegistry.isExcluded(src.url)) continue
             val baseHost = UniversalExtractor.normalizedBaseHost(src.url)
-            if (key in failedKeys || baseHost in failedHosts) continue
             val probe = verifyStreamWithFfmpeg(src)
             if (probe.ok) {
                 return AuditRow(
@@ -142,45 +204,44 @@ class FullCatalogAuditTest {
                     notes = notes.joinToString("; ").ifBlank { "Direct primary" }
                 )
             } else {
-                failedKeys.add(key)
-                if (baseHost.isNotBlank()) failedHosts.add(baseHost)
+                failedRegistry.recordFailure(src.url)
                 notes.add("Primary failed ($baseHost: ${probe.detail.take(45)})")
             }
         }
 
-        // Step 2: Deduplicated provider cascade (matches PlayerScreen watchdog cascade: BACKUP -> TAMILSIRAGU -> TAMILDHOOL)
-        for (provider in listOf(TvSourceProvider.BACKUP, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.TAMILDHOOL)) {
-            val altStreams = repo.resolveStreamsForProvider(
-                showTitle = showTitleForProvider,
-                episodeTitle = episode.title,
-                provider = provider,
-                excludedCanonicalKeys = failedKeys,
-                excludedHosts = failedHosts
-            ).filter { it.isDirectVideo }
+        // Step 2: Deduplicated provider cascade (matches PlayerFailoverController: BACKUP -> TAMILSIRAGU -> TAMILDHOOL)
+        if (!isLive) {
+            for (provider in listOf(TvSourceProvider.BACKUP, TvSourceProvider.TAMILSIRAGU, TvSourceProvider.TAMILDHOOL)) {
+                val altStreams = repo.resolveStreamsForProvider(
+                    showTitle = showTitleForProvider,
+                    episodeTitle = episode.title,
+                    provider = provider,
+                    excludedCanonicalKeys = failedRegistry.excludedCanonicalKeys(),
+                    excludedHosts = failedRegistry.excludedHosts()
+                ).filter { it.isDirectVideo && !failedRegistry.isExcluded(it.url) }
 
-            if (altStreams.isEmpty()) {
-                notes.add("${provider.shortLabel}: 0 fresh direct")
-                continue
-            }
+                if (altStreams.isEmpty()) {
+                    notes.add("${provider.shortLabel}: 0 fresh direct")
+                    continue
+                }
 
-            for (src in altStreams.take(2)) {
-                val key = UniversalExtractor.canonicalStreamKey(src.url)
-                val baseHost = UniversalExtractor.normalizedBaseHost(src.url)
-                val probe = verifyStreamWithFfmpeg(src)
-                if (probe.ok) {
-                    return AuditRow(
-                        showName = showLabel,
-                        episodeLabel = episode.title.take(42),
-                        passed = true,
-                        workingSource = "${provider.shortLabel} -> ${src.label} [${baseHost.ifBlank { "direct" }}]",
-                        ttffMs = probe.ttffMs,
-                        proof = probe.detail,
-                        notes = notes.joinToString("; ").ifBlank { "Failover OK" }
-                    )
-                } else {
-                    failedKeys.add(key)
-                    if (baseHost.isNotBlank()) failedHosts.add(baseHost)
-                    notes.add("${provider.shortLabel} failed ($baseHost)")
+                for (src in altStreams.take(2)) {
+                    val baseHost = UniversalExtractor.normalizedBaseHost(src.url)
+                    val probe = verifyStreamWithFfmpeg(src)
+                    if (probe.ok) {
+                        return AuditRow(
+                            showName = showLabel,
+                            episodeLabel = episode.title.take(42),
+                            passed = true,
+                            workingSource = "${provider.shortLabel} -> ${src.label} [${baseHost.ifBlank { "direct" }}]",
+                            ttffMs = probe.ttffMs,
+                            proof = probe.detail,
+                            notes = notes.joinToString("; ").ifBlank { "Failover OK" }
+                        )
+                    } else {
+                        failedRegistry.recordFailure(src.url)
+                        notes.add("${provider.shortLabel} failed ($baseHost)")
+                    }
                 }
             }
         }
@@ -233,6 +294,23 @@ class FullCatalogAuditTest {
         val catalogJobs = shows.map { show ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
+                    if (show.isLive && show.directStreams.isNotEmpty()) {
+                        val liveEp = Episode(
+                            id = show.id,
+                            title = "${show.title} (Live)",
+                            url = show.categoryUrl,
+                            thumbnailUrl = show.posterUrl,
+                            directStreams = show.directStreams,
+                            isLive = true,
+                            showTitle = show.title
+                        )
+                        return@withPermit auditEpisodeWithFailover(
+                            showLabel = show.title,
+                            showTitleForProvider = show.title,
+                            episode = liveEp,
+                            isLive = true
+                        )
+                    }
                     val season = show.seasons.firstOrNull()
                     val page = repo.fetchEpisodesPage(
                         show = show,
@@ -265,7 +343,7 @@ class FullCatalogAuditTest {
             }
         }
 
-        // Explicit regression tests for Second Love Ep 27 and Second Love Ep 1
+        // Explicit regression tests for Second Love Ep 27, Second Love Ep 1, and Bigg Boss Tamil Day 97
         val secondLove = shows.first { it.id == "second_love" }
         val slEp27Job = async(Dispatchers.IO) {
             semaphore.withPermit {
@@ -287,8 +365,31 @@ class FullCatalogAuditTest {
                 }
             }
         }
+        val biggBoss = shows.first { it.id == "bigg_boss_tamil" }
+        val bbDay97Job = async(Dispatchers.IO) {
+            semaphore.withPermit {
+                val dayPattern = Regex("""\bday\s*[-_:]?\s*97\b""", RegexOption.IGNORE_CASE)
+                var matched: Episode? = null
+                for (provider in listOf(TvSourceProvider.TAMILDHOOL, TvSourceProvider.BACKUP, TvSourceProvider.TAMILSIRAGU)) {
+                    var nextUrl: String? = null
+                    for (pageNum in 1..3) {
+                        val page = repo.fetchEpisodesPage(biggBoss, biggBoss.seasons.firstOrNull(), nextUrl, false, provider)
+                        matched = page.episodes.firstOrNull { dayPattern.containsMatchIn(it.title) || dayPattern.containsMatchIn(it.url) }
+                        if (matched != null) break
+                        nextUrl = page.nextPageUrl
+                        if (nextUrl.isNullOrBlank()) break
+                    }
+                    if (matched != null) break
+                }
+                if (matched == null) {
+                    AuditRow("Bigg Boss Tamil [Day 97]", "Day 97 (not in pages 1..3)", false, "NONE", -1L, "NOT FOUND", "Check latest season/day")
+                } else {
+                    auditEpisodeWithFailover("Bigg Boss Tamil [Day 97]", biggBoss.title, matched)
+                }
+            }
+        }
 
-        val rows = catalogJobs.awaitAll() + listOf(slEp27Job.await(), slEp1Job.await())
+        val rows = catalogJobs.awaitAll() + listOf(slEp27Job.await(), slEp1Job.await(), bbDay97Job.await())
 
         val table = buildString {
             appendLine("\n=== FULL CATALOG FFMPEG PLAYBACK AUDIT (${rows.count { it.passed }}/${rows.size} PASSED) ===")

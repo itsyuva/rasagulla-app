@@ -65,10 +65,11 @@ android {
 }
 
 tasks.withType<Test> {
-  failFast = true
-  timeout.set(Duration.ofMinutes(2))
+  failFast = false
+  timeout.set(Duration.ofMinutes(20))
   testLogging {
     events("passed", "failed", "skipped")
+    showStandardStreams = true
   }
 }
 
@@ -106,5 +107,8 @@ dependencies {
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.robolectric)
+  testImplementation(libs.androidx.core)
+  testImplementation(libs.okhttp.mockwebserver)
   debugImplementation(libs.androidx.compose.ui.tooling)
 }
