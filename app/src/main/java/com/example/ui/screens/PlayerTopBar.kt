@@ -59,6 +59,7 @@ internal fun PlayerTopBar(
     streams: List<StreamSource>,
     selectedIndex: Int,
     selectedTvSource: TvSourceProvider,
+    showTechnicalDetails: Boolean = false,
     playbackSpeed: Float,
     sleepTimerMode: SleepTimerMode,
     sleepRemainingMs: Long,
@@ -128,8 +129,15 @@ internal fun PlayerTopBar(
                     )
                 }
                 val resSuffix = if (activeResolutionLabel.isNotBlank()) " • $activeResolutionLabel" else ""
+                val subtitleText = currentSource?.let { src ->
+                    if (showTechnicalDetails) {
+                        "${src.label} • ${src.engineLabel}$resSuffix"
+                    } else {
+                        "${com.example.model.PlaybackUxHelpers.formatFriendlyStreamTitle(src, selectedIndex)}$resSuffix"
+                    }
+                } ?: showTitle
                 Text(
-                    text = currentSource?.let { "${it.label} • ${it.engineLabel}$resSuffix" } ?: showTitle,
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,

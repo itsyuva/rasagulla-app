@@ -101,6 +101,23 @@ internal class OtaRepository(
                     output.flush()
                 }
             }
+            if (totalBytes > 0L && copiedBytes != totalBytes) {
+                destination.delete()
+                throw IllegalStateException("Incomplete APK download ($copiedBytes / $totalBytes bytes). Please retry.")
+            }
+            val header = ByteArray(4)
+            val headerRead = runCatching {
+                destination.inputStream().use { it.read(header) }
+            }.getOrDefault(0)
+            val isValidZip = headerRead == 4 &&
+                header[0] == 0x50.toByte() &&
+                header[1] == 0x4B.toByte() &&
+                header[2] == 0x03.toByte() &&
+                header[3] == 0x04.toByte()
+            if (destination.length() < 1_000_000L || !isValidZip) {
+                destination.delete()
+                throw IllegalStateException("Downloaded update is not a valid APK file.")
+            }
             onProgress(100)
         }
         destination

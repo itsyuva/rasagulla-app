@@ -135,12 +135,15 @@ fun PlayerScreen(
     val failover = remember(episodeUrl) { PlayerFailoverController() }
     var promotedStreams by remember(episodeUrl) { mutableStateOf<List<StreamSource>>(emptyList()) }
     var selectedIndex by remember(episodeUrl) { mutableIntStateOf(0) }
+    var retryNonce by remember(episodeUrl) { mutableIntStateOf(0) }
+    var isManualProviderSwitching by remember(episodeUrl) { mutableStateOf(false) }
     var playbackError by remember(episodeUrl) { mutableStateOf<String?>(null) }
     var showServerSheet by remember { mutableStateOf(false) }
     var showQuickDrawer by remember { mutableStateOf(false) }
     var quickDrawerTab by remember { mutableStateOf(QuickDrawerTab.EPISODES) }
     var isLandscape by remember { mutableStateOf(false) }
     var failoverState by remember(episodeUrl) { mutableStateOf(FailoverTelemetryState.HIDDEN) }
+    var activePlayerProvider by remember(episodeUrl) { mutableStateOf(selectedTvSource) }
     var preservedSeekMs by remember(episodeUrl) { mutableLongStateOf(resumePositionMs) }
 
     var aspectMode by remember(defaultAspectMode) { mutableStateOf(defaultAspectMode) }
@@ -151,7 +154,6 @@ fun PlayerScreen(
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var isActivelyPlaying by remember { mutableStateOf(false) }
     var isPausedBurnInDimmed by remember { mutableStateOf(false) }
-    var activeResolutionLabel by remember(episodeUrl, selectedIndex) { mutableStateOf("") }
     var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
     var currentBrightness by remember {
         val initial = activity?.window?.attributes?.screenBrightness
@@ -172,8 +174,10 @@ fun PlayerScreen(
     val streams: List<StreamSource> = remember(promotedStreams, baseStreams) {
         if (promotedStreams.isEmpty()) baseStreams else promotedStreams + baseStreams
     }
-    val currentSource = streams.getOrNull(selectedIndex)
-    var exoDetectedLive by remember(episodeUrl, selectedIndex) { mutableStateOf(false) }
+    val safeSelectedIndex = if (streams.isEmpty()) 0 else selectedIndex.coerceIn(0, streams.lastIndex)
+    val currentSource = streams.getOrNull(safeSelectedIndex)
+    var activeResolutionLabel by remember(episodeUrl, safeSelectedIndex, currentSource?.url) { mutableStateOf("") }
+    var exoDetectedLive by remember(episodeUrl, safeSelectedIndex, currentSource?.url) { mutableStateOf(false) }
     val effectiveIsLive = isLive || currentSource?.isLive == true || exoDetectedLive
     val isMovieStream = remember(episodeUrl, showTitle) {
         episodeUrl.contains("movierulz", ignoreCase = true) || showTitle.contains("Tamil Cinema", ignoreCase = true)
@@ -255,6 +259,8 @@ fun PlayerScreen(
         }
     }
 
+    fun captureSeekPosition(): Long = if (currentPosMs > 2_000L) currentPosMs else preservedSeekMs
+
     // Single unified failover execution shared by stalls, ExoPlayer errors, and WebView failures
     fun cascadeProviders(remaining: List<TvSourceProvider>, fallbackErrorMsg: String) {
         val nextProv = remaining.firstOrNull()
@@ -273,12 +279,15 @@ fun PlayerScreen(
             episodeTitle = title,
             provider = nextProv,
             excludedCanonicalKeys = failover.excludedCanonicalKeys(),
-            excludedHosts = failover.excludedHosts()
+            excludedHosts = failover.excludedHosts(),
+            persistSelection = false
         ) { ok, msg ->
             if (ok) {
                 failover.isSwitchingProvider = false
+                activePlayerProvider = nextProv
                 promotedStreams = emptyList()
                 selectedIndex = 0
+                retryNonce += 1
                 playbackError = null
                 gestureFeedbackText = PlaybackUxHelpers.sanitizePlayerStatusMessage(msg)
             } else {
@@ -288,9 +297,8 @@ fun PlayerScreen(
     }
 
     fun triggerFailover(failedUrl: String, fallbackErrorMsg: String) {
-        val keepPos = currentPosMs.coerceAtLeast(preservedSeekMs)
-        preservedSeekMs = keepPos
-        when (val action = failover.onSourceFailed(failedUrl, selectedIndex, streams, selectedTvSource, isMovieStream, effectiveIsLive, fallbackErrorMsg)) {
+        preservedSeekMs = captureSeekPosition()
+        when (val action = failover.onSourceFailed(failedUrl, safeSelectedIndex, streams, activePlayerProvider, isMovieStream, effectiveIsLive, fallbackErrorMsg)) {
             is PlayerFailoverController.FailoverAction.SwitchStream -> {
                 failoverState = FailoverTelemetryState.SWITCHING
                 gestureFeedbackText = action.message
@@ -331,7 +339,11 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(hudVisible, currentSource?.isDirectVideo, currentSource?.url, playbackError) {
+    LaunchedEffect(selectedTvSource) {
+        activePlayerProvider = selectedTvSource
+    }
+
+    LaunchedEffect(showQuickDrawer, hudVisible, currentSource?.isDirectVideo, currentSource?.url, playbackError) {
         if (showQuickDrawer) {
             delay(60L)
             runCatching { quickDrawerPrimaryFocusRequester.requestFocus() }
@@ -352,6 +364,7 @@ fun PlayerScreen(
 
     LaunchedEffect(episodeUrl) {
         failover.resetForEpisode(selectedTvSource)
+        activePlayerProvider = selectedTvSource
         promotedStreams = emptyList()
         bumpHudActivity(reveal = true)
         if (!isLive) viewModel.loadPlayerEpisodesForShow(showTitle, episodeUrl)
@@ -377,15 +390,33 @@ fun PlayerScreen(
         }
     }
 
+    // Automatically fade out the "Stream locked" pill after 1.5s, and time out "Switching backup feed" after 12s
+    LaunchedEffect(failoverState) {
+        when (failoverState) {
+            FailoverTelemetryState.LOCKED -> {
+                delay(1_500L)
+                failoverState = FailoverTelemetryState.HIDDEN
+            }
+            FailoverTelemetryState.SWITCHING -> {
+                delay(12_000L)
+                if (failoverState == FailoverTelemetryState.SWITCHING) {
+                    failoverState = FailoverTelemetryState.HIDDEN
+                }
+            }
+            FailoverTelemetryState.HIDDEN -> Unit
+        }
+    }
+
     LaunchedEffect(gestureFeedbackText) {
         if (gestureFeedbackText != null) { delay(1_600L); gestureFeedbackText = null }
     }
 
     LaunchedEffect(showUpNextCard, nextEpisode?.url) {
-        if (showUpNextCard && nextEpisode != null) {
+        val targetNext = nextEpisode
+        if (showUpNextCard && targetNext != null) {
             upNextCountdown = 10
             while (upNextCountdown > 0) { delay(1000L); upNextCountdown -= 1 }
-            onPlayNextEpisode(nextEpisode)
+            onPlayNextEpisode(targetNext)
         }
     }
 
@@ -495,13 +526,14 @@ fun PlayerScreen(
             is StreamResolveState.Ready -> {
                 if (currentSource != null && currentSource.isDirectVideo) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        key(currentSource.url) {
+                        key(currentSource.url, retryNonce) {
                             DirectExoPlayerSurface(
                                 source = currentSource,
                                 aspectMode = aspectMode,
                                 playbackSpeed = if (effectiveIsLive) 1f else playbackSpeed,
                                 resumePositionMs = if (effectiveIsLive) 0L else preservedSeekMs,
                                 httpClient = viewModel.repository.httpClient,
+                                retryNonce = retryNonce,
                                 onPlayerReady = { activeExoPlayer = it },
                                 onPlayingChanged = { playing -> isActivelyPlaying = playing; if (playing) bumpHudActivity(reveal = false) },
                                 onLiveDetected = { if (it) exoDetectedLive = true },
@@ -612,7 +644,22 @@ fun PlayerScreen(
                             Text(stringResource(R.string.player_error_title), style = MaterialTheme.typography.titleLarge, color = Color.White, textAlign = TextAlign.Center)
                             Text(stringResource(R.string.player_error_hint), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.78f), textAlign = TextAlign.Center)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = { showServerSheet = true }, modifier = Modifier.height(48.dp).focusRequester(switchServerErrorFocus).tvFocusGlow(shape = RoundedCornerShape(12.dp)).testTag("player_error_switch_server")) {
+                                Button(
+                                    onClick = {
+                                        failover.clearFailureForManualPick(currentSource?.url.orEmpty())
+                                        playbackError = null
+                                        preservedSeekMs = captureSeekPosition()
+                                        failoverState = FailoverTelemetryState.SWITCHING
+                                        retryNonce += 1
+                                        bumpHudActivity(true)
+                                    },
+                                    modifier = Modifier.height(48.dp).focusRequester(switchServerErrorFocus).tvFocusGlow(shape = RoundedCornerShape(12.dp)).testTag("player_error_retry")
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.retry))
+                                }
+                                OutlinedButton(onClick = { showServerSheet = true }, modifier = Modifier.height(48.dp).tvFocusGlow(shape = RoundedCornerShape(12.dp)).testTag("player_error_switch_server")) {
                                     Text(stringResource(R.string.player_switch_server))
                                 }
                                 OutlinedButton(onClick = { openExternal(episodeUrl) }, modifier = Modifier.height(48.dp).tvFocusGlow(shape = RoundedCornerShape(12.dp)).testTag("player_error_open_browser")) {
@@ -630,7 +677,8 @@ fun PlayerScreen(
                 title = title, showTitle = showTitle, currentSource = currentSource, activeResolutionLabel = activeResolutionLabel,
                 effectiveIsLive = effectiveIsLive, isMovieStream = isMovieStream, hasQuickSwitchRow = hasQuickSwitchRow,
                 scrubberActive = currentSource?.isDirectVideo == true && playbackError == null,
-                streams = streams, selectedIndex = selectedIndex, selectedTvSource = selectedTvSource,
+                streams = streams, selectedIndex = safeSelectedIndex, selectedTvSource = activePlayerProvider,
+                showTechnicalDetails = showStreamStats,
                 playbackSpeed = playbackSpeed, sleepTimerMode = sleepTimerMode, sleepRemainingMs = sleepRemainingMs, aspectMode = aspectMode,
                 backButtonFocusRequester = backButtonFocusRequester, topBarPrimaryFocusRequester = topBarPrimaryFocusRequester,
                 playerSourceRowFocusRequester = playerSourceRowFocusRequester, scrubberFocusRequester = scrubberFocusRequester,
@@ -655,18 +703,32 @@ fun PlayerScreen(
                 },
                 onOpenServerSheet = { bumpHudActivity(true); showServerSheet = true },
                 onSelectMovieServer = { idx ->
-                    if (idx != selectedIndex) {
-                        preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs); playbackError = null
-                        failoverState = FailoverTelemetryState.SWITCHING; gestureFeedbackText = "Switched to Server ${idx + 1}"; selectedIndex = idx; bumpHudActivity(true)
+                    if (idx != safeSelectedIndex || playbackError != null) {
+                        streams.getOrNull(idx)?.url?.let { failover.clearFailureForManualPick(it) }
+                        preservedSeekMs = captureSeekPosition(); playbackError = null
+                        failoverState = FailoverTelemetryState.SWITCHING; gestureFeedbackText = "Switched to Server ${idx + 1}"
+                        if (idx == safeSelectedIndex) retryNonce += 1 else selectedIndex = idx
+                        bumpHudActivity(true)
                     }
                 },
                 onSelectTvProvider = { provider ->
-                    if (!failover.isSwitchingProvider && provider != selectedTvSource) {
-                        failover.resetForManualProviderSwitch(provider); preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
+                    if (!isManualProviderSwitching && !failover.isSwitchingProvider && provider != activePlayerProvider) {
+                        isManualProviderSwitching = true
+                        preservedSeekMs = captureSeekPosition()
                         failoverState = FailoverTelemetryState.SWITCHING; gestureFeedbackText = "Switching to ${provider.shortLabel}..."; bumpHudActivity(true)
-                        viewModel.switchPlayerTvSource(showTitle, title, provider) { ok, msg ->
-                            failover.isSwitchingProvider = false
-                            if (ok) { promotedStreams = emptyList(); selectedIndex = 0; playbackError = null } else failoverState = FailoverTelemetryState.HIDDEN
+                        viewModel.switchPlayerTvSource(showTitle, title, provider, persistSelection = true) { ok, msg ->
+                            isManualProviderSwitching = false
+                            if (ok) {
+                                failover.resetForManualProviderSwitch(provider)
+                                failover.isSwitchingProvider = false
+                                activePlayerProvider = provider
+                                promotedStreams = emptyList()
+                                selectedIndex = 0
+                                retryNonce += 1
+                                playbackError = null
+                            } else {
+                                failoverState = FailoverTelemetryState.HIDDEN
+                            }
                             gestureFeedbackText = PlaybackUxHelpers.sanitizePlayerStatusMessage(msg)
                         }
                     }
@@ -725,23 +787,41 @@ fun PlayerScreen(
                 episodes = if (!effectiveIsLive && !isMovieStream) playerShowEpisodes else emptyList(),
                 currentEpisodeUrl = episodeUrl, showTitle = showTitle,
                 showTmdbUrl = showTmdbArt?.backdropUrl ?: showTmdbArt?.posterUrl ?: "", fallbackPosterUrl = thumbnailUrl,
-                watchedUrls = watchedUrls, progressByUrl = progressByUrl, streams = streams, selectedStreamIndex = selectedIndex,
-                selectedTvSource = selectedTvSource, showProviderSwitcher = !effectiveIsLive && !isMovieStream, showTechnicalDetails = showStreamStats,
+                watchedUrls = watchedUrls, progressByUrl = progressByUrl, streams = streams, selectedStreamIndex = safeSelectedIndex,
+                selectedTvSource = activePlayerProvider, showProviderSwitcher = !effectiveIsLive && !isMovieStream, showTechnicalDetails = showStreamStats,
                 primaryTabFocusRequester = quickDrawerPrimaryFocusRequester, onSelectTab = { quickDrawerTab = it },
                 onClose = { showQuickDrawer = false; bumpHudActivity(true) },
                 onFocusEpisode = { viewModel.warmUpEpisodeStream(it) },
                 onSelectEpisode = { ep -> showQuickDrawer = false; if (ep.url != episodeUrl) onPlayNextEpisode(ep) else bumpHudActivity(true) },
                 onSelectStream = { index, _ ->
-                    showQuickDrawer = false; playbackError = null; preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
-                    bumpHudActivity(true); failoverState = FailoverTelemetryState.SWITCHING; selectedIndex = index
+                    showQuickDrawer = false
+                    if (index != safeSelectedIndex || playbackError != null) {
+                        streams.getOrNull(index)?.url?.let { failover.clearFailureForManualPick(it) }
+                        playbackError = null; preservedSeekMs = captureSeekPosition()
+                        failoverState = FailoverTelemetryState.SWITCHING
+                        if (index == safeSelectedIndex) retryNonce += 1 else selectedIndex = index
+                    }
+                    bumpHudActivity(true)
                 },
                 onSelectProvider = { provider ->
-                    if (provider != selectedTvSource && !failover.isSwitchingProvider) {
-                        showQuickDrawer = false; failover.resetForManualProviderSwitch(provider); preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
+                    if (provider != activePlayerProvider && !isManualProviderSwitching && !failover.isSwitchingProvider) {
+                        showQuickDrawer = false
+                        isManualProviderSwitching = true
+                        preservedSeekMs = captureSeekPosition()
                         failoverState = FailoverTelemetryState.SWITCHING; gestureFeedbackText = "Switching to ${provider.shortLabel}…"
-                        viewModel.switchPlayerTvSource(showTitle, title, provider) { ok, msg ->
-                            failover.isSwitchingProvider = false
-                            if (ok) { promotedStreams = emptyList(); selectedIndex = 0; playbackError = null }
+                        viewModel.switchPlayerTvSource(showTitle, title, provider, persistSelection = true) { ok, msg ->
+                            isManualProviderSwitching = false
+                            if (ok) {
+                                failover.resetForManualProviderSwitch(provider)
+                                failover.isSwitchingProvider = false
+                                activePlayerProvider = provider
+                                promotedStreams = emptyList()
+                                selectedIndex = 0
+                                retryNonce += 1
+                                playbackError = null
+                            } else {
+                                failoverState = FailoverTelemetryState.HIDDEN
+                            }
                             gestureFeedbackText = PlaybackUxHelpers.sanitizePlayerStatusMessage(msg)
                         }
                     }
@@ -752,11 +832,17 @@ fun PlayerScreen(
 
     if (showServerSheet && streams.isNotEmpty()) {
         ServerPickerSheet(
-            streams = streams, selectedIndex = selectedIndex, showTechnicalDetails = showStreamStats,
+            streams = streams, selectedIndex = safeSelectedIndex, showTechnicalDetails = showStreamStats,
             onDismiss = { showServerSheet = false; bumpHudActivity(true) },
             onSelectStream = { index, _ ->
-                showServerSheet = false; playbackError = null; preservedSeekMs = currentPosMs.coerceAtLeast(preservedSeekMs)
-                bumpHudActivity(true); failoverState = FailoverTelemetryState.SWITCHING; selectedIndex = index
+                showServerSheet = false
+                if (index != safeSelectedIndex || playbackError != null) {
+                    streams.getOrNull(index)?.url?.let { failover.clearFailureForManualPick(it) }
+                    playbackError = null; preservedSeekMs = captureSeekPosition()
+                    failoverState = FailoverTelemetryState.SWITCHING
+                    if (index == safeSelectedIndex) retryNonce += 1 else selectedIndex = index
+                }
+                bumpHudActivity(true)
             }
         )
     }

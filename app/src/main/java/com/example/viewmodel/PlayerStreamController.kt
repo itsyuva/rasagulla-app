@@ -194,9 +194,12 @@ internal class PlayerStreamController(
         provider: TvSourceProvider,
         excludedCanonicalKeys: Set<String> = emptySet(),
         excludedHosts: Set<String> = emptySet(),
+        persistSelection: Boolean = true,
         onResult: ((Boolean, String) -> Unit)? = null
     ) {
-        libraryStore.setSelectedTvSource(provider)
+        if (persistSelection) {
+            libraryStore.setSelectedTvSource(provider)
+        }
         streamResolveJob?.cancel()
         extractionWatchdogJob?.cancel()
         _extractionStage.value = StreamExtractionStage.SWITCHING_BACKUP
@@ -212,8 +215,12 @@ internal class PlayerStreamController(
                     excludedHosts = excludedHosts
                 )
                 if (streams.isNotEmpty()) {
-                    _streamResolveState.value = StreamResolveState.Ready(streams)
-                    onResult?.invoke(true, "Switched to ${provider.shortLabel}")
+                    if (!persistSelection && streams.none { it.isDirectVideo }) {
+                        onResult?.invoke(false, "No direct HD stream on ${provider.shortLabel}")
+                    } else {
+                        _streamResolveState.value = StreamResolveState.Ready(streams)
+                        onResult?.invoke(true, "Switched to ${provider.shortLabel}")
+                    }
                 } else {
                     onResult?.invoke(false, "No distinct working stream on ${provider.shortLabel}")
                 }

@@ -128,4 +128,107 @@ class HostDedupFailoverTest {
         assertTrue(promoted!!.isDirectVideo)
         assertEquals("webview-promoted", promoted.extractionStage)
     }
+
+    @Test
+    fun watchdogDoesNotFalseTriggerOnKeyframeSnapBack() {
+        val tracker = com.example.ui.screens.PlaybackWatchdogTracker(resumePositionMs = 300_000L, initialNowMs = 0L)
+        assertEquals(com.example.ui.screens.STARTUP_SEEK_WATCHDOG_MS, tracker.startupTimeoutMs)
+        var fired = false
+        var pos = 294_000L
+        var now = 0L
+        // First 3s buffering at keyframe snap-back 294s, then smoothly playing forward
+        repeat(6) {
+            now += 500L
+            fired = fired || tracker.tick(500L, pos, wantsToPlay = true, isPlaying = false, isReady = false, isEnded = false, isMediaLive = false, hasRenderedFirstFrame = false, nowMs = now)
+        }
+        repeat(10) {
+            now += 500L
+            pos += 500L
+            fired = fired || tracker.tick(500L, pos, wantsToPlay = true, isPlaying = true, isReady = true, isEnded = false, isMediaLive = false, hasRenderedFirstFrame = true, nowMs = now)
+        }
+        assertFalse("Keyframe snap-back from 300s to 294s must NOT trigger failover", fired)
+        assertTrue("Playback must be proven once advancing past snap-back point", tracker.hasProvenPlayback)
+    }
+
+    @Test
+    fun watchdogDoesNotTriggerAfterLongPauseAndResume() {
+        val tracker = com.example.ui.screens.PlaybackWatchdogTracker(resumePositionMs = 0L, initialNowMs = 0L)
+        var now = 0L
+        var pos = 0L
+        var fired = false
+        // Prove playback
+        repeat(4) {
+            now += 500L; pos += 500L
+            fired = fired || tracker.tick(500L, pos, true, true, true, false, false, true, now)
+        }
+        assertTrue(tracker.hasProvenPlayback)
+        // Pause for 15 seconds
+        repeat(30) {
+            now += 500L
+            fired = fired || tracker.tick(500L, pos, wantsToPlay = false, isPlaying = false, isReady = true, isEnded = false, isMediaLive = false, hasRenderedFirstFrame = true, nowMs = now)
+        }
+        assertFalse("Paused state must never trigger stall failover", fired)
+        // Resume playback
+        tracker.onPlayWhenReadyChanged(true, now)
+        now += 500L
+        fired = fired || tracker.tick(500L, pos, wantsToPlay = true, isPlaying = false, isReady = false, isEnded = false, isMediaLive = false, hasRenderedFirstFrame = true, nowMs = now)
+        assertFalse("Immediately after unpausing must NOT trigger stall failover", fired)
+    }
+
+    @Test
+    fun watchdogSeekGraceResetsMidStreamStallTimer() {
+        val tracker = com.example.ui.screens.PlaybackWatchdogTracker(resumePositionMs = 0L, initialNowMs = 0L)
+        var now = 0L
+        var pos = 0L
+        repeat(4) {
+            now += 500L; pos += 500L
+            tracker.tick(500L, pos, true, true, true, false, false, true, now)
+        }
+        // Stall for 6s
+        repeat(12) {
+            now += 500L
+            assertFalse(tracker.tick(500L, pos, true, false, false, false, false, true, now))
+        }
+        // User seeks to 60s -> resets stall accumulator and grants seek grace
+        tracker.onSeek(now, 60_000L)
+        pos = 60_000L
+        repeat(8) {
+            now += 500L
+            assertFalse(tracker.tick(500L, pos, true, false, false, false, false, true, now))
+        }
+        // Resume advancing
+        now += 500L; pos += 500L
+        assertFalse(tracker.tick(500L, pos, true, true, true, false, false, true, now))
+    }
+
+    @Test
+    fun watchdogFiresOnTrueStartupFreezeAndMidStreamFreeze() {
+        val coldTracker = com.example.ui.screens.PlaybackWatchdogTracker(resumePositionMs = 0L, initialNowMs = 0L)
+        var now = 0L
+        var firedAt = -1L
+        repeat(20) {
+            now += 500L
+            if (coldTracker.tick(500L, 0L, true, false, false, false, false, false, now)) {
+                firedAt = now
+            }
+        }
+        assertEquals("Cold startup freeze must fire at 8000ms", com.example.ui.screens.STARTUP_COLD_WATCHDOG_MS, firedAt)
+
+        val midTracker = com.example.ui.screens.PlaybackWatchdogTracker(resumePositionMs = 0L, initialNowMs = 0L)
+        now = 0L
+        var pos = 0L
+        repeat(4) {
+            now += 500L; pos += 500L
+            assertFalse(midTracker.tick(500L, pos, true, true, true, false, false, true, now))
+        }
+        val stallStart = now
+        var midFiredAt = -1L
+        repeat(24) {
+            now += 500L
+            if (midTracker.tick(500L, pos, true, false, false, false, false, true, now)) {
+                midFiredAt = now - stallStart
+            }
+        }
+        assertEquals("Mid-stream freeze must fire at 9000ms", com.example.ui.screens.MID_STREAM_STALL_WATCHDOG_MS, midFiredAt)
+    }
 }

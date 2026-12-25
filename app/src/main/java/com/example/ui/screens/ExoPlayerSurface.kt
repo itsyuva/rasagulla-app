@@ -56,9 +56,128 @@ private val DISGUISED_MPEGTS_SEGMENT_EXTENSIONS = setOf(
     "html", "htm", "txt", "js", "css", "woff", "woff2", "bin", "dat"
 )
 
-private const val STARTUP_FRAME_WATCHDOG_MS = 7_000L
-private const val MID_STREAM_STALL_WATCHDOG_MS = 7_000L
-private const val MIN_POSITION_ADVANCE_MS = 250L
+internal const val STARTUP_COLD_WATCHDOG_MS = 8_000L
+internal const val STARTUP_SEEK_WATCHDOG_MS = 12_000L
+internal const val MID_STREAM_STALL_WATCHDOG_MS = 9_000L
+internal const val MIN_POSITION_ADVANCE_MS = 250L
+internal const val SEEK_GRACE_MS = 4_000L
+
+/**
+ * Pure-Kotlin watchdog state machine for ExoPlayer playback health.
+ *
+ * Key properties:
+ *  - Measures real forward playback progress (`totalAdvancedMs`) rather than comparing against
+ *    `resumePositionMs`, so HLS keyframe snap-back or shorter alternate streams never false-trigger.
+ *  - Only accumulates startup/stall elapsed time while `wantsToPlay && !isEnded`, so pausing for
+ *    any duration and resuming never triggers a spurious failover.
+ *  - Resets mid-stream stall accumulation on seek, forward progress, pause, or active playing+ready.
+ */
+internal class PlaybackWatchdogTracker(
+    private val resumePositionMs: Long,
+    initialNowMs: Long = 0L
+) {
+    val startupTimeoutMs: Long =
+        if (resumePositionMs > 2_000L) STARTUP_SEEK_WATCHDOG_MS else STARTUP_COLD_WATCHDOG_MS
+
+    var hasProvenPlayback: Boolean = false
+        private set
+    var totalAdvancedMs: Long = 0L
+        private set
+    var startupPlayingElapsedMs: Long = 0L
+        private set
+    var midStreamStallElapsedMs: Long = 0L
+        private set
+    var watchdogFired: Boolean = false
+        private set
+
+    private var prevPosMs: Long = -1L
+    private var lastSeekWallMs: Long = initialNowMs - SEEK_GRACE_MS - 1L
+
+    fun onSeek(nowMs: Long, newPosMs: Long) {
+        lastSeekWallMs = nowMs
+        midStreamStallElapsedMs = 0L
+        prevPosMs = newPosMs.coerceAtLeast(0L)
+    }
+
+    fun onPlayWhenReadyChanged(playWhenReady: Boolean, nowMs: Long) {
+        if (playWhenReady) {
+            midStreamStallElapsedMs = 0L
+            lastSeekWallMs = maxOf(lastSeekWallMs, nowMs - SEEK_GRACE_MS) // small settle grace
+        }
+    }
+
+    fun onFirstFrameRendered() {
+        midStreamStallElapsedMs = 0L
+    }
+
+    fun tick(
+        deltaMs: Long,
+        posMs: Long,
+        wantsToPlay: Boolean,
+        isPlaying: Boolean,
+        isReady: Boolean,
+        isEnded: Boolean,
+        isMediaLive: Boolean,
+        hasRenderedFirstFrame: Boolean,
+        nowMs: Long
+    ): Boolean {
+        val pos = posMs.coerceAtLeast(0L)
+        val safeDelta = deltaMs.coerceAtLeast(0L)
+
+        if (prevPosMs < 0L) {
+            prevPosMs = pos
+        } else if (pos > prevPosMs) {
+            val step = pos - prevPosMs
+            if (step in 1L..5_000L) {
+                totalAdvancedMs += step
+            }
+            if (step >= 50L) {
+                midStreamStallElapsedMs = 0L
+            }
+            prevPosMs = pos
+        } else if (pos < prevPosMs) {
+            // Backward seek or live window wrap
+            prevPosMs = pos
+            midStreamStallElapsedMs = 0L
+        }
+
+        if (!hasProvenPlayback) {
+            if ((hasRenderedFirstFrame && (totalAdvancedMs >= MIN_POSITION_ADVANCE_MS || (isMediaLive && isReady))) ||
+                (isPlaying && totalAdvancedMs >= 1_000L)
+            ) {
+                hasProvenPlayback = true
+                midStreamStallElapsedMs = 0L
+            }
+        }
+
+        if (watchdogFired || !wantsToPlay || isEnded) {
+            if (!wantsToPlay) {
+                midStreamStallElapsedMs = 0L
+            }
+            return false
+        }
+
+        if (!hasProvenPlayback) {
+            startupPlayingElapsedMs += safeDelta
+            if (startupPlayingElapsedMs >= startupTimeoutMs) {
+                watchdogFired = true
+                return true
+            }
+        } else {
+            val withinSeekGrace = (nowMs - lastSeekWallMs) <= SEEK_GRACE_MS
+            if (withinSeekGrace || (isPlaying && isReady)) {
+                midStreamStallElapsedMs = 0L
+            } else {
+                midStreamStallElapsedMs += safeDelta
+                if (midStreamStallElapsedMs >= MID_STREAM_STALL_WATCHDOG_MS) {
+                    watchdogFired = true
+                    return true
+                }
+            }
+        }
+        return false
+    }
+}
 
 /**
  * Maps disguised HLS MPEG-TS segment URIs (such as BunnyCDN's `video0.dts` or `.jpg`/`.png`
@@ -120,6 +239,7 @@ internal fun DirectExoPlayerSurface(
     playbackSpeed: Float,
     resumePositionMs: Long,
     httpClient: OkHttpClient,
+    retryNonce: Int = 0,
     onPlayerReady: (ExoPlayer?) -> Unit,
     onPlayingChanged: (Boolean) -> Unit,
     onLiveDetected: (Boolean) -> Unit,
@@ -158,21 +278,20 @@ internal fun DirectExoPlayerSurface(
             .build()
     }
 
-    var hasRenderedFirstFrame by remember(source.url) { mutableStateOf(false) }
-    var hasStartedPlaybackState by remember(source.url) { mutableStateOf(false) }
-    var lastSeekTimestampMs by remember(source.url) { mutableLongStateOf(0L) }
-    var lastAdvancedPosMs by remember(source.url) { mutableLongStateOf(resumePositionMs.coerceAtLeast(0L)) }
-    var lastAdvanceWallMs by remember(source.url) { mutableLongStateOf(System.currentTimeMillis()) }
-    var watchdogFired by remember(source.url) { mutableStateOf(false) }
+    var hasRenderedFirstFrame by remember(source.url, retryNonce) { mutableStateOf(false) }
+    var lockedReported by remember(source.url, retryNonce) { mutableStateOf(false) }
+    val watchdog = remember(source.url, retryNonce) {
+        PlaybackWatchdogTracker(resumePositionMs, System.currentTimeMillis())
+    }
 
-    val exoPlayer = remember(source.url) {
+    val exoPlayer = remember(source.url, retryNonce) {
         val headers = LinkedHashMap<String, String>(source.requestHeaders.size + 1).apply {
             put("User-Agent", UniversalExtractor.DESKTOP_USER_AGENT)
             putAll(source.requestHeaders)
         }
         val okHttpFactory = OkHttpDataSource.Factory(streamingClient).setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
-        val errorPolicy = DefaultLoadErrorHandlingPolicy(2)
+        val errorPolicy = DefaultLoadErrorHandlingPolicy(3)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(errorPolicy)
 
         val trackSelector = DefaultTrackSelector(context).apply {
@@ -204,7 +323,8 @@ internal fun DirectExoPlayerSurface(
             .build()
             .apply {
                 if (isHlsSource) {
-                    val useChunklessPrep = !source.url.contains("b-cdn.net", ignoreCase = true)
+                    val useChunklessPrep = !source.url.contains("b-cdn.net", ignoreCase = true) &&
+                        !source.url.contains("tamils.click", ignoreCase = true)
                     val hlsSource = HlsMediaSource.Factory(dataSourceFactory)
                         .setExtractorFactory(MpegTsMaskingHlsExtractorFactory())
                         .setAllowChunklessPreparation(useChunklessPrep)
@@ -217,7 +337,6 @@ internal fun DirectExoPlayerSurface(
                 if (resumePositionMs > 0L) seekTo(resumePositionMs)
                 setPlaybackSpeed(playbackSpeed)
                 playWhenReady = true
-                prepare()
             }
     }
 
@@ -225,18 +344,17 @@ internal fun DirectExoPlayerSurface(
         runCatching { exoPlayer.setPlaybackSpeed(playbackSpeed) }
     }
 
-    // Strict Frame-Advancement Watchdog:
-    //  - Startup: fail fast after 7s if frames haven't rendered AND position hasn't passed baseline + 250ms.
-    //  - Mid-playback: fail fast if position stops advancing for 7s while playWhenReady is true (outside seeks).
-    LaunchedEffect(exoPlayer, source.url) {
-        val baselinePos = resumePositionMs.coerceAtLeast(0L)
-        val startWallMs = System.currentTimeMillis()
+    LaunchedEffect(exoPlayer, source.url, retryNonce) {
         latestOnPlayerReady(exoPlayer)
+        var lastTickWallMs = System.currentTimeMillis()
         var halfSecTicks = 0
         while (true) {
             delay(500L)
             runCatching {
                 val now = System.currentTimeMillis()
+                val delta = (now - lastTickWallMs).coerceIn(0L, 2_000L)
+                lastTickWallMs = now
+
                 val isMediaLive = exoPlayer.isCurrentMediaItemLive ||
                     (exoPlayer.isPlaying && exoPlayer.duration == C.TIME_UNSET)
                 if (isMediaLive) latestOnLiveDetected(true)
@@ -247,27 +365,23 @@ internal fun DirectExoPlayerSurface(
                 val wantsToPlay = exoPlayer.playWhenReady
                 val state = exoPlayer.playbackState
 
-                if (pos >= lastAdvancedPosMs + 120L || pos < lastAdvancedPosMs) {
-                    lastAdvancedPosMs = pos
-                    lastAdvanceWallMs = now
+                val shouldFailover = watchdog.tick(
+                    deltaMs = delta,
+                    posMs = pos,
+                    wantsToPlay = wantsToPlay,
+                    isPlaying = exoPlayer.isPlaying,
+                    isReady = state == Player.STATE_READY,
+                    isEnded = state == Player.STATE_ENDED,
+                    isMediaLive = isMediaLive,
+                    hasRenderedFirstFrame = hasRenderedFirstFrame,
+                    nowMs = now
+                )
+                if (watchdog.hasProvenPlayback && !lockedReported) {
+                    lockedReported = true
+                    latestOnPlaybackLocked()
                 }
-
-                val advancedFromStart = hasRenderedFirstFrame && (
-                    pos > baselinePos + MIN_POSITION_ADVANCE_MS ||
-                        (isMediaLive && state == Player.STATE_READY)
-                    )
-                if (!watchdogFired && wantsToPlay && state != Player.STATE_ENDED) {
-                    if (!advancedFromStart && (now - startWallMs) >= STARTUP_FRAME_WATCHDOG_MS) {
-                        watchdogFired = true
-                        latestOnBufferingStall(true)
-                    } else if (hasStartedPlaybackState &&
-                        advancedFromStart &&
-                        (now - lastSeekTimestampMs) > 3_500L &&
-                        (now - lastAdvanceWallMs) >= MID_STREAM_STALL_WATCHDOG_MS
-                    ) {
-                        watchdogFired = true
-                        latestOnBufferingStall(true)
-                    }
+                if (shouldFailover) {
+                    latestOnBufferingStall(true)
                 }
 
                 latestOnPositionTick(pos, dur, buffered)
@@ -284,8 +398,7 @@ internal fun DirectExoPlayerSurface(
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 hasRenderedFirstFrame = true
-                hasStartedPlaybackState = true
-                lastAdvanceWallMs = System.currentTimeMillis()
+                watchdog.onFirstFrameRendered()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -302,10 +415,12 @@ internal fun DirectExoPlayerSurface(
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-                    lastSeekTimestampMs = System.currentTimeMillis()
-                    lastAdvanceWallMs = lastSeekTimestampMs
-                    lastAdvancedPosMs = newPosition.positionMs.coerceAtLeast(0L)
+                    watchdog.onSeek(System.currentTimeMillis(), newPosition.positionMs)
                 }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                watchdog.onPlayWhenReadyChanged(playWhenReady, System.currentTimeMillis())
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -316,9 +431,11 @@ internal fun DirectExoPlayerSurface(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
                     Player.STATE_READY -> {
-                        hasStartedPlaybackState = true
                         if (exoPlayer.isCurrentMediaItemLive) latestOnLiveDetected(true)
-                        if (exoPlayer.playWhenReady) latestOnPlaybackLocked()
+                        if (exoPlayer.playWhenReady && !lockedReported) {
+                            lockedReported = true
+                            latestOnPlaybackLocked()
+                        }
                     }
                     Player.STATE_ENDED -> {
                         latestOnPlayingChanged(false)
@@ -331,10 +448,11 @@ internal fun DirectExoPlayerSurface(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 latestOnPlayingChanged(isPlaying)
                 if (isPlaying) {
-                    hasStartedPlaybackState = true
-                    lastAdvanceWallMs = System.currentTimeMillis()
                     if (exoPlayer.isCurrentMediaItemLive) latestOnLiveDetected(true)
-                    latestOnPlaybackLocked()
+                    if (!lockedReported) {
+                        lockedReported = true
+                        latestOnPlaybackLocked()
+                    }
                 } else {
                     runCatching {
                         latestOnProgressSnapshot(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
@@ -342,7 +460,9 @@ internal fun DirectExoPlayerSurface(
                 }
             }
         }
+        // Attach listener BEFORE prepare() so cached/fast switches never miss early state callbacks
         exoPlayer.addListener(listener)
+        exoPlayer.prepare()
 
         onDispose {
             latestOnPlayerReady(null)

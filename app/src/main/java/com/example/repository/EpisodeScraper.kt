@@ -64,11 +64,26 @@ internal class EpisodeScraper(
         }
 
         var weakSingleFallback: EpisodePageResult? = null
+        val showKeywords = show.title.lowercase()
+            .replace(RX_SHOW_STOPWORDS, " ")
+            .split(RX_NON_ALNUM)
+            .filter { it.length >= 3 }
+            .distinct()
+        val minKeywordHits = if (showKeywords.size >= 2) 2 else 1
+
         for (targetUrl in candidateUrls) {
             val html = htmlFetcher.fetchHtml(targetUrl, forceRefresh = forceRefresh) ?: continue
             val doc = Jsoup.parse(html, targetUrl)
             val isSinglePost = doc.selectFirst("body.single, body.single-post") != null
-            val episodes = parseEpisodesFromDocument(doc, show.title, show.channel, show.posterUrl)
+            val rawEpisodes = parseEpisodesFromDocument(doc, show.title, show.channel, show.posterUrl)
+            val episodes = if (targetUrl.contains("?s=", ignoreCase = true) && showKeywords.isNotEmpty()) {
+                rawEpisodes.filter { ep ->
+                    val hay = "${ep.title} ${ep.url}".lowercase()
+                    showKeywords.count { hay.contains(it) } >= minKeywordHits
+                }
+            } else {
+                rawEpisodes
+            }
             if (episodes.size >= 2 && !isSinglePost) {
                 return@withContext EpisodePageResult(episodes, extractNextPageUrl(doc, targetUrl))
             }
@@ -276,6 +291,8 @@ internal class EpisodeScraper(
         private val TITLE_LINK_SELECTORS = listOf("h2 a[href]", "h3 a[href]", ".entry-title a[href]", ".post-title a[href]", "a[rel=bookmark][href]", "a[title][href]", "a[href]")
         private val RX_PAGE_NUM = Regex("""/page/(\d+)/?""")
         private val RX_WHITESPACE = Regex("""\s+""")
+        private val RX_SHOW_STOPWORDS = Regex("""\b(season|s\d+|tamil|tv|show|live)\b""")
+        private val RX_NON_ALNUM = Regex("""[^a-z0-9]+""")
         private val RX_WATCH_ONLINE = Regex("""Watch Online.*$""", RegexOption.IGNORE_CASE)
         private val RX_EPISODE_NOISE = Regex("""\b(Watch Online|Full Episode|Tamil Show|Tamil TV Show|HD|Free)\b""", RegexOption.IGNORE_CASE)
         private val RX_TRAILING_DASH = Regex("""\s*[-–]\s*$""")

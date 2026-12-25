@@ -51,6 +51,57 @@ class UniversalExtractorAndScraperUnitTest {
                 ssJr.sourceUrls.containsKey("tamilsiragu") &&
                 ssJr.sourceUrls.containsKey("backup")
         )
+        assertFalse(
+            "Super Singer S12 show sourceUrls must not point to Junior S11",
+            ss.sourceUrls.values.any { it.contains("super-singer-junior-s11") }
+        )
+        val ss12 = ss.seasons.first { it.id == "ss_s12" }
+        assertFalse(
+            "Super Singer S12 season must not reference Junior S11",
+            (ss12.sourceUrls.values + ss12.mirrorUrls).any { it.contains("super-singer-junior-s11") }
+        )
+        val ss11 = ss.seasons.first { it.id == "ss_s11" }
+        assertFalse(
+            "Super Singer S11 season must not reference Junior S11",
+            (ss11.sourceUrls.values + ss11.mirrorUrls).any { it.contains("super-singer-junior-s11") }
+        )
+        val bbCommon = bb.seasons.first { it.id == "bb_common" }
+        assertFalse(
+            "Bigg Boss Common Man Specials must not reference Season 10",
+            bbCommon.sourceUrls.values.any { it.contains("bigg-boss-tamil-season-10") }
+        )
+        val cwc = shows.first { it.id == "cooku_with_comali" }
+        val cwcArchive = cwc.seasons.first { it.id == "cwc_archive" }
+        assertFalse(
+            "Cooku with Comali Earlier Seasons must not reference Season 7",
+            (cwcArchive.sourceUrls.values + cwcArchive.mirrorUrls).any { it.contains("cooku-with-comali-s7") }
+        )
+        assertFalse(
+            "Super Singer Junior S11 must use tamildhool.online instead of single-post-redirecting tamildhool.tech",
+            ssJr.url.contains("tamildhool.tech") || ssJr.sourceUrls["tamildhool"]?.contains("tamildhool.tech") == true
+        )
+        val tamilIdol = shows.first { it.id == "tamil_idol" }
+        val masterChef = shows.first { it.id == "celebrity_masterchef" }
+        for (sonyShow in listOf(tamilIdol, masterChef)) {
+            val allUrls = sonyShow.sourceUrls.values + sonyShow.seasons.flatMap { it.sourceUrls.values + it.mirrorUrls }
+            assertFalse(
+                "${sonyShow.id} must not include hanging arivumani search URL",
+                allUrls.any { it.contains("arivumani.net/?s=") }
+            )
+            assertFalse(
+                "${sonyShow.id} must not include empty tamilsiragu URL",
+                allUrls.any { it.contains("tamilsiragu.com") }
+            )
+        }
+        val bbS9 = bb.seasons.first { it.id == "bb_s9" }
+        val srgmpS5 = shows.first { it.id == "saregamapa_seniors" }.seasons.first { it.id == "srgmp_s5" }
+        for ((name, season) in listOf("bb_s9" to bbS9, "ss_s11" to ss11, "srgmp_s5" to srgmpS5, "cwc_archive" to cwcArchive)) {
+            val allUrls = listOf(season.url) + season.sourceUrls.values + season.mirrorUrls
+            assertFalse(
+                "$name must not reference dead 404 tamildhool.tech URL",
+                allUrls.any { it.contains("tamildhool.tech") }
+            )
+        }
     }
 
     @Test

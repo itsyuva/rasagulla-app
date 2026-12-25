@@ -121,6 +121,13 @@ internal class StreamResolver(
             return !hasEpisodeIdentifier
         }
 
+        if (matchingShow != null && matchingShow.sourceUrls.isNotEmpty() &&
+            provider.id !in matchingShow.sourceUrls &&
+            matchingShow.seasons.none { provider.id in it.sourceUrls }
+        ) {
+            return@withContext emptyList()
+        }
+
         val seasonUrl = matchingShow?.seasons?.firstOrNull()?.sourceUrls?.get(provider.id)
             ?: matchingShow?.sourceUrls?.get(provider.id)
 
@@ -135,8 +142,9 @@ internal class StreamResolver(
             }
         }
 
-        // Fall back to provider search when page 1 did not contain the requested episode
-        if (candidatePages.isEmpty()) {
+        // Fall back to provider search when page 1 did not contain the requested episode (skip if seasonUrl was already a ?s= search)
+        val alreadySearched = seasonUrl?.contains("?s=", ignoreCase = true) == true
+        if (candidatePages.isEmpty() && !alreadySearched) {
             val suffix = dateMatch
                 .ifBlank { dayNum?.let { "Day $it" } ?: "" }
                 .ifBlank { epNum?.let { "Episode $it" } ?: "" }
@@ -151,7 +159,9 @@ internal class StreamResolver(
                     TvSourceProvider.TAMILSIRAGU -> "https://tamilsiragu.com/?s=$encoded"
                     TvSourceProvider.BACKUP -> "https://arivumani.net/?s=$encoded"
                 }
-                val searchHtml = htmlFetcher.fetchHtml(searchUrl, forceRefresh = false)
+                val searchHtml = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                    htmlFetcher.fetchHtml(searchUrl, forceRefresh = false)
+                }
                 if (!searchHtml.isNullOrBlank()) {
                     val doc = Jsoup.parse(searchHtml, searchUrl)
                     episodeScraper.parseEpisodesFromDocument(doc, showTitle, matchingShow?.channel ?: "Tamil TV", "")

@@ -94,14 +94,12 @@ internal object CatalogSeedData {
                 ShowSeason(
                     id = "bb_s9",
                     label = "Season 9",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-9/",
-                    sourceLabel = "TamilDhool HD",
+                    url = "https://arivumani.net/categories/bigg-boss-tamil-season-9/",
+                    sourceLabel = "Backup",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=bigg+boss+tamil+season+9",
-                        "https://arivumani.net/categories/bigg-boss-tamil-season-9/"
+                        "https://tamilsiragu.com/?s=bigg+boss+tamil+season+9"
                     ),
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-9/",
                         "tamilsiragu" to "https://tamilsiragu.com/?s=bigg+boss+tamil+season+9",
                         "backup" to "https://arivumani.net/categories/bigg-boss-tamil-season-9/"
                     )
@@ -112,8 +110,6 @@ internal object CatalogSeedData {
                     url = "https://arivumani.net/categories/bigg-boss-the-common-man/",
                     sourceLabel = "Backup",
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/bigg-boss-tamil-season-10/",
                         "backup" to "https://arivumani.net/categories/bigg-boss-the-common-man/"
                     )
                 )
@@ -129,7 +125,6 @@ internal object CatalogSeedData {
             badge = "SEASON 12",
             sourceUrls = mapOf(
                 "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                 "backup" to "https://arivumani.net/categories/super-singer-s12/"
             ),
             seasons = listOf(
@@ -139,26 +134,24 @@ internal object CatalogSeedData {
                     url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://arivumani.net/categories/super-singer-s12/",
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"
+                        "https://arivumani.net/categories/super-singer-s12/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-12/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "backup" to "https://arivumani.net/categories/super-singer-s12/"
                     )
                 ),
                 ShowSeason(
                     id = "ss_j11",
                     label = "Junior S11",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+                    url = "https://tamildhool.online/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
                         "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "https://arivumani.net/categories/super-singer-junior-11/"
                     ),
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
+                        "tamildhool" to "https://tamildhool.online/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "backup" to "https://arivumani.net/categories/super-singer-junior-11/"
                     )
@@ -168,13 +161,7 @@ internal object CatalogSeedData {
                     label = "Season 11",
                     url = "https://arivumani.net/categories/super-singer-s11/",
                     sourceLabel = "Backup",
-                    mirrorUrls = listOf(
-                        "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/"
-                    ),
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/super-singer-season-11/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/super-singer-junior-s11/",
                         "backup" to "https://arivumani.net/categories/super-singer-s11/"
                     )
                 )
@@ -190,7 +177,6 @@ internal object CatalogSeedData {
             badge = "VIJAY TV",
             sourceUrls = mapOf(
                 "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
-                "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
                 "backup" to "https://arivumani.net/categories/second-love/"
             ),
             seasons = listOf(
@@ -200,12 +186,10 @@ internal object CatalogSeedData {
                     url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
                         "https://arivumani.net/categories/second-love/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/",
                         "backup" to "https://arivumani.net/categories/second-love/"
                     )
                 ),
@@ -215,12 +199,10 @@ internal object CatalogSeedData {
                     url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/page/2/",
                         "https://arivumani.net/categories/second-love/page/2/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/second-love/page/2/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/second-love/page/2/",
                         "backup" to "https://arivumani.net/categories/second-love/page/2/"
                     )
                 )
@@ -236,7 +218,6 @@ internal object CatalogSeedData {
             badge = "ZEE TAMIL",
             sourceUrls = mapOf(
                 "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
-                "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa",
                 "backup" to "https://arivumani.net/categories/saregamapa-seniors-s6/"
             ),
             seasons = listOf(
@@ -246,27 +227,19 @@ internal object CatalogSeedData {
                     url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=saregamapa",
                         "https://arivumani.net/categories/saregamapa-seniors-s6/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa",
                         "backup" to "https://arivumani.net/categories/saregamapa-seniors-s6/"
                     )
                 ),
                 ShowSeason(
                     id = "srgmp_s5",
                     label = "Season 5",
-                    url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors-s5/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=saregamapa+seniors",
-                        "https://arivumani.net/categories/saregamapa-seniors-s5/"
-                    ),
+                    url = "https://arivumani.net/categories/saregamapa-seniors-s5/",
+                    sourceLabel = "Backup",
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-seniors-s5/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa+seniors",
                         "backup" to "https://arivumani.net/categories/saregamapa-seniors-s5/"
                     )
                 ),
@@ -276,12 +249,10 @@ internal object CatalogSeedData {
                     url = "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-little-champs-s5/",
                     sourceLabel = "TamilDhool HD",
                     mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=saregamapa+little+champs",
                         "https://arivumani.net/categories/saregamapa-little-champs-s5/"
                     ),
                     sourceUrls = mapOf(
                         "tamildhool" to "https://www.tamildhool.tech/zee-tamil/zee-tamil-show/saregamapa-little-champs-s5/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=saregamapa+little+champs",
                         "backup" to "https://arivumani.net/categories/saregamapa-little-champs-s5/"
                     )
                 )
@@ -373,9 +344,7 @@ internal object CatalogSeedData {
             categoryUrl = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
             badge = "SONY VIZHA",
             sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
-                "tamilsiragu" to "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
-                "backup" to "https://arivumani.net/?s=tamil+idol"
+                "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/"
             ),
             seasons = listOf(
                 ShowSeason(
@@ -383,14 +352,8 @@ internal object CatalogSeedData {
                     label = "Latest Episodes",
                     url = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
                     sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
-                        "https://arivumani.net/?s=tamil+idol"
-                    ),
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/",
-                        "tamilsiragu" to "https://tamilsiragu.com/sony-vizha/sony-vizha-shows/tamil-idol/",
-                        "backup" to "https://arivumani.net/?s=tamil+idol"
+                        "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/tamil-idol/"
                     )
                 )
             )
@@ -427,15 +390,9 @@ internal object CatalogSeedData {
                 ShowSeason(
                     id = "cwc_archive",
                     label = "Earlier Seasons",
-                    url = "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali/",
-                    sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
-                        "https://arivumani.net/categories/cooku-with-comali/"
-                    ),
+                    url = "https://arivumani.net/categories/cooku-with-comali/",
+                    sourceLabel = "Backup",
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/vijay-tv/vijay-tv-show/cooku-with-comali/",
-                        "tamilsiragu" to "https://tamilsiragu.com/vijay-tv/vijay-tv-show/cooku-with-comali-s7/",
                         "backup" to "https://arivumani.net/categories/cooku-with-comali/"
                     )
                 )
@@ -496,9 +453,7 @@ internal object CatalogSeedData {
             categoryUrl = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
             badge = "SONY VIZHA",
             sourceUrls = mapOf(
-                "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-                "tamilsiragu" to "https://tamilsiragu.com/?s=masterchef+tamil",
-                "backup" to "https://arivumani.net/?s=masterchef+tamil"
+                "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/"
             ),
             seasons = listOf(
                 ShowSeason(
@@ -506,14 +461,8 @@ internal object CatalogSeedData {
                     label = "Season 1",
                     url = "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
                     sourceLabel = "TamilDhool HD",
-                    mirrorUrls = listOf(
-                        "https://tamilsiragu.com/?s=masterchef+tamil",
-                        "https://arivumani.net/?s=masterchef+tamil"
-                    ),
                     sourceUrls = mapOf(
-                        "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/",
-                        "tamilsiragu" to "https://tamilsiragu.com/?s=masterchef+tamil",
-                        "backup" to "https://arivumani.net/?s=masterchef+tamil"
+                        "tamildhool" to "https://www.tamildhool.tech/sony-vizha/sony-vizha-show/celebrity-master-chef-tamil/"
                     )
                 )
             )

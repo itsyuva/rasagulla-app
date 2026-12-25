@@ -179,6 +179,19 @@ internal class SettingsOtaController(
             runCatching { context.startActivity(permIntent) }
             return
         }
+        val pkgInfo = runCatching {
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        }.getOrNull()
+        if (pkgInfo == null) {
+            apkFile.delete()
+            _otaState.value = _otaState.value.copy(statusMessage = "Downloaded APK is corrupted. Clear cache and retry.")
+            return
+        }
+        if (pkgInfo.packageName != context.packageName) {
+            apkFile.delete()
+            _otaState.value = _otaState.value.copy(statusMessage = "APK package mismatch (${pkgInfo.packageName}).")
+            return
+        }
         val apkUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(apkUri, "application/vnd.android.package-archive")

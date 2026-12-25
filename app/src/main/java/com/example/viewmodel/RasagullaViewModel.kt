@@ -245,8 +245,9 @@ class RasagullaViewModel(application: Application) : AndroidViewModel(applicatio
         provider: TvSourceProvider,
         excludedCanonicalKeys: Set<String> = emptySet(),
         excludedHosts: Set<String> = emptySet(),
+        persistSelection: Boolean = true,
         onResult: ((Boolean, String) -> Unit)? = null
-    ) = playerController.switchPlayerTvSource(showTitle, episodeTitle, provider, excludedCanonicalKeys, excludedHosts, onResult)
+    ) = playerController.switchPlayerTvSource(showTitle, episodeTitle, provider, excludedCanonicalKeys, excludedHosts, persistSelection, onResult)
     fun tryBackupStreamSource(pageUrl: String, isLive: Boolean) = playerController.tryBackupStreamSource(pageUrl, isLive)
     fun clearStreamState() = playerController.clearStreamState()
     fun getPresetStreamsForUrl(url: String): List<StreamSource> = playerController.getPresetStreamsForUrl(url)
